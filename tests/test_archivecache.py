@@ -78,7 +78,9 @@ def test_a_night_without_any_piece_counts_once_and_progress_starts_anew():
     assert ac.failed_nights(second, KEY) == 2
     assert ac.failed_nights(ac.with_failure(second, second, KEY, T0 + 2 * DAY, False), KEY) == 2   # export, day view
     progressed = ac.merged(second, KEY, {"ghi": _hours(T0, T0 + DAY)}, T0, T0)
-    assert ac.failed_nights(ac.with_failure(progressed, second, KEY, T0 + 2 * DAY, True), KEY) == 0
+    reset = ac.with_failure(progressed, second, KEY, T0 + 2 * DAY, True)
+    assert ac.failed_nights(reset, KEY) == 0
+    assert ac.failed_nights(ac.with_failure(reset, reset, KEY, T0 + 2 * DAY + 3600, True), KEY) == 0   # same night
     assert ac.failed_nights(ac.with_failure(progressed, second, KEY, T0 + 2 * DAY, False), KEY) == 2
     assert ac.failed_nights(ac.with_failure(None, None, KEY, T0, True), KEY) == 1
     assert ac.failed_nights(second, ["other"]) == 0

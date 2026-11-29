@@ -68,18 +68,16 @@ def failed_nights(entry: dict | None, key: list) -> int:
 def with_failure(entry: dict | None, before: dict | None, key: list, now: float, learning: bool) -> dict:
     """The copy after a failed fetch. entry: the copy with the pieces that came this time (it is before when none
     came); before: the copy at the start of the fetch. Only a learning run that got nothing counts, once per
-    NIGHT_GAP; any other run keeps the count it found."""
+    NIGHT_GAP; a learning run that got some pieces starts the count anew and still marks the night, so that another
+    run the same night (the scheduled one after a manual one) does not count it as failed; any other run keeps the
+    count it found."""
     out = dict(entry) if entry and entry.get("key") == key else {"key": key}
     failed, at = failed_nights(before, key), float((before or {}).get("failed_at", 0.0))
     if learning and entry is not before:
-        failed = 0                                      # progress: the count starts anew
+        failed, at = 0, now                             # progress: the count starts anew
     elif learning and now - at >= NIGHT_GAP:
         failed, at = failed + 1, now
-    if failed:
-        out.update(failed=failed, failed_at=at)
-    else:
-        out.pop("failed", None)
-        out.pop("failed_at", None)
+    out.update(failed=failed, failed_at=at)
     return out
 
 

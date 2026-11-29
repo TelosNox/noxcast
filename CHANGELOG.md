@@ -15,6 +15,12 @@ breaking changes.
   configuration. The learning status names the clear hours as part of what makes the efficiency reliable.
   Without the satellite filter in the options, the efficiency stays provisional and is no longer reported as a
   configuration error.
+- A weather archive that cannot be fetched no longer stops learning for good. The history of the temperature and
+  satellite archives is fetched in pieces of 120 days, and each piece is kept as it arrives, so a slow connection
+  that timed out on two years in one request now fills the copy over a few nights. If an archive still fails three
+  learning runs in a row, learning goes on with what the local copy holds (without the satellite, if it holds
+  nothing yet) instead of keeping the old learned values forever; the diagnostics show the archive's error and that
+  learning ran without it.
 
 ## [0.10.0b1] - 2026-11-28
 

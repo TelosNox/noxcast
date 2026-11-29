@@ -1379,3 +1379,79 @@ async def test_an_archive_outage_skips_learning_and_later_runs_fetch_only_new_ho
         # only the latest days again, not the two years of history
         assert dt_util.utcnow() - asked[0] < timedelta(days=16)
         await hass.async_block_till_done()
+
+
+async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_back(hass: HomeAssistant) -> None:
+    """Right after the satellite is switched on there is no local copy: the history is fetched in pieces, each kept
+    as it arrives, and after a few learning runs in a row without the archive learning goes on with what it has."""
+    from custom_components.noxcast import archivecache as ac
+
+    site = solar.Site(hass.config.latitude, hass.config.longitude, float(hass.config.elevation or 0))
+    weather = _clear_hours(site, dt_util.start_of_local_day().timestamp(), 72)
+
+    async def fake_stats(_hass, ids, _start, kind, period="hour"):
+        return _statistics(site, 30) if kind == "mean" and period == "hour" else {}
+
+    async def fake_factors(_hass, ids):
+        return {i: 1.0 for i in ids}
+
+    async def fake_weather(*args):
+        a, b = args[-3].timestamp(), args[-2].timestamp()
+        return {t: 15.0 for t in range(int(a - a % 3600), int(b), 3600)}, {}
+
+    asked: list[tuple[datetime, datetime]] = []
+    broken_after: list[int] = []       # the piece from which on the satellite fails, none: all answer
+
+    async def fake_satellite(*args):
+        a, b = args[-3], args[-2]
+        asked.append((a, b))
+        if broken_after and len(asked) > broken_after[0]:
+            raise TimeoutError
+        return {t: 500.0 for t in range(int(a.timestamp() - a.timestamp() % 3600), int(b.timestamp()), 3600)}
+
+    for sensor in ARRAY["power_sensors"]:
+        hass.states.async_set(sensor, "0", {"unit_of_measurement": "W", "state_class": "measurement"})
+    models = {"icon_seamless": weather, "ecmwf_ifs": weather}
+    with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, models)), \
+         patch("custom_components.noxcast.coordinator.async_power_factors", side_effect=fake_factors), \
+         patch("custom_components.noxcast.coordinator.async_hourly_statistics", side_effect=fake_stats), \
+         patch("custom_components.noxcast.coordinator.async_archive_weather", side_effect=fake_weather), \
+         patch("custom_components.noxcast.coordinator.async_archive_irradiance", side_effect=fake_satellite):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        entry = (await hass.config_entries.flow.async_configure(result["flow_id"], {}))["result"]
+        await hass.async_block_till_done()
+        hass.config_entries.async_update_entry(entry, options={**entry.options, "satellite": True})
+        await hass.async_block_till_done()
+        await system_flow(hass, entry, *INVERTER, "add_array", ARRAY)
+        c = hass.config_entries.async_get_entry(entry.entry_id).runtime_data
+        assert await c.async_learn()
+        c.weather_archive.pop("satellite")                  # as right after the update: learned, but no copy yet
+
+        # every request times out: the first runs keep the learned state, then learning goes on without
+        broken_after.append(0)
+        for _ in range(ac.GIVE_UP_RUNS - 1):
+            asked.clear()
+            assert not await c.async_learn()
+            assert len(asked) == 1 and "satellite archive unavailable" in c.last_learning_error
+        assert await c.async_learn()
+        assert c.last_learning_error is None
+        assert f"{ac.GIVE_UP_RUNS} learning runs in a row" in c.archive_errors["satellite"]
+
+        # the archive answers again, but only the first piece: that one is kept, and the count starts anew
+        asked.clear()
+        broken_after[0] = 1
+        assert await c.async_learn()                        # still given up: the count was not reset by a failure
+        first_end = asked[0][1]
+        assert len(asked) == 2 and first_end - asked[0][0] <= timedelta(days=ac.CHUNK_DAYS)
+        kept = ac.series(c.weather_archive["satellite"], "ghi")
+        assert kept and max(kept) < first_end.timestamp()
+
+        # all pieces answer: the next run continues after the kept piece instead of starting over
+        asked.clear()
+        broken_after.clear()
+        assert await c.async_learn()
+        assert c.archive_errors == {} and c.last_learning_error is None
+        assert asked[0][0] >= first_end - timedelta(days=ac.REFRESH_DAYS + 1)
+        assert all(b - a <= timedelta(days=ac.CHUNK_DAYS) for a, b in asked)
+        assert ac.failed_runs(c.weather_archive["satellite"], c.weather_archive["satellite"]["key"]) == 0
+        await hass.async_block_till_done()

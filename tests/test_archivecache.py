@@ -59,3 +59,19 @@ def test_an_answer_without_a_series_keeps_what_was_there():
     since = ac.fetch_from(entry, KEY, T0)
     entry = ac.merged(entry, KEY, {"temperature": _hours(since, T0 + 31 * DAY), "snowfall": {}}, since, T0)
     assert ac.series(entry, "snowfall") == {T0 + 28 * DAY: 2.0}
+
+
+def test_the_missing_range_comes_in_pieces_oldest_first():
+    day = 86400.0
+    pieces = ac.chunks(0.0, 2 * ac.CHUNK_DAYS * day + 5 * day)
+    assert pieces == [(0.0, ac.CHUNK_DAYS * day), (ac.CHUNK_DAYS * day, 2 * ac.CHUNK_DAYS * day),
+                      (2 * ac.CHUNK_DAYS * day, 2 * ac.CHUNK_DAYS * day + 5 * day)]
+    assert ac.chunks(10.0, 20.0) == [(10.0, 20.0)]
+
+
+def test_failed_runs_count_only_for_the_same_source_and_end_with_a_fetch():
+    key = ["url", 1.0, 2.0]
+    assert ac.failed_runs(None, key) == 0
+    assert ac.failed_runs({"key": key, "failed": 2}, key) == 2
+    assert ac.failed_runs({"key": ["other"], "failed": 2}, key) == 0
+    assert "failed" not in ac.merged({"key": key, "failed": 2}, key, {"ghi": {0.0: 1.0}}, 0.0, 0.0)

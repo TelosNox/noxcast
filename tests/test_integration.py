@@ -1389,3 +1389,103 @@ async def test_an_archive_outage_skips_learning_and_later_runs_fetch_only_new_ho
         # only the latest days again, not the two years of history
         assert dt_util.utcnow() - asked[0] < timedelta(days=16)
         await hass.async_block_till_done()
+
+
+async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_back(hass: HomeAssistant) -> None:
+    """Right after the satellite is switched on there is no local copy: the history is fetched in pieces, each kept
+    as it arrives, and after a few nights in a row without any of the archive learning goes on without it.
+
+    Deterministic on purpose: the clock stays put (moving it fires the nightly timer), a night passes by ageing the
+    copy's failure mark, and every run waits for the background tasks around it (initial learning, refresh), so
+    the requests seen are those of the run itself. The counting rules have their own tests (test_archivecache)."""
+    from custom_components.noxcast import archivecache as ac
+
+    site = solar.Site(hass.config.latitude, hass.config.longitude, float(hass.config.elevation or 0))
+    weather = _clear_hours(site, dt_util.start_of_local_day().timestamp(), 72)
+
+    async def fake_stats(_hass, ids, _start, kind, period="hour"):
+        return _statistics(site, 30) if kind == "mean" and period == "hour" else {}
+
+    async def fake_factors(_hass, ids):
+        return {i: 1.0 for i in ids}
+
+    async def fake_weather(*args):
+        a, b = args[-3].timestamp(), args[-2].timestamp()
+        return {t: 15.0 for t in range(int(a - a % 3600), int(b), 3600)}, {}
+
+    asked: list[tuple[datetime, datetime]] = []
+    answered = [None]                  # how many requests of a run answer; None: all
+
+    async def fake_satellite(*args):
+        a, b = args[-3], args[-2]
+        asked.append((a, b))
+        if answered[0] is not None and len(asked) > answered[0]:
+            raise TimeoutError
+        return {t: 500.0 for t in range(int(a.timestamp() - a.timestamp() % 3600), int(b.timestamp()), 3600)}
+
+    async def learn() -> tuple[bool, list]:
+        """One learning run and the satellite requests it made."""
+        await hass.async_block_till_done(wait_background_tasks=True)
+        asked.clear()
+        ok = await c.async_learn()
+        calls = list(asked)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return ok, calls
+
+    def copy() -> dict:
+        return c.weather_archive["satellite"]
+
+    def next_night() -> None:
+        copy()["failed_at"] -= ac.NIGHT_GAP
+
+    for sensor in ARRAY["power_sensors"]:
+        hass.states.async_set(sensor, "0", {"unit_of_measurement": "W", "state_class": "measurement"})
+    models = {"icon_seamless": weather, "ecmwf_ifs": weather}
+    with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, models)),          patch("custom_components.noxcast.coordinator.async_power_factors", side_effect=fake_factors),          patch("custom_components.noxcast.coordinator.async_hourly_statistics", side_effect=fake_stats),          patch("custom_components.noxcast.coordinator.async_archive_weather", side_effect=fake_weather),          patch("custom_components.noxcast.coordinator.async_archive_irradiance", side_effect=fake_satellite):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        entry = (await hass.config_entries.flow.async_configure(result["flow_id"], {}))["result"]
+        await hass.async_block_till_done()
+        hass.config_entries.async_update_entry(entry, options={**entry.options, "satellite": True})
+        await hass.async_block_till_done()
+        await system_flow(hass, entry, *INVERTER, "add_array", ARRAY)
+        c = hass.config_entries.async_get_entry(entry.entry_id).runtime_data
+        assert (await learn())[0] and c.learned
+        c.weather_archive.pop("satellite")                  # as right after the update: learned, but no copy yet
+
+        # every request times out: the first nights keep the learned state, a relearn the same night counts none
+        answered[0] = 0
+        for night in range(1, ac.GIVE_UP_NIGHTS):
+            for _ in range(2):
+                ok, calls = await learn()
+                assert not ok and len(calls) == 1 and "satellite archive unavailable" in c.last_learning_error
+            key = copy()["key"]
+            assert ac.failed_nights(copy(), key) == night and not ac.series(copy(), "ghi")
+            next_night()
+        ok, calls = await learn()
+        assert ok and len(calls) == 1 and c.last_learning_error is None
+        assert c.archive_errors["satellite"].endswith(
+            f"unavailable for {ac.GIVE_UP_NIGHTS} nights, learning runs without this archive")
+
+        # the next night only the first piece comes: it is kept, the count starts anew, and learning waits again
+        next_night()
+        answered[0] = 1
+        ok, calls = await learn()
+        assert not ok and len(calls) == 2
+        first_start, first_end = calls[0]
+        assert first_end - first_start == timedelta(days=ac.CHUNK_DAYS) and calls[1][0] == first_end
+        kept = ac.series(copy(), "ghi")
+        assert min(kept) >= first_start.timestamp() - 3600 and max(kept) < first_end.timestamp()
+        assert ac.failed_nights(copy(), key) == 0
+        # another run the same night that gets nothing does not count the night as failed
+        answered[0] = 0
+        assert not (await learn())[0] and ac.failed_nights(copy(), key) == 0
+
+        # all pieces answer: the next night continues after the kept piece instead of starting over
+        next_night()
+        answered[0] = None
+        ok, calls = await learn()
+        assert ok and c.archive_errors == {} and c.last_learning_error is None
+        assert calls[0][0] == dt_util.utc_from_timestamp(max(kept) - max(kept) % 86400 - ac.REFRESH_DAYS * 86400)
+        assert len(calls) > 1 and all(b - a <= timedelta(days=ac.CHUNK_DAYS) for a, b in calls)
+        assert all(calls[i][1] == calls[i + 1][0] for i in range(len(calls) - 1))
+        assert min(ac.series(copy(), "ghi")) == min(kept) and ac.failed_nights(copy(), key) == 0

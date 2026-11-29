@@ -59,3 +59,29 @@ def test_an_answer_without_a_series_keeps_what_was_there():
     since = ac.fetch_from(entry, KEY, T0)
     entry = ac.merged(entry, KEY, {"temperature": _hours(since, T0 + 31 * DAY), "snowfall": {}}, since, T0)
     assert ac.series(entry, "snowfall") == {T0 + 28 * DAY: 2.0}
+
+
+def test_the_missing_range_comes_in_pieces_oldest_first():
+    day = 86400.0
+    pieces = ac.chunks(0.0, 2 * ac.CHUNK_DAYS * day + 5 * day)
+    assert pieces == [(0.0, ac.CHUNK_DAYS * day), (ac.CHUNK_DAYS * day, 2 * ac.CHUNK_DAYS * day),
+                      (2 * ac.CHUNK_DAYS * day, 2 * ac.CHUNK_DAYS * day + 5 * day)]
+    assert ac.chunks(10.0, 20.0) == [(10.0, 20.0)]
+
+
+def test_a_night_without_any_piece_counts_once_and_progress_starts_anew():
+    before = {"key": KEY, "series": {}, "since": T0}
+    first = ac.with_failure(before, before, KEY, T0, True)
+    assert ac.failed_nights(first, KEY) == 1
+    assert ac.failed_nights(ac.with_failure(first, first, KEY, T0 + 3600, True), KEY) == 1    # a relearn soon after
+    second = ac.with_failure(first, first, KEY, T0 + DAY, True)
+    assert ac.failed_nights(second, KEY) == 2
+    assert ac.failed_nights(ac.with_failure(second, second, KEY, T0 + 2 * DAY, False), KEY) == 2   # export, day view
+    progressed = ac.merged(second, KEY, {"ghi": _hours(T0, T0 + DAY)}, T0, T0)
+    reset = ac.with_failure(progressed, second, KEY, T0 + 2 * DAY, True)
+    assert ac.failed_nights(reset, KEY) == 0
+    assert ac.failed_nights(ac.with_failure(reset, reset, KEY, T0 + 2 * DAY + 3600, True), KEY) == 0   # same night
+    assert ac.failed_nights(ac.with_failure(progressed, second, KEY, T0 + 2 * DAY, False), KEY) == 2
+    assert ac.failed_nights(ac.with_failure(None, None, KEY, T0, True), KEY) == 1
+    assert ac.failed_nights(second, ["other"]) == 0
+    assert "failed" not in ac.merged(second, KEY, {"ghi": {T0: 1.0}}, T0, T0)

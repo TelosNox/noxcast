@@ -27,6 +27,8 @@ MIN_BEAM_SHARE = 0.4                 # hours whose clear-sky plane irradiance is
 DIRECTION_MIN_HOURS = 10             # hours a sun sector needs for its efficiency
 SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]   # sun azimuth in 45° sectors, centred on the name
 EFFICIENCY_HIGH = 1.05               # above: more than the configured modules can give
+EARLY_DAYS = 14                      # fewer days of data: the efficiency is still provisional
+EARLY_HOURS = 100                    # fewer usable hours: the same
 DIRECTION_SWING = 0.12               # morning and afternoon this far apart (relative): the azimuth
 SEASON_SWING = 0.15                  # months this far apart (relative): the tilt, or model errors at low sun
 DARK_MIN_W = 20.0                    # power in an hour without sun above this, and above DARK_MIN_SHARE of the peak
@@ -178,12 +180,25 @@ def dark_hours(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]
             and all(sun_position(site, t + f * H).elevation < 0 for f in (0.0, 0.5, 1.0))]
 
 
+def efficiency_provisional(learned: LearnedArray) -> bool:
+    """Whether the learned efficiency is still an estimate rather than a measurement.
+
+    Few days or hours, or no satellite-checked clear hours (clear_filter): without those, learning takes the
+    95th percentile of all hours, which on cloudy weeks picks bright cloud edges and light from sunlit clouds
+    and so lands above what the modules give under a clear sky.
+    """
+    days = (learned.learned_at - learned.first_sample) / 86400 if learned.learned_at and learned.first_sample else 0
+    return days < EARLY_DAYS or learned.samples < EARLY_HOURS or not learned.clear_filter
+
+
 def hints(geo: ArrayGeometry, learned: LearnedArray, dark: int = 0) -> list[str]:
     """What does not fit the configuration, most certain first.
 
     dark: power in hours without sun (dark_hours), which only a sensor that measures more than PV shows;
     peak: an hourly mean above the configured peak power, which no module gives (peak power or sensor);
     high: an efficiency above EFFICIENCY_HIGH (peak power, sensor or a geometry that gets too little light);
+    high_provisional: the same while the efficiency is provisional (efficiency_provisional), no configuration
+    error yet, since too few clear hours can give such a value;
     direction: morning and afternoon disagree (azimuth); season: the months disagree (tilt).
     Shade and little data only lower the efficiency, so a low one alone is no hint.
     """
@@ -193,7 +208,7 @@ def hints(geo: ArrayGeometry, learned: LearnedArray, dark: int = 0) -> list[str]
     if learned.max_power_w is not None and learned.max_power_w > geo.peak_w:
         out.append("peak")
     if learned.samples and learned.efficiency > EFFICIENCY_HIGH:
-        out.append("high")
+        out.append("high_provisional" if efficiency_provisional(learned) else "high")
     d = learned.efficiency_directions or {}
     morning = [d[s][0] for s in ("NE", "E", "SE") if s in d]
     afternoon = [d[s][0] for s in ("SW", "W", "NW") if s in d]

@@ -7,6 +7,13 @@ breaking changes.
 
 ## Unreleased
 
+### Fixed
+- An efficiency above 105 % is reported as a configuration error, with a repair issue and the *Check* badge, only
+  once learning has at least 14 days, 100 hours and 50 clear hours checked against the satellite. Before that, few
+  and cloudy days can lift the learned efficiency above 100 % although peak power and orientation are right: the
+  panel now marks such an efficiency as provisional and explains the value without asking to check the
+  configuration. The learning status names the clear hours as part of what makes the efficiency reliable.
+
 ## [0.10.0b1] - 2026-11-28
 
 ### Changed

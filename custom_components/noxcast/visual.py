@@ -5,6 +5,7 @@ import math
 from datetime import date, datetime, timezone
 from xml.sax.saxutils import escape
 
+from .arraycheck import efficiency_provisional
 from .model import AZ_STEP, EL_STEP, ArrayGeometry, LearnedArray, facade_cells
 from .solar import Site, sun_position
 
@@ -14,14 +15,14 @@ EL_MAX = 70.0
 
 TEXT = {
     "en": {"efficiency": "Efficiency", "direction": "Direction factor", "temp": "Temp. coeff.", "coverage": "Coverage", "agreement": "Satellite",
-           "datasheet": "datasheet", "learned": "learned", "default": "typical", "none": "off",
+           "datasheet": "datasheet", "learned": "learned", "default": "typical", "provisional": "provisional", "none": "off",
            "summer": "Jun 21", "winter": "Dec 21", "equinox": "Mar/Sep", "today": "today", "no_data": "no data", "facade": "from the horizon line",
            "elevation": "Sun elevation", "not_learned": "not learned yet", "modules": "modules",
            "normal": "sun perpendicular to the modules",
            "legend": "green = free · red = shaded · grey = no data yet · light = sun behind the modules",
            "limit": "at the power limit", "legend_limit": " · dot = at the power limit"},
     "de": {"efficiency": "Wirkungsgrad", "direction": "Richtungsfaktor", "temp": "Temp.-Koeff.", "coverage": "Abdeckung", "agreement": "Satellit",
-           "datasheet": "Datenblatt", "learned": "gelernt", "default": "typisch", "none": "aus",
+           "datasheet": "Datenblatt", "learned": "gelernt", "default": "typisch", "provisional": "vorläufig", "none": "aus",
            "summer": "21. Jun", "winter": "21. Dez", "equinox": "Mär/Sep", "today": "heute", "no_data": "keine Daten", "facade": "aus der Horizontlinie",
            "elevation": "Sonnenhöhe", "not_learned": "noch nicht gelernt", "modules": "Module",
            "normal": "Sonne senkrecht auf den Modulen",
@@ -189,7 +190,8 @@ def render_shading_map(site: Site, learned: LearnedArray | None, reachable: set[
 
     # key figures
     if learned and learned.learned_at:
-        typical = f' ({t["default"]})' if learned.efficiency_source == "typical" else ""
+        typical = (f' ({t["default"]})' if learned.efficiency_source == "typical"
+                   else f' ({t["provisional"]})' if efficiency_provisional(learned) else "")
         parts = [f'{t["efficiency"]} {learned.efficiency * 100:.1f} %{typical}',
                  f'{t["temp"]} {learned.temp_coeff * 100:.2f} %/K ({t.get(learned.temp_source, learned.temp_source)})',
                  f'{t["coverage"]} {learned.coverage * 100:.0f} %']

@@ -36510,7 +36510,8 @@
          "battery": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         }
        },
-       "segment_ratios": []
+       "segment_ratios": [],
+       "efficiency_provisional": false
       },
       "facade_cells": {},
       "cell_certainty": {
@@ -37230,7 +37231,8 @@
          "battery": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         }
        },
-       "segment_ratios": []
+       "segment_ratios": [],
+       "efficiency_provisional": false
       },
       "facade_cells": {
        "10,0": 0.0,
@@ -46361,7 +46363,7 @@
       {"id": "S", "name": "South", "stage": "growing", "hours": 618, "days": 61, "coverage": 0.213},
       {"id": "EW", "name": "EastWest", "stage": "growing", "hours": 1037, "days": 73, "coverage": 0.589}
      ],
-     "thresholds": {"days": 14, "hours": 100, "coverage": 0.6},
+     "thresholds": {"days": 14, "hours": 100, "clear": 50, "coverage": 0.6},
      "sensors": 14,
      "unavailable": [
       {"entity_id": "sensor.pv1", "role": "pv", "owner": "South"},
@@ -51575,7 +51577,8 @@
          "battery": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         }
        },
-       "segment_ratios": "= previous"
+       "segment_ratios": "= previous",
+       "efficiency_provisional": "= previous"
       },
       "facade_cells": "= previous",
       "cell_certainty": "= previous",
@@ -51895,7 +51898,8 @@
          "battery": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         }
        },
-       "segment_ratios": "= previous"
+       "segment_ratios": "= previous",
+       "efficiency_provisional": "= previous"
       },
       "facade_cells": "= previous",
       "cell_certainty": "= previous",

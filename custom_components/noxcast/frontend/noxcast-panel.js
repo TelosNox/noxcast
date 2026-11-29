@@ -68,7 +68,7 @@ const TEXT = {
       never: "Noch kein Lernlauf.", failed: "Letzter Lernlauf fehlgeschlagen: {e}", next: "Nächster automatisch {t}",
       relearn: "Jetzt neu lernen", busy: "Läuft …",
       stages: { waiting: "wartet auf den ersten Lernlauf",
-        early: "lernt noch: {h} Stunden aus {d} Tagen. Der Wirkungsgrad ist vorläufig, belastbar ab {D} Tagen und {H} Stunden.",
+        early: "lernt noch: {h} Stunden aus {d} Tagen. Der Wirkungsgrad ist vorläufig, belastbar ab {D} Tagen und {H} Stunden, darunter {C} klare Stunden mit Satellitenabgleich.",
         growing: "Wirkungsgrad belastbar ({h} Stunden aus {d} Tagen). Die Schattenkarte ist zu {c} gefüllt und wächst, während die Sonne ihren Weg durchs Jahr nimmt.",
         settled: "eingelernt: {h} Stunden aus {d} Tagen, Schattenkarte zu {c} gefüllt." } },
     title: "Gelerntes", overview: "Alle Gruppen", map: "Karte", grid: "Jahresraster", pano: "Panorama",
@@ -97,7 +97,7 @@ const TEXT = {
     facade: "Horizontlinie (Höhe · Richtung · Bereich)", fromFacade: "aus der Horizontlinie",
     dirRange: "Richtungsfaktor", reflMax: "Reflexion max.", samples: "Stunden", since: "Daten seit", learnedAt: "Letzter Lernlauf",
     free: "frei", partial: "Teilschatten", shaded: "Schatten", none: "keine", less: "weniger", more: "mehr",
-    atLimit: "an der Leistungsgrenze", typical: "typischer Wert, an der Grenze nicht messbar", notLearned: "nicht gelernt", behind: "Sonne hinter Modul", today: "Heute", play: "Jahr abspielen", pause: "Anhalten",
+    atLimit: "an der Leistungsgrenze", typical: "typischer Wert, an der Grenze nicht messbar", provisional: "vorläufig", notLearned: "nicht gelernt", behind: "Sonne hinter Modul", today: "Heute", play: "Jahr abspielen", pause: "Anhalten",
     sunPathOn: "Sonnenbahn am", jun: "21. Juni", equ: "März/Sept.", dec: "21. Dez.",
     dayStrip: "Dieser Tag als Zeitleiste", selected: "Ausgewähltes Feld", sunHere: "Sonne steht hier", normal: "Sonne senkrecht auf den Modulen",
     never: "nie im Lauf des Jahres", close: "Schließen", noData: "Noch keine PV-Gruppe. Füge eine hinzu unter Einstellungen → Geräte & Dienste → Noxcast → ⋮ → PV-Gruppe hinzufügen; Noxcast lernt sie dann sofort aus der Historie.",
@@ -167,6 +167,7 @@ const TEXT = {
         dark: "Der Sensor zeigte in den letzten 60 Tagen Leistung in Stunden, in denen die Sonne unter dem Horizont stand. Das kommt nicht von den Modulen: Der Sensor misst mehr als die PV, meist die Ausgangsleistung eines Wechselrichters mit Akku, die auch abgibt, was der Akku liefert, auch Strom, der aus dem Netz geladen wurde. Seltener hält ein Sensor nachts seinen letzten Wert fest. Bitte einen Sensor wählen, der nur die PV misst (PV- oder MPPT-Leistung) und nachts auf 0 geht. Bis dahin zählt Noxcast Akkustrom als Sonne, auch beim Lernen.",
         peak: "Die höchste gemessene Stundenleistung liegt über der eingetragenen Spitzenleistung. Das schafft kein Modul: Entweder sind die Wp zu niedrig eingetragen (ein Modul vergessen, die Wp eines Moduls statt aller Module) oder der Sensor misst mehr als diese Gruppe, etwa einen weiteren Eingang oder einen Eingang, der auch in einer anderen Gruppe steckt.",
         high: "Der Wirkungsgrad liegt über 105 %: Die Gruppe liefert mehr, als die eingetragenen Module bei dieser Ausrichtung können. Bitte prüfen: die Wp je Ausrichtung, ob der Sensor nur diese Gruppe misst, und ob die Module steiler oder anders ausgerichtet sind als eingetragen.",
+        high_provisional: "Der Wirkungsgrad liegt über 105 %, ist aber noch vorläufig: Es gibt zu wenige Tage oder zu wenige klare Stunden mit Satellitenabgleich. Dann nimmt das Lernen die hellsten Stunden, und helle Wolkenränder oder von der Sonne beschienene Wolken heben den Wert über das, was die Module bei klarem Himmel liefern. Das ist noch kein Hinweis auf eine falsche Konfiguration; nach einigen klaren Tagen zeigt sich, ob der Wert bleibt.",
         direction: "Vormittags und nachmittags ergibt sich ein deutlich anderer Wirkungsgrad. Das deutet auf eine falsch eingetragene Ausrichtung: Ist der Vormittag höher, zeigen die Module weiter nach Osten als eingetragen, ist der Nachmittag höher, weiter nach Westen. Auch ein Schatten, den die Karte noch nicht kennt, kann eine Seite drücken.",
         season: "Der Wirkungsgrad schwankt stark zwischen den Monaten. Steigt er zum Winter hin, sind die Module steiler als eingetragen, fällt er, flacher. Bei tiefer Sonne können auch Modellfehler dahinterstecken.",
       },
@@ -184,7 +185,7 @@ const TEXT = {
       never: "No learning run yet.", failed: "Last learning run failed: {e}", next: "Next one automatically {t}",
       relearn: "Learn again now", busy: "Running …",
       stages: { waiting: "waiting for the first learning run",
-        early: "still learning: {h} hours from {d} days. The efficiency is provisional, reliable from {D} days and {H} hours.",
+        early: "still learning: {h} hours from {d} days. The efficiency is provisional, reliable from {D} days and {H} hours, {C} of them clear hours checked against the satellite.",
         growing: "efficiency reliable ({h} hours from {d} days). The shading map is {c} filled and grows as the sun's path moves through the year.",
         settled: "learned: {h} hours from {d} days, shading map {c} filled." } },
     title: "Learned", overview: "All arrays", map: "Map", grid: "Year grid", pano: "Panorama",
@@ -213,7 +214,7 @@ const TEXT = {
     facade: "Horizon line (height · direction · range)", fromFacade: "from the horizon line",
     dirRange: "Direction factor", reflMax: "Reflection max.", samples: "Hours", since: "Data since", learnedAt: "Last learning run",
     free: "free", partial: "partial shade", shaded: "shade", none: "none", less: "less", more: "more",
-    atLimit: "at the power limit", typical: "typical value, not measurable at the limit", notLearned: "not learned yet", behind: "sun behind module", today: "Today", play: "Play year", pause: "Pause",
+    atLimit: "at the power limit", typical: "typical value, not measurable at the limit", provisional: "provisional", notLearned: "not learned yet", behind: "sun behind module", today: "Today", play: "Play year", pause: "Pause",
     sunPathOn: "Sun path on", jun: "21 June", equ: "Mar/Sep", dec: "21 Dec",
     dayStrip: "This day as a timeline", selected: "Selected cell", sunHere: "Sun is here", normal: "Sun perpendicular to the modules",
     never: "never during the year", close: "Close", noData: "No PV array yet. Add one under Settings → Devices & services → Noxcast → ⋮ → Add PV array; Noxcast then learns it from the history right away.",
@@ -283,6 +284,7 @@ const TEXT = {
         dark: "In the last 60 days, the sensor showed power in hours when the sun was below the horizon. That does not come from the modules: the sensor measures more than PV, usually the output of an inverter with a battery, which also gives what the battery delivers, including energy charged from the grid. Less often, a sensor holds its last value through the night. Please choose a sensor that measures PV only (PV or MPPT power) and drops to 0 at night. Until then, Noxcast counts battery energy as sun, in learning too.",
         peak: "The highest measured hourly power is above the configured peak power. No module does that: either the peak power is set too low (a module left out, the peak power of one module instead of the whole array) or the sensor measures more than this array, such as a further input or an input that is also part of another array.",
         high: "The efficiency is above 105 %: the array gives more than the configured modules can at this orientation. Please check the peak power of each plane, whether the sensor measures this array only, and whether the modules are steeper or face another way than configured.",
+        high_provisional: "The efficiency is above 105 %, but still provisional: there are too few days or too few clear hours checked against the satellite. Learning then takes the brightest hours, and bright cloud edges or sunlit clouds lift the value above what the modules give under a clear sky. That is no sign of a wrong configuration yet; a few clear days show whether the value stays.",
         direction: "Morning and afternoon give clearly different efficiencies. That points at a wrong azimuth: a higher morning means the modules face further east than configured, a higher afternoon further west. A shadow the map does not know yet can also push one side down.",
         season: "The efficiency varies strongly between the months. Rising towards winter means the modules are steeper than configured, falling means flatter. At low sun, model errors can also be behind it.",
       },
@@ -679,7 +681,7 @@ class NoxcastPanel extends HTMLElement {
     lines.push(fill(t.next, { t: when(st.next) }));
     const th = st.thresholds || {};
     const rows = st.arrays.map((a) => `<li><b>${esc(a.name)}</b>: ${esc(fill(t.stages[a.stage] || a.stage,
-      { h: a.hours.toLocaleString(lang), d: a.days, c: pct(a.coverage), D: th.days, H: th.hours }))}</li>`).join("");
+      { h: a.hours.toLocaleString(lang), d: a.days, c: pct(a.coverage), D: th.days, H: th.hours, C: th.clear }))}</li>`).join("");
     const admin = this._hass.user && this._hass.user.is_admin;
     return { lines: lines.join("<br>"), rows, button: admin ? { disabled: !!st.running, text: st.running ? t.busy : t.relearn } : null };
   }
@@ -871,7 +873,8 @@ class NoxcastPanel extends HTMLElement {
     const dir = Object.values(la.direction || {}), refl = Object.values(la.reflection || {});
     const date = (s) => s ? new Date(typeof s === "number" ? s * 1000 : s).toLocaleDateString(this._lang, { timeZone: this._data.time_zone }) : "–";
     return [
-      [t.efficiency, la.efficiency_source === "typical" ? `${pct(la.efficiency)} (${t.typical})` : pct(la.efficiency)],
+      [t.efficiency, la.efficiency_source === "typical" ? `${pct(la.efficiency)} (${t.typical})`
+        : la.efficiency_provisional ? `${pct(la.efficiency)} (${t.provisional})` : pct(la.efficiency)],
       // stored before the flag existed: undefined, shown as before until the next learning run
       [t.skyView, la.sky_view_learned === false ? t.notLearned : pct(la.sky_view ?? 1, 0)],
       [t.tempCoeff, `${num(la.temp_coeff * 100)} %/K`],
@@ -1164,8 +1167,8 @@ class NoxcastPanel extends HTMLElement {
       + (la.max_power_t ? ` · ${new Date(la.max_power_t * 1000).toLocaleDateString(this._lang)}` : "");
     const tiles = `<div class="tiles2">
       <div class="tile ${hints.includes("peak") ? "warn" : ""}"><span class="muted small">${c.maxPower}</span><b>${max == null ? "–" : `${Math.round(max).toLocaleString(this._lang)} W`}</b><span class="muted small">${sub}</span></div>
-      <div class="tile ${hints.includes("high") ? "warn" : ""}"><span class="muted small">${c.effLearnedTile}</span><b>${pct(la.efficiency)}</b></div></div>`;
-    const notes = hints.length ? hints.map((h) => `<p class="note warn">${c.hint[h] || h}</p>`).join("") : `<p class="note">${c.plOk}</p>`;
+      <div class="tile ${hints.includes("high") ? "warn" : ""}"><span class="muted small">${c.effLearnedTile}</span><b>${pct(la.efficiency)}</b>${la.efficiency_provisional ? `<span class="muted small">${this._t.provisional}</span>` : ""}</div></div>`;
+    const notes = hints.length ? hints.map((h) => `<p class="${h === "high_provisional" ? "note" : "note warn"}">${c.hint[h] || h}</p>`).join("") : `<p class="note">${c.plOk}</p>`;
     const left = [["deadDays", la.dead_days], ["snowDays", la.snow_days]].filter(([, days]) => (days || []).length)
       .map(([key, days]) => {
         const n = (days.length === 1 ? c.days.one : c.days.other).replace("{n}", days.length);

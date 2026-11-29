@@ -483,7 +483,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         record: a learning run. A failed fetch raises ArchiveUnavailable once something has been learned: learning
         without an archive it was set up with would quietly learn something else (efficiency absorbing the
         temperature, no clear-hour filter), so the previous learned state stays and the failure shows. After
-        ac.GIVE_UP_RUNS failed runs in a row learning goes on with what the copy holds, so that an archive that keeps
+        ac.GIVE_UP_NIGHTS nights in a row without any of an archive learning goes on with what the copy holds, so that an archive that keeps
         failing does not freeze the learned state for good. The errors become archive_errors (panel, sensor
         attribute). With False (export, day view) the copy stands in for a failed fetch and archive_errors stay."""
         lat, lon, api_key = self.site.latitude, self.site.longitude, self._option(CONF_API_KEY) or None
@@ -507,27 +507,29 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         if temp is not None or sat is not None or errors:
             self._weather_store.async_delay_save(lambda: self.weather_archive, 10)
         # nothing learned yet (a new installation): no state to keep, a forecast without the archive is better than none
-        waiting = {}
+        waiting, given_up = {}, {}
         for kind, label in (("weather", "temperature"), ("satellite", "satellite")):
-            if label not in errors:
-                continue
-            runs = int((self.weather_archive.get(kind) or {}).get("failed", 0))
-            if record and runs >= ac.GIVE_UP_RUNS:
-                errors[label] += f" – failed {runs} learning runs in a row, learning uses what the local copy holds"
-            else:
-                waiting[label] = errors[label]
+            if label in errors:
+                copy = self.weather_archive.get(kind) or {}
+                nights = int(copy.get("failed", 0))
+                (given_up if record and nights >= ac.GIVE_UP_NIGHTS else waiting)[label] = nights
         if waiting and record and self.learned:
-            raise ArchiveUnavailable("; ".join(f"{name} archive unavailable ({err})" for name, err in waiting.items())
+            raise ArchiveUnavailable("; ".join(f"{name} archive unavailable ({errors[name]})" for name in waiting)
                                      + " – learning skipped, the previous learned values stay")
+        for label, nights in given_up.items():
+            copy = self.weather_archive.get("weather" if label == "temperature" else "satellite") or {}
+            newest = max((t for name in copy.get("series") or {} for t in ac.series(copy, name)), default=None)
+            errors[label] += (f" – unavailable for {nights} nights, learning runs "
+                              + (f"with the local copy up to {dt_util.utc_from_timestamp(newest):%Y-%m-%d}"
+                                 if newest is not None else "without this archive"))
         return temp, sat, snow
 
     async def _async_archive_copy(self, kind: str, key: list, start: datetime, end: datetime, errors: dict[str, str],
                                   record: bool, fetch, names: tuple[str, ...]) -> dict | None:
         """The copy of one archive, brought up to date where possible: the missing hours in pieces (ac.chunks), each
         kept as it arrives. On a failure the error goes into errors under the name the panel shows (temperature,
-        satellite), the copy keeps the pieces that came, and a learning run counts the failure on it."""
-        entry = self.weather_archive.get(kind)
-        failed = ac.failed_runs(entry, key)
+        satellite), the copy keeps the pieces that came, and a learning run that got none counts the night on it."""
+        entry = before = self.weather_archive.get(kind)
         since = ac.fetch_from(entry, key, start.timestamp())
         for a, b in ac.chunks(since, end.timestamp()):
             try:
@@ -537,10 +539,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                 label = "temperature" if kind == "weather" else kind
                 errors[label] = str(err) or type(err).__name__
                 _LOGGER.warning("Noxcast %s archive unavailable: %s", label, err)
-                if not record:
-                    break
-                entry = dict(entry) if entry and entry.get("key") == key else {"key": key}
-                entry["failed"] = failed + 1
+                entry = ac.with_failure(entry, before, key, dt_util.utcnow().timestamp(), record)
                 self.weather_archive[kind] = entry
                 break
             values = answer if isinstance(answer, tuple) else (answer,)

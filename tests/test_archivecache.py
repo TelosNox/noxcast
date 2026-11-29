@@ -69,9 +69,17 @@ def test_the_missing_range_comes_in_pieces_oldest_first():
     assert ac.chunks(10.0, 20.0) == [(10.0, 20.0)]
 
 
-def test_failed_runs_count_only_for_the_same_source_and_end_with_a_fetch():
-    key = ["url", 1.0, 2.0]
-    assert ac.failed_runs(None, key) == 0
-    assert ac.failed_runs({"key": key, "failed": 2}, key) == 2
-    assert ac.failed_runs({"key": ["other"], "failed": 2}, key) == 0
-    assert "failed" not in ac.merged({"key": key, "failed": 2}, key, {"ghi": {0.0: 1.0}}, 0.0, 0.0)
+def test_a_night_without_any_piece_counts_once_and_progress_starts_anew():
+    before = {"key": KEY, "series": {}, "since": T0}
+    first = ac.with_failure(before, before, KEY, T0, True)
+    assert ac.failed_nights(first, KEY) == 1
+    assert ac.failed_nights(ac.with_failure(first, first, KEY, T0 + 3600, True), KEY) == 1    # a relearn soon after
+    second = ac.with_failure(first, first, KEY, T0 + DAY, True)
+    assert ac.failed_nights(second, KEY) == 2
+    assert ac.failed_nights(ac.with_failure(second, second, KEY, T0 + 2 * DAY, False), KEY) == 2   # export, day view
+    progressed = ac.merged(second, KEY, {"ghi": _hours(T0, T0 + DAY)}, T0, T0)
+    assert ac.failed_nights(ac.with_failure(progressed, second, KEY, T0 + 2 * DAY, True), KEY) == 0
+    assert ac.failed_nights(ac.with_failure(progressed, second, KEY, T0 + 2 * DAY, False), KEY) == 2
+    assert ac.failed_nights(ac.with_failure(None, None, KEY, T0, True), KEY) == 1
+    assert ac.failed_nights(second, ["other"]) == 0
+    assert "failed" not in ac.merged(second, KEY, {"ghi": {T0: 1.0}}, T0, T0)

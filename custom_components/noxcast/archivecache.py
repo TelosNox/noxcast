@@ -11,9 +11,11 @@ for the same hours, so a changed key fetches the whole history again. Each serie
 its first hour, about 9 000 numbers per year.
 
 A missing range is fetched in pieces of CHUNK_DAYS, oldest first, and each piece is kept as it arrives: two years in
-one request time out on a slow connection, and the next night continues after the last piece that came. A learning
-run whose fetch fails counts on the copy ("failed"); after GIVE_UP_RUNS failed runs in a row learning stops waiting
-and uses what the copy holds (possibly nothing), since a learned state that never updates is worse.
+one request time out on a slow connection, and the next night continues after the last piece that came. A night
+whose learning gets nothing of an archive counts on the copy ("failed", at most once per NIGHT_GAP, so that a few
+manual relearns during a short outage do not count as nights); a run that got some pieces made progress and starts
+the count anew. After GIVE_UP_NIGHTS such nights in a row learning stops waiting and uses what the copy holds
+(possibly nothing), since a learned state that never updates again is worse.
 """
 from __future__ import annotations
 
@@ -22,7 +24,8 @@ from .const import Series
 HOUR = 3600
 REFRESH_DAYS = 14
 CHUNK_DAYS = 120
-GIVE_UP_RUNS = 3
+GIVE_UP_NIGHTS = 3
+NIGHT_GAP = 20 * HOUR
 
 
 def series(entry: dict | None, name: str) -> Series:
@@ -57,16 +60,34 @@ def chunks(since: float, end: float) -> list[tuple[float, float]]:
         a = b
 
 
-def failed_runs(entry: dict | None, key: list) -> int:
-    """Learning runs in a row whose fetch of this copy failed."""
+def failed_nights(entry: dict | None, key: list) -> int:
+    """Nights in a row whose learning got nothing of this archive."""
     return int(entry.get("failed", 0)) if entry and entry.get("key") == key else 0
+
+
+def with_failure(entry: dict | None, before: dict | None, key: list, now: float, learning: bool) -> dict:
+    """The copy after a failed fetch. entry: the copy with the pieces that came this time (it is before when none
+    came); before: the copy at the start of the fetch. Only a learning run that got nothing counts, once per
+    NIGHT_GAP; any other run keeps the count it found."""
+    out = dict(entry) if entry and entry.get("key") == key else {"key": key}
+    failed, at = failed_nights(before, key), float((before or {}).get("failed_at", 0.0))
+    if learning and entry is not before:
+        failed = 0                                      # progress: the count starts anew
+    elif learning and now - at >= NIGHT_GAP:
+        failed, at = failed + 1, now
+    if failed:
+        out.update(failed=failed, failed_at=at)
+    else:
+        out.pop("failed", None)
+        out.pop("failed_at", None)
+    return out
 
 
 def merged(entry: dict | None, key: list, fetched: dict[str, Series], fetch_start: float, start: float) -> dict:
     """The copy with the fetched hours from fetch_start on replacing what it held there, and nothing before start.
 
-    fetched: series name -> values by hour start. A copy of another source is dropped; the count of failed runs
-    starts anew."""
+    fetched: series name -> values by hour start. A copy of another source is dropped, and so is the count of
+    failed nights (with_failure sets it)."""
     keep = entry if entry and entry.get("key") == key and fetch_start > start else None
     out: dict = {"key": key, "since": start, "series": {}}
     for name in set(fetched) | set((keep or {}).get("series") or {}):

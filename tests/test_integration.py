@@ -1381,9 +1381,9 @@ async def test_an_archive_outage_skips_learning_and_later_runs_fetch_only_new_ho
         await hass.async_block_till_done()
 
 
-async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_back(hass: HomeAssistant) -> None:
+async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_back(hass: HomeAssistant, freezer) -> None:
     """Right after the satellite is switched on there is no local copy: the history is fetched in pieces, each kept
-    as it arrives, and after a few learning runs in a row without the archive learning goes on with what it has."""
+    as it arrives, and after a few nights in a row without any of the archive learning goes on without it."""
     from custom_components.noxcast import archivecache as ac
 
     site = solar.Site(hass.config.latitude, hass.config.longitude, float(hass.config.elevation or 0))
@@ -1427,31 +1427,38 @@ async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_b
         assert await c.async_learn()
         c.weather_archive.pop("satellite")                  # as right after the update: learned, but no copy yet
 
-        # every request times out: the first runs keep the learned state, then learning goes on without
+        # every request times out: the first nights keep the learned state, a relearn in between counts no night
         broken_after.append(0)
-        for _ in range(ac.GIVE_UP_RUNS - 1):
-            asked.clear()
-            assert not await c.async_learn()
-            assert len(asked) == 1 and "satellite archive unavailable" in c.last_learning_error
+        for night in range(ac.GIVE_UP_NIGHTS - 1):
+            for _ in range(2):
+                asked.clear()
+                assert not await c.async_learn()
+                assert len(asked) == 1 and "satellite archive unavailable" in c.last_learning_error
+                freezer.tick(timedelta(hours=1))
+            assert ac.failed_nights(c.weather_archive["satellite"], c.weather_archive["satellite"]["key"]) == night + 1
+            freezer.tick(timedelta(hours=22))
         assert await c.async_learn()
         assert c.last_learning_error is None
-        assert f"{ac.GIVE_UP_RUNS} learning runs in a row" in c.archive_errors["satellite"]
+        assert c.archive_errors["satellite"].endswith(
+            f"unavailable for {ac.GIVE_UP_NIGHTS} nights, learning runs without this archive")
 
-        # the archive answers again, but only the first piece: that one is kept, and the count starts anew
+        # the next night only the first piece comes: it is kept, the count starts anew, and learning waits again
+        freezer.tick(timedelta(days=1))
         asked.clear()
         broken_after[0] = 1
-        assert await c.async_learn()                        # still given up: the count was not reset by a failure
+        assert not await c.async_learn()
         first_end = asked[0][1]
-        assert len(asked) == 2 and first_end - asked[0][0] <= timedelta(days=ac.CHUNK_DAYS)
+        assert len(asked) == 2 and first_end - asked[0][0] == timedelta(days=ac.CHUNK_DAYS)
         kept = ac.series(c.weather_archive["satellite"], "ghi")
         assert kept and max(kept) < first_end.timestamp()
+        assert ac.failed_nights(c.weather_archive["satellite"], c.weather_archive["satellite"]["key"]) == 0
 
-        # all pieces answer: the next run continues after the kept piece instead of starting over
+        # all pieces answer: the next night continues after the kept piece instead of starting over
+        freezer.tick(timedelta(days=1))
         asked.clear()
         broken_after.clear()
         assert await c.async_learn()
         assert c.archive_errors == {} and c.last_learning_error is None
-        assert asked[0][0] >= first_end - timedelta(days=ac.REFRESH_DAYS + 1)
-        assert all(b - a <= timedelta(days=ac.CHUNK_DAYS) for a, b in asked)
-        assert ac.failed_runs(c.weather_archive["satellite"], c.weather_archive["satellite"]["key"]) == 0
+        assert first_end - timedelta(days=ac.REFRESH_DAYS + 1) <= asked[0][0] < first_end
+        assert len(asked) > 1 and all(b - a <= timedelta(days=ac.CHUNK_DAYS) for a, b in asked)
         await hass.async_block_till_done()

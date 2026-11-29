@@ -410,17 +410,19 @@ abfließen kann, wie bei einer festen Grenze. Einzelheiten stehen unter [Lernen]
 |---|---|
 | Wettermodelle | `icon_seamless` + `ecmwf_ifs`, stundenweise gemittelt; jedes Open-Meteo-Modell kann dazukommen |
 | Lufttemperatur aus Archiv | An: nötig, um den Temperaturverlust zu lernen |
-| Satellitenfilter | Aus: wählt mit der Satellitenstrahlung klare Stunden zum Lernen aus und teilt den Prognosefehler in Wetter und Modell |
+| Satellitenfilter | An: wählt mit der Satellitenstrahlung klare Stunden zum Lernen aus und teilt den Prognosefehler in Wetter und Modell |
 | Archiv-URLs, Satellitenmodell, API-Schlüssel | Open-Meteo; nur für selbst gehosteten oder kommerziellen Zugang ändern |
 
 <details><summary>Details</summary>
 
-Ob der Satellitenfilter hilft, hängt von der Region ab (Berge und Küstennebel verschlechtern ihn). Nach dem Einschalten
-und dem nächsten nächtlichen Lernlauf zeigt der Sensor **Übereinstimmung Satellit** jedes Arrays, wie gut Satellit und
+Ob der Satellitenfilter hilft, hängt von der Region ab (Berge und Küstennebel verschlechtern ihn). Nach dem ersten
+nächtlichen Lernlauf zeigt der Sensor **Übereinstimmung Satellit** jedes Arrays, wie gut Satellit und
 Anlage bei klaren und bewölkten Stunden übereinstimmen (Korrelation, unverschattete Stunden). Ab 0,9 arbeitet der
 Filter gut; auf der Anlage, an der er entwickelt wurde, lag der Wert bei 0,90–0,94. Unter etwa 0,8 ist er vermutlich nicht
-besser als eine grobe Reanalyse (dort 0,69–0,78), dann lohnt ein Versuch ohne ihn. Ohne ihn werden Himmelssicht,
-Richtungsfaktor und Temperaturkoeffizient (sofern kein Datenblattwert eingetragen ist) nicht gelernt.
+besser als eine grobe Reanalyse (dort 0,69–0,78); dann weist *Gelerntes* darauf hin, und ein Versuch ohne ihn lohnt.
+Sonst bleibt er an: Ohne ihn wird der Wirkungsgrad aus allen Stunden geschätzt und fällt zu hoch aus (im Backtest der
+Entwicklungsanlage verdoppelte sich der Tagesfehler mehr als), und Himmelssicht, Richtungsfaktor und Temperaturkoeffizient
+(sofern kein Datenblattwert eingetragen ist) werden nicht gelernt.
 
 </details>
 

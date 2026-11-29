@@ -253,11 +253,11 @@ async def _validate_main(flow, user_input: dict[str, Any]) -> dict[str, str]:
 
 class NoxcastConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
-    MINOR_VERSION = 9              # 1.2: Open-Meteo is the only weather source, 1.3: own weather entity,
+    MINOR_VERSION = 10             # 1.2: Open-Meteo is the only weather source, 1.3: own weather entity,
                                    # 1.4: discontinued ICON models replaced, 1.5: systems, 1.6: one entry per
                                    # system with its parts inside, 1.7: feed-in deviation per system,
                                    # 1.8: the household's old state-of-charge sensors gone, 1.9: the household's
-                                   # "full" level gone (migrations in __init__)
+                                   # "full" level gone, 1.10: satellite filter on (migrations in __init__)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         await self.async_set_unique_id(DOMAIN)
@@ -449,7 +449,7 @@ def _options_schema(d: dict[str, Any]) -> vol.Schema:
         vol.Required(CONF_ARCHIVE_TEMPERATURE, default=d.get(CONF_ARCHIVE_TEMPERATURE, True)): selector.BooleanSelector(),
         vol.Required(CONF_ARCHIVE_URL, default=d.get(CONF_ARCHIVE_URL, DEFAULT_ARCHIVE_URL)):
             selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.URL)),
-        vol.Required(CONF_SATELLITE, default=d.get(CONF_SATELLITE, False)): selector.BooleanSelector(),
+        vol.Required(CONF_SATELLITE, default=d.get(CONF_SATELLITE, True)): selector.BooleanSelector(),
         vol.Required(CONF_SATELLITE_URL, default=d.get(CONF_SATELLITE_URL, DEFAULT_SATELLITE_URL)):
             selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.URL)),
         vol.Required(CONF_SATELLITE_MODEL, default=d.get(CONF_SATELLITE_MODEL, DEFAULT_SATELLITE_MODEL)):
@@ -494,9 +494,9 @@ class NoxcastOptionsFlow(OptionsFlow):
             try:
                 if not await async_archive_irradiance(self.hass, data[CONF_SATELLITE_URL], data[CONF_SATELLITE_MODEL],
                                                       lat, lon, start, end, key):
-                    return {CONF_SATELLITE_URL: "archive_empty"}
+                    return {CONF_SATELLITE_URL: "satellite_empty"}
             except Exception:  # noqa: BLE001
-                return {CONF_SATELLITE_URL: "archive_failed"}
+                return {CONF_SATELLITE_URL: "satellite_failed"}
         return {}
 
 

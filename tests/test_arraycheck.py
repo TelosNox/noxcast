@@ -137,6 +137,10 @@ def test_a_high_efficiency_from_too_little_data_is_provisional():
     few_hours = model.LearnedArray(efficiency=1.12, samples=80, clear_filter=True, first_sample=START,
                                    learned_at=START + 60 * 86400)
     assert ac.hints(low, few_hours) == ["high_provisional"]
+def test_poor_satellite_agreement_is_a_hint():
+    assert ac.hints(TRUE, model.LearnedArray(efficiency=0.9, samples=500, agreement=0.72)) == ["satellite"]
+    assert ac.hints(TRUE, model.LearnedArray(efficiency=0.9, samples=500, agreement=0.91)) == []
+    assert ac.hints(TRUE, model.LearnedArray(efficiency=0.9, samples=500)) == []          # no satellite: no value
 
 
 def test_a_low_efficiency_alone_is_no_hint():

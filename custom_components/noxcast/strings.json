@@ -642,7 +642,7 @@
         "data_description": {
           "weather_models": "Open-Meteo models, averaged hour by hour. Default ICON + ECMWF IFS: in a day-ahead test over ten months their mean beat every single model. With several models each one is also archived on its own, so the accuracy panel can compare them. \"Compare weather models\" in the accuracy panel shows which models suit your installation.",
           "archive_temperature": "Needed to learn the temperature loss and to leave out hours with snow on the modules. Without it, efficiency absorbs the average temperature.",
-          "satellite": "Uses satellite irradiance to select clear hours for learning. Optional; quality varies by region.",
+          "satellite": "Uses satellite irradiance to select clear hours for learning. On by default: without it, the efficiency is estimated from all hours and comes out too high. Switch it off only if the satellite agreement sensor stays below 0.8.",
           "api_key": "Only for commercial or self-hosted access."
         }
       }
@@ -650,6 +650,8 @@
     "error": {
       "archive_failed": "The archive could not be reached or returned an error.",
       "archive_empty": "The archive returned no data.",
+      "satellite_failed": "The satellite archive could not be reached or returned an error. Try again later, or switch the satellite filter off for now.",
+      "satellite_empty": "The satellite archive has no data for this location. Switch the satellite filter off: your region is not covered.",
       "models_required": "Select at least one weather model.",
       "weather_unavailable": "Open-Meteo could not be reached.",
       "model_unknown": "Open-Meteo returned no data for these models.",

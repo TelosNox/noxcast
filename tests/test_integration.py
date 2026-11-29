@@ -21,6 +21,13 @@ import snapshot
 
 pytestmark = pytest.mark.usefixtures("recorder_mock", "enable_custom_integrations")
 
+@pytest.fixture(autouse=True)
+def _no_satellite_archive():
+    """The satellite filter is on by default: without network its archive answers empty, unless a test patches it."""
+    with patch("custom_components.noxcast.coordinator.async_archive_irradiance", return_value={}):
+        yield
+
+
 ARRAY = {"name": "Roof", "power_sensors": ["sensor.pv1", "sensor.pv2"], "tilt": 30, "azimuth": 180, "peak_power": 1000}
 INVERTER = ({"name": "Inverter", "template": "inverter"}, {})      # a new system: what it is, then its settings
 
@@ -316,6 +323,9 @@ async def test_options_test_archive_on_save(hass: HomeAssistant) -> None:
              patch("custom_components.noxcast.config_flow.async_archive_irradiance", return_value={1.0: 500.0}):
             bad = await hass.config_entries.options.async_configure(flow["flow_id"], options)
         assert bad["errors"] == {"archive_url": "archive_failed"}
+        with patch("custom_components.noxcast.config_flow.async_open_meteo", return_value=(weather, both)),              patch("custom_components.noxcast.config_flow.async_archive_temperature", return_value={1.0: 12.0}),              patch("custom_components.noxcast.config_flow.async_archive_irradiance", return_value={}):
+            uncovered = await hass.config_entries.options.async_configure(flow["flow_id"], options)
+        assert uncovered["errors"] == {"satellite_url": "satellite_empty"}      # no coverage: says to switch it off
         with patch("custom_components.noxcast.config_flow.async_open_meteo", return_value=(weather, both)), \
              patch("custom_components.noxcast.config_flow.async_archive_temperature", return_value={1.0: 12.0}), \
              patch("custom_components.noxcast.config_flow.async_archive_irradiance", return_value={1.0: 500.0}), \
@@ -367,9 +377,9 @@ async def test_migration_drops_the_weather_source(hass: HomeAssistant) -> None:
     with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, {})):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    assert entry.minor_version == 9
+    assert entry.minor_version == 10
     assert dict(entry.data) == {"feed_in_mode": "none"}
-    assert dict(entry.options) == {"satellite": False}
+    assert dict(entry.options) == {"satellite": True}             # off was the old default: on since 1.10
 
 
 async def test_migration_replaces_discontinued_icon_models(hass: HomeAssistant) -> None:
@@ -383,7 +393,7 @@ async def test_migration_replaces_discontinued_icon_models(hass: HomeAssistant) 
     with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, {})) as fetch:
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    assert entry.minor_version == 9 and entry.options["weather_models"] == ["icon_seamless", "ecmwf_ifs"]
+    assert entry.minor_version == 10 and entry.options["weather_models"] == ["icon_seamless", "ecmwf_ifs"]
     assert fetch.call_args.args[-1] == ["icon_seamless", "ecmwf_ifs"]
 
 
@@ -1073,7 +1083,7 @@ async def test_old_array_entry_loads_unchanged(hass: HomeAssistant) -> None:
     sub_id, arr = next(iter(coordinator.arrays.items()))
     assert arr.geometry == model.ArrayGeometry(30.0, 180.0, 1000.0)
     assert coordinator._geometry_key(sub_id) == [ARRAY["power_sensors"], 30.0, 180.0, 1000.0, None, None,
-                                                 True, False, model.HEATING_K]
+                                                 True, True, model.HEATING_K]       # satellite filter on since 1.10
 
 
 async def test_migration_to_systems(hass: HomeAssistant, hass_ws_client) -> None:
@@ -1109,7 +1119,7 @@ async def test_migration_to_systems(hass: HomeAssistant, hass_ws_client) -> None
     with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, {})):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    assert entry.minor_version == 9 and entry.data["feed_in_mode"] == "free" and "feed_in" not in entry.data
+    assert entry.minor_version == 10 and entry.data["feed_in_mode"] == "free" and "feed_in" not in entry.data
     kept = er.async_get(hass).async_get(legacy.entity_id)
     assert kept is not None and kept.id == legacy.id and kept.config_subentry_id in entry.subentries
     assert dr.async_get(hass).async_get(device.id).config_subentry_id == kept.config_subentry_id

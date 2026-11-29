@@ -404,17 +404,19 @@ fixed limit. [Learning](#learning-nightly-from-long-term-statistics) has the det
 |---|---|
 | Weather models | `icon_seamless` + `ecmwf_ifs`, averaged hour by hour; any Open-Meteo model can be added |
 | Air temperature from archive | On: needed to learn the temperature loss |
-| Satellite filter | Off: uses satellite irradiance to pick clear hours for learning and to split the forecast error into weather and model |
+| Satellite filter | On: uses satellite irradiance to pick clear hours for learning and to split the forecast error into weather and model |
 | Archive URLs, satellite model, API key | Open-Meteo; change only for self-hosted or commercial access |
 
 <details><summary>Details</summary>
 
-Whether the satellite filter helps depends on the region (mountains and coastal fog make it worse). After switching it
-on and the next nightly learning run, each array's **satellite agreement** sensor shows how well satellite and
+Whether the satellite filter helps depends on the region (mountains and coastal fog make it worse). After the first
+nightly learning run, each array's **satellite agreement** sensor shows how well satellite and
 installation agree on clear and cloudy hours (correlation, unshaded hours). At 0.9 or above the filter works well; on
 the installation it was developed on it reached 0.90–0.94. Below about 0.8 it is probably no better than a coarse
-reanalysis (0.69–0.78 there), and switching it off is worth a try. Without it, sky view, direction factor and the
-temperature coefficient (unless a datasheet value is set) are not learned.
+reanalysis (0.69–0.78 there); *Learned* then points this out, and switching it off is worth a try. Otherwise keep it
+on: without it, the efficiency is estimated from all hours and comes out too high (in the backtest of the installation
+it was developed on, the daily error more than doubled), and sky view, direction factor and the temperature coefficient (unless a
+datasheet value is set) are not learned.
 
 </details>
 

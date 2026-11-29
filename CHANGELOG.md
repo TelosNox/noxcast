@@ -16,6 +16,22 @@ breaking changes.
   Without the satellite filter in the options, the efficiency stays provisional and is no longer reported as a
   configuration error.
 
+### Changed
+- The satellite filter is on by default, and the update switches it on for every existing installation, also where
+  it was switched off on purpose. Without it, learning estimates the efficiency from all hours, where bright cloud
+  edges lift it: on the installation Noxcast is developed on, the daily error of the forecast more than doubled
+  without it. With it, Noxcast also learns sky view, direction factor and temperature coefficient, and splits the
+  forecast error into weather and model. Switch it off again only if *Learned* says that
+  satellite and installation agree poorly (satellite agreement sensor below 0.8). Where it was off, every array
+  learns once more from its history right after the update, as when the option is switched by hand; this takes a
+  few minutes, and the forecast uses typical values until then. Learning now also needs the satellite archive
+  (satellite-api.open-meteo.com): when it cannot be reached, that night's learning run is skipped and the previous
+  learned values stay.
+
+### Added
+- *Learned* points out when the satellite agrees poorly with an array (satellite agreement below 0.8), the one case
+  where switching the satellite filter off is worth a try.
+
 ## [0.10.0b1] - 2026-11-28
 
 ### Changed

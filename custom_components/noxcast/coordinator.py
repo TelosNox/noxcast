@@ -457,7 +457,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     def _geometry_key(self, sub_id: str) -> list:
         a = self.arrays[sub_id]
         key = [list(a.sensors), a.geometry.tilt, a.geometry.azimuth, a.geometry.peak_w, a.valid_since, a.temp_coeff,
-               bool(self._option(CONF_ARCHIVE_TEMPERATURE, True)), bool(self._option(CONF_SATELLITE, False)),
+               bool(self._option(CONF_ARCHIVE_TEMPERATURE, True)), bool(self._option(CONF_SATELLITE, True)),
                a.geometry.heating]
         # further orientations only when there are any, so the key of a single-plane array stays as it was
         if a.geometry.extra:
@@ -495,7 +495,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                 "weather", [url, lat, lon], start, end, errors,
                 lambda a, b: async_archive_weather(self.hass, url, lat, lon, a, b, api_key), ("temperature", "snowfall"))
             temp, snow = ac.series(entry, "temperature") or None, ac.series(entry, "snowfall") or None
-        if self._option(CONF_SATELLITE, False):
+        if self._option(CONF_SATELLITE, True):
             url = self._option(CONF_SATELLITE_URL) or DEFAULT_SATELLITE_URL
             model = self._option(CONF_SATELLITE_MODEL) or DEFAULT_SATELLITE_MODEL
             entry = await self._async_archive_copy(

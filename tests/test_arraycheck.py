@@ -108,8 +108,9 @@ def test_efficiency_by_direction_is_flat_with_the_right_azimuth_and_tilts_with_a
     assert d["SW"][0] > d["SE"][0] + 0.1                                # the afternoon is higher
 
 
-def _annotated(geo, samples, ghi, efficiency):
-    la = model.LearnedArray(efficiency=efficiency, samples=len(samples), cells=dict(FREE))
+def _annotated(geo, samples, ghi, efficiency, clear_filter=True):
+    la = model.LearnedArray(efficiency=efficiency, samples=len(samples), cells=dict(FREE), clear_filter=clear_filter,
+                            first_sample=min(t for t, _ in samples), learned_at=max(t for t, _ in samples))
     ac.annotate(SITE, geo, la, samples, None, ghi, 2026)
     return la
 
@@ -122,6 +123,20 @@ def test_hints_name_what_does_not_fit():
     assert la.hints[:2] == ["peak", "high"] and la.max_power_w > 720 and la.max_power_t in dict(samples)
     east = model.ArrayGeometry(tilt=35, azimuth=140, peak_w=1000)
     assert "direction" in _annotated(east, samples, ghi, EFF).hints
+
+
+def test_a_high_efficiency_from_too_little_data_is_provisional():
+    samples, ghi = clear_samples(TRUE)
+    low = model.ArrayGeometry(tilt=35, azimuth=200, peak_w=800)
+    # no satellite-checked clear hours: the 95th percentile of all hours, not a configuration error yet
+    la = _annotated(low, samples, ghi, 1.12, clear_filter=False)
+    assert "high_provisional" in la.hints and "high" not in la.hints
+    few_days = _annotated(low, [s for s in samples if s[0] < samples[0][0] + 10 * 86400], ghi, 1.12)  # ten days
+    assert ac.efficiency_provisional(few_days) and "high_provisional" in few_days.hints
+    assert "high" in _annotated(low, samples, ghi, 1.12).hints
+    few_hours = model.LearnedArray(efficiency=1.12, samples=80, clear_filter=True, first_sample=START,
+                                   learned_at=START + 60 * 86400)
+    assert ac.hints(low, few_hours) == ["high_provisional"]
 
 
 def test_a_low_efficiency_alone_is_no_hint():

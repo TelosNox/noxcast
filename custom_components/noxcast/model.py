@@ -90,6 +90,7 @@ TEMP_FULL_TRUST_BINS = 8         # bins needed to trust the learned coefficient 
 FALLBACK_AIR_TEMP = 15.0         # when a forecast has no temperature
 CLEAR_KT = 0.8                   # satellite clearness index for a clear hour
 MIN_CLEAR_COVERAGE = 0.3         # use the satellite filter only if it covers this share of samples
+MIN_CLEAR_HOURS = 50             # clear hours the satellite filter needs; fewer: all hours, 95th percentile
 MIN_UNSHADED_HOURS = 20          # clear hours at unshaded positions needed for the efficiency median
 FREE_TRANSMISSION = 0.95         # a learned cell at least this bright counts as unshaded
 STEADY_BAND = 0.15               # steady hour: a sensor's minimum and maximum within ±15 % of its mean
@@ -935,7 +936,7 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
     with_kt = [r for r in rows if r[8] is not None]
     clear_filter = satellite_ghi is not None and len(with_kt) >= MIN_CLEAR_COVERAGE * len(rows)
     basis = [r for r in with_kt if r[8] >= CLEAR_KT] if clear_filter else rows
-    if len(basis) < _periods(50, period):                                  # too few clear hours: fall back to all hours
+    if len(basis) < _periods(MIN_CLEAR_HOURS, period):                     # too few clear hours: fall back to all hours
         basis, clear_filter = rows, False
     # steady hours only, when there are enough of them: the satellite may call an hour clear while
     # clouds pass over the installation

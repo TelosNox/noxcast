@@ -26,6 +26,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from . import archive as fc_archive
+from . import arraycheck as ac
 from . import backtest
 from . import band as bd
 from . import battery as bt
@@ -33,7 +34,7 @@ from . import explain
 from . import plan as pl
 from .const import (TOTAL, Series, CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_CAPACITY, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
                     CONF_MIN_SOC, CONF_MIN_SOC_ENTITY, CONF_RESERVE, CONF_SOC_SENSOR, START_SHARE_DEFAULT)
-from .model import LearnedArray, clearsky_weather, facade_cells
+from .model import MIN_CLEAR_HOURS, LearnedArray, clearsky_weather, facade_cells
 from .solar import Site
 
 
@@ -106,9 +107,7 @@ def cell_certainty(la: LearnedArray) -> dict[str, str]:
     return out
 
 
-# how far learning has come per array: explainable steps, not a score
-EARLY_DAYS = 14             # fewer days of data: the efficiency is still provisional
-EARLY_HOURS = 100           # fewer usable hours: the same
+# how far learning has come per array: explainable steps, not a score (EARLY_* in arraycheck)
 SETTLED_COVERAGE = 0.6      # below: the shading map still fills as the sun's path moves through the year
 
 
@@ -116,8 +115,7 @@ def learning_stage(la: LearnedArray | None) -> str:
     """waiting (no run yet), early (efficiency provisional), growing (shading map filling), settled."""
     if la is None or not la.samples:
         return "waiting"
-    days = (la.learned_at - la.first_sample) / 86400 if la.learned_at and la.first_sample else 0
-    if days < EARLY_DAYS or la.samples < EARLY_HOURS:
+    if ac.efficiency_provisional(la):
         return "early"
     return "growing" if la.coverage < SETTLED_COVERAGE else "settled"
 
@@ -133,12 +131,14 @@ def learning_status(arrays: dict, learned: dict[str, LearnedArray], last: dateti
                      "days": round(days), "coverage": round(la.coverage, 3) if la else 0.0})
     return {"running": running, "last": last.isoformat() if last else None, "seconds": seconds, "error": error,
             "next": next_run.isoformat(), "arrays": rows,
-            "thresholds": {"days": EARLY_DAYS, "hours": EARLY_HOURS, "coverage": SETTLED_COVERAGE}}
+            "thresholds": {"days": ac.EARLY_DAYS, "hours": ac.EARLY_HOURS, "clear": MIN_CLEAR_HOURS,
+                           "coverage": SETTLED_COVERAGE}}
 
 
 def learned_dict(la: LearnedArray) -> dict:
     """The learned state as stored, with months and sun sectors named: "YYYY-MM" / "SE" -> {"efficiency", "hours"}."""
     out = la.as_dict()
+    out["efficiency_provisional"] = ac.efficiency_provisional(la)
     out["efficiency_months"] = {m: {"efficiency": e, "hours": n} for m, (e, n) in (la.efficiency_months or {}).items()}
     out["efficiency_directions"] = {s: {"efficiency": e, "hours": n}
                                     for s, (e, n) in (la.efficiency_directions or {}).items()}

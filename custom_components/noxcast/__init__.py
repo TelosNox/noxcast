@@ -15,7 +15,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 from homeassistant.util.ulid import ulid_now
 
-from .const import CONF_WEATHER_MODELS, DISCONTINUED_MODELS, DOMAIN, SERVICE_EXCLUDE_PERIOD, SERVICE_RELEARN
+from .const import CONF_SATELLITE, CONF_WEATHER_MODELS, DISCONTINUED_MODELS, DOMAIN, SERVICE_EXCLUDE_PERIOD, SERVICE_RELEARN
 from .coordinator import NoxcastConfigEntry, NoxcastCoordinator
 from . import issues, store, systems
 from .panel import async_setup_panel
@@ -81,7 +81,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) ->
     (1.6, store.async_store; the devices and entities of the arrays move along), and "when the battery is full"
     a deviation from the household's feed-in rule (1.7, systems.feed_in_rules), and the household's old
     state-of-charge sensors gone (1.8, systems.drop_old_soc), and the household's "full" level a margin per
-    battery (1.9, systems.drop_soc_full)."""
+    battery (1.9, systems.drop_soc_full), and the satellite filter on (1.10: it was off by default, and learning
+    without it overestimates the efficiency; switched off by hand, it comes back on once)."""
     if entry.version > 1:
         return False
     if entry.minor_version < 3:
@@ -113,6 +114,10 @@ async def async_migrate_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) ->
         data, changes = systems.drop_soc_full(entry.data, store.flat(entry))
         _apply(hass, entry, changes)
         hass.config_entries.async_update_entry(entry, data=data, minor_version=9)
+    if entry.minor_version < 10:
+        # off was the default nobody chose, and saving the options stored it; who needs it off sees it in the
+        # satellite agreement (arraycheck hint "satellite") and switches it off again
+        hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_SATELLITE: True}, minor_version=10)
     return True
 
 

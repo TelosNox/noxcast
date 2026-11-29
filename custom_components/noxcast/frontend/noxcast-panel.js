@@ -170,6 +170,7 @@ const TEXT = {
         high_provisional: "Der Wirkungsgrad liegt über 105 %, ist aber noch vorläufig: Es gibt zu wenige Tage, zu wenige Stunden oder zu wenige klare Stunden mit Satellitenabgleich. Dann nimmt das Lernen die hellsten Stunden, und helle Wolkenränder oder von der Sonne beschienene Wolken heben den Wert über das, was die Module bei klarem Himmel liefern. Das ist noch kein Hinweis auf eine falsche Konfiguration; nach einigen klaren Tagen zeigt sich, ob der Wert bleibt. Dafür braucht es den Satellitenfilter in den Optionen: Ohne ihn bleibt der Wert vorläufig.",
         direction: "Vormittags und nachmittags ergibt sich ein deutlich anderer Wirkungsgrad. Das deutet auf eine falsch eingetragene Ausrichtung: Ist der Vormittag höher, zeigen die Module weiter nach Osten als eingetragen, ist der Nachmittag höher, weiter nach Westen. Auch ein Schatten, den die Karte noch nicht kennt, kann eine Seite drücken.",
         season: "Der Wirkungsgrad schwankt stark zwischen den Monaten. Steigt er zum Winter hin, sind die Module steiler als eingetragen, fällt er, flacher. Bei tiefer Sonne können auch Modellfehler dahinterstecken.",
+        satellite: "Satellit und Anlage stimmen schlecht überein (Sensor Übereinstimmung Satellit unter 0,8; bei guter Lage 0,9 und mehr). Dann wählt der Satellitenfilter klare Stunden kaum besser als ein grobes Wettermodell, etwa in den Bergen oder bei Küstennebel. Bleibt der Wert nach einigen Wochen so niedrig, den Satellitenfilter in den Optionen probeweise abschalten. Ohne ihn bleibt der Wirkungsgrad vorläufig und liegt eher zu hoch.",
       },
       dirTitle: "Wirkungsgrad je Sonnenrichtung", dirNone: "Noch zu wenige klare Stunden je Richtung.",
       dirHelp: "Aus denselben Stunden wie je Monat, sortiert nach der Richtung, aus der die Sonne kam. Bei richtig eingetragener Ausrichtung sind die Balken etwa gleich hoch. Funktioniert auch mit mehreren Ausrichtungen in einer Gruppe.",
@@ -287,6 +288,7 @@ const TEXT = {
         high_provisional: "The efficiency is above 105 %, but still provisional: there are too few days, too few hours or too few clear hours checked against the satellite. Learning then takes the brightest hours, and bright cloud edges or sunlit clouds lift the value above what the modules give under a clear sky. That is no sign of a wrong configuration yet; a few clear days show whether the value stays. That needs the satellite filter in the options: without it, the value stays provisional.",
         direction: "Morning and afternoon give clearly different efficiencies. That points at a wrong azimuth: a higher morning means the modules face further east than configured, a higher afternoon further west. A shadow the map does not know yet can also push one side down.",
         season: "The efficiency varies strongly between the months. Rising towards winter means the modules are steeper than configured, falling means flatter. At low sun, model errors can also be behind it.",
+        satellite: "Satellite and installation agree poorly (satellite agreement sensor below 0.8; 0.9 and more where it works well). The satellite filter then picks clear hours hardly better than a coarse weather model, for example in the mountains or with coastal fog. If the value stays this low after a few weeks, try switching the satellite filter off in the options. Without it, the efficiency stays provisional and tends to come out too high.",
       },
       dirTitle: "Efficiency per sun direction", dirNone: "Not enough clear hours per direction yet.",
       dirHelp: "From the same hours as per month, sorted by the direction the sun came from. With the right azimuth the bars are about equally high. Works with several orientations in one array too.",
@@ -1168,7 +1170,7 @@ class NoxcastPanel extends HTMLElement {
     const tiles = `<div class="tiles2">
       <div class="tile ${hints.includes("peak") ? "warn" : ""}"><span class="muted small">${c.maxPower}</span><b>${max == null ? "–" : `${Math.round(max).toLocaleString(this._lang)} W`}</b><span class="muted small">${sub}</span></div>
       <div class="tile ${hints.includes("high") ? "warn" : ""}"><span class="muted small">${c.effLearnedTile}</span><b>${pct(la.efficiency)}</b>${la.efficiency_provisional ? `<span class="muted small">${this._t.provisional}</span>` : ""}</div></div>`;
-    const notes = hints.length ? hints.map((h) => `<p class="${h === "high_provisional" ? "note" : "note warn"}">${c.hint[h] || h}</p>`).join("") : `<p class="note">${c.plOk}</p>`;
+    const notes = hints.length ? hints.map((h) => `<p class="${h === "high_provisional" || h === "satellite" ? "note" : "note warn"}">${c.hint[h] || h}</p>`).join("") : `<p class="note">${c.plOk}</p>`;
     const left = [["deadDays", la.dead_days], ["snowDays", la.snow_days]].filter(([, days]) => (days || []).length)
       .map(([key, days]) => {
         const n = (days.length === 1 ? c.days.one : c.days.other).replace("{n}", days.length);

@@ -29,6 +29,7 @@ SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]   # sun azimuth in 45° s
 EFFICIENCY_HIGH = 1.05               # above: more than the configured modules can give
 EARLY_DAYS = 14                      # fewer days of data: the efficiency is still provisional
 EARLY_HOURS = 100                    # fewer usable hours: the same
+AGREEMENT_LOW = 0.8                  # satellite and installation agree less: no better than a coarse reanalysis
 DIRECTION_SWING = 0.12               # morning and afternoon this far apart (relative): the azimuth
 SEASON_SWING = 0.15                  # months this far apart (relative): the tilt, or model errors at low sun
 DARK_MIN_W = 20.0                    # power in an hour without sun above this, and above DARK_MIN_SHARE of the peak
@@ -199,7 +200,8 @@ def hints(geo: ArrayGeometry, learned: LearnedArray, dark: int = 0) -> list[str]
     high: an efficiency above EFFICIENCY_HIGH (peak power, sensor or a geometry that gets too little light);
     high_provisional: the same while the efficiency is provisional (efficiency_provisional), no configuration
     error yet, since too few clear hours can give such a value;
-    direction: morning and afternoon disagree (azimuth); season: the months disagree (tilt).
+    direction: morning and afternoon disagree (azimuth); season: the months disagree (tilt);
+    satellite: the satellite agrees poorly with the installation (AGREEMENT_LOW), its filter may harm here.
     Shade and little data only lower the efficiency, so a low one alone is no hint.
     """
     out = []
@@ -218,6 +220,8 @@ def hints(geo: ArrayGeometry, learned: LearnedArray, dark: int = 0) -> list[str]
     months = [e for e, _ in (learned.efficiency_months or {}).values()]
     if len(months) >= 3 and learned.efficiency > 0 and (max(months) - min(months)) / learned.efficiency > SEASON_SWING:
         out.append("season")
+    if learned.agreement is not None and learned.agreement < AGREEMENT_LOW:
+        out.append("satellite")
     return out
 
 

@@ -134,6 +134,9 @@ def test_a_high_efficiency_from_too_little_data_is_provisional():
     few_days = _annotated(low, [s for s in samples if s[0] < samples[0][0] + 10 * 86400], ghi, 1.12)  # ten days
     assert ac.efficiency_provisional(few_days) and "high_provisional" in few_days.hints
     assert "high" in _annotated(low, samples, ghi, 1.12).hints
+    few_hours = model.LearnedArray(efficiency=1.12, samples=80, clear_filter=True, first_sample=START,
+                                   learned_at=START + 60 * 86400)
+    assert ac.hints(low, few_hours) == ["high_provisional"]
 
 
 def test_a_low_efficiency_alone_is_no_hint():

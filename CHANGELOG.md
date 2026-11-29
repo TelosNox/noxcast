@@ -13,6 +13,8 @@ breaking changes.
   and cloudy days can lift the learned efficiency above 100 % although peak power and orientation are right: the
   panel now marks such an efficiency as provisional and explains the value without asking to check the
   configuration. The learning status names the clear hours as part of what makes the efficiency reliable.
+  Without the satellite filter in the options, the efficiency stays provisional and is no longer reported as a
+  configuration error.
 
 ## [0.10.0b1] - 2026-11-28
 

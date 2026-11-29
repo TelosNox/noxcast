@@ -51,7 +51,7 @@ roof.
 | **Mounting** | Several orientations on one input (east + west, vertical balcony modules) as one array. |
 | **Weather** | Open-Meteo, ICON and ECMWF IFS averaged hour by hour. No account, no API key, free for private use. |
 | **Privacy** | Runs in Home Assistant. Only your coordinates go to Open-Meteo. |
-| **Self-check** | Flags a configuration that cannot fit the measurements, such as an efficiency above 100 % or a wrong azimuth. |
+| **Self-check** | Flags a configuration that cannot fit the measurements, such as an efficiency above 100 % (once enough clear hours are checked against the satellite) or a wrong azimuth. |
 
 ### What it learns
 

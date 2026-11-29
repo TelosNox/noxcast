@@ -1433,7 +1433,7 @@ async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_b
             for _ in range(2):
                 asked.clear()
                 assert not await c.async_learn()
-                assert len(asked) == 1 and "satellite archive unavailable" in c.last_learning_error
+                assert asked and "satellite archive unavailable" in c.last_learning_error
                 freezer.tick(timedelta(hours=1))
             assert ac.failed_nights(c.weather_archive["satellite"], c.weather_archive["satellite"]["key"]) == night + 1
             freezer.tick(timedelta(hours=22))
@@ -1447,8 +1447,9 @@ async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_b
         asked.clear()
         broken_after[0] = 1
         assert not await c.async_learn()
+        # a background refresh may fetch as well (day view): only the learning run's first two requests count
         first_end = asked[0][1]
-        assert len(asked) == 2 and first_end - asked[0][0] == timedelta(days=ac.CHUNK_DAYS)
+        assert len(asked) >= 2 and first_end - asked[0][0] == timedelta(days=ac.CHUNK_DAYS)
         kept = ac.series(c.weather_archive["satellite"], "ghi")
         assert kept and max(kept) < first_end.timestamp()
         assert ac.failed_nights(c.weather_archive["satellite"], c.weather_archive["satellite"]["key"]) == 0
@@ -1459,6 +1460,7 @@ async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_b
         broken_after.clear()
         assert await c.async_learn()
         assert c.archive_errors == {} and c.last_learning_error is None
-        assert first_end - timedelta(days=ac.REFRESH_DAYS + 1) <= asked[0][0] < first_end
+        assert all(a >= first_end - timedelta(days=ac.REFRESH_DAYS + 1) for a, _ in asked)     # no start over
         assert len(asked) > 1 and all(b - a <= timedelta(days=ac.CHUNK_DAYS) for a, b in asked)
+        assert min(ac.series(c.weather_archive["satellite"], "ghi")) < first_end.timestamp() - 100 * 86400
         await hass.async_block_till_done()

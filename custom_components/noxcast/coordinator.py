@@ -1666,6 +1666,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         result.updated, result.weather_fetched = utc_now, dt_util.utc_from_timestamp(fetched)
         result.outlook = outlook
 
+        if fc_archive.add_day_actuals(self.forecast_archive, local_now.date(), actual, now, curtailed, limited):
+            self._archive_store.async_delay_save(self._archive_data, 300)
         if local_now.hour in fc_archive.HISTORY_HOURS and fc_archive.add_history(
                 self.forecast_archive, local_now.date(), local_now.replace(minute=0, second=0, microsecond=0).timestamp(),
                 result.expected[TOTAL], result.correction):

@@ -110,6 +110,24 @@ def test_history_once_per_stamp_and_kept_on_snapshot():
     assert str(int(T0 + 6 * 3600)) in a[DAY.isoformat()]["history"]
 
 
+def test_day_actuals_until_the_nightly_run():
+    a = {}
+    assert not archive.add_day_actuals(a, DAY, {"roof": {T0: 40.0}}, before=T0 + 3600)      # day not archived
+    archive.snapshot(a, DAY, "x", _weather(), {"roof": {}})
+    old = a[DAY.isoformat()]
+    live = {"roof": {T0: 40.04, T0 + 3600: 55.0}}
+    assert archive.add_day_actuals(a, DAY, live, before=T0 + 3600)           # the running hour stays out
+    assert a[DAY.isoformat()] is not old and "actual" not in old["hours"][str(int(T0))]
+    hours = a[DAY.isoformat()]["hours"]
+    assert hours[str(int(T0))]["actual"] == {"roof": 40.0} and "actual" not in hours[str(int(T0 + 3600))]
+    assert not archive.add_day_actuals(a, DAY, live, before=T0 + 3600)       # nothing new
+    assert archive.add_day_actuals(a, DAY, live, before=T0 + 3600, curtailed={"roof": {T0}}, limited={"roof": {T0 + 3600}})
+    assert hours is not a[DAY.isoformat()]["hours"] and a[DAY.isoformat()]["hours"][str(int(T0))]["curtailed"] is True
+    assert "limited" not in a[DAY.isoformat()]["hours"][str(int(T0 + 3600))]      # the running hour stays out
+    archive.add_actuals(a, "roof", {T0: 42.0}, before=T0 + 24 * 3600)         # the nightly run overwrites
+    assert a[DAY.isoformat()]["hours"][str(int(T0))]["actual"] == {"roof": 42.0}
+
+
 def test_measured_once_per_hour_from_satellite():
     a = {}
     archive.snapshot(a, DAY, "x", _weather(), {"roof": {}})

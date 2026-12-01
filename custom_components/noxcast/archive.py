@@ -404,6 +404,34 @@ def add_history(archive: dict, day: date, stamp: float, total: Series,
     return True
 
 
+def add_day_actuals(archive: dict, day: date, actual_w: dict[str, Series], before: float,
+                    curtailed: dict[str, set[float]] | None = None, limited: dict[str, set[float]] | None = None) -> bool:
+    """Today's measured hours so far, per array (W = Wh per hour), for hours that have ended.
+
+    The nightly run adds the same hours from the full statistics (add_actuals) and overwrites these. Until
+    then a past day keeps the values that were shown live, instead of none between midnight and that run.
+    curtailed, limited: today's flagged hours per array, set for the hour as in add_actuals, so the band
+    does not take a curtailed hour as a forecast error when it is learned before the nightly run.
+    Returns whether anything changed.
+    """
+    flags = {"curtailed": set().union(*(curtailed or {}).values()), "limited": set().union(*(limited or {}).values())}
+    entry = archive.get(day.isoformat())
+    if entry is None:
+        return False
+    hours, changed = {}, False
+    for key, hour in entry["hours"].items():
+        ts = float(key)
+        add = {sid: round(series[ts], 1) for sid, series in actual_w.items() if ts + 3600 <= before and ts in series}
+        marks = {f: True for f, hours in flags.items() if add and ts in hours and not hour.get(f)}
+        if marks or (add and any(hour.get("actual", {}).get(sid) != v for sid, v in add.items())):
+            hour, changed = {**hour, "actual": {**hour.get("actual", {}), **add}, **marks}, True
+        hours[key] = hour
+    if changed:
+        # a new day dict, never a change in place: an executor job may be reading the old one
+        archive[day.isoformat()] = {**entry, "hours": hours}
+    return changed
+
+
 MEASURED_FIELDS = ("actual", "curtailed", "limited", "sat_ghi", "measured")
 
 

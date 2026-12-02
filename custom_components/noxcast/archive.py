@@ -2,7 +2,8 @@
 
 Weather forecasts are not recorded by Home Assistant and the hourly forecast attribute is excluded
 from the recorder, so without this archive a past forecast cannot be evaluated. Actual values come
-from long-term statistics during the nightly learning run.
+from long-term statistics during the nightly learning run; until then today's ended hours hold the live
+measurement (add_day_actuals).
 
 Layout: {"YYYY-MM-DD": {"issued": iso, "models": [weather model, ...], "band": [P10, P90 kWh],
          "hours": {"<ts>": {"ghi": W/m², "dni": W/m², "dhi": W/m², "temp": °C | None,
@@ -98,7 +99,7 @@ class Hour:
     temp: float | None                   # forecast air temperature, °C
     wx: dict                             # weather details (see details()), {} if none
     forecast: dict[str, float]           # array id -> day-ahead forecast, Wh
-    actual: dict[str, float] | None      # array id -> measured Wh; None until the hour is learned
+    actual: dict[str, float] | None      # array id -> measured Wh; None until the hour has ended and is measured
     alt: dict[str, Source]               # weather model name -> its own forecast, {} if one model
     curtailed: bool                      # possibly curtailed (full battery): actual is no measure of the sun
     sat_ghi: float | None                # satellite-measured GHI, W/m²
@@ -402,6 +403,31 @@ def add_history(archive: dict, day: date, stamp: float, total: Series,
         new["shift"] = {**entry.get("shift", {}), key: applied}
     archive[day.isoformat()] = new
     return True
+
+
+def add_day_actuals(archive: dict, day: date, actual_w: dict[str, Series], before: float) -> bool:
+    """Today's measured hours so far, per array (W = Wh per hour), for hours that have ended.
+
+    The nightly run adds the same hours from the full statistics (add_actuals) and overwrites these, with the
+    curtailment flags. Until then a past day keeps the values that were shown live, instead of none between
+    midnight and that run. Such a day is not complete (its last hour ends after the last live update), so the
+    band, the backtest and the error sensor, which take complete days only, see nightly values alone.
+    An hour the nightly statistics lack keeps its live value. Returns whether anything changed.
+    """
+    entry = archive.get(day.isoformat())
+    if entry is None:
+        return False
+    hours, changed = {}, False
+    for key, hour in entry["hours"].items():
+        ts = float(key)
+        add = {sid: round(series[ts], 1) for sid, series in actual_w.items() if ts + 3600 <= before and ts in series}
+        if add and any(hour.get("actual", {}).get(sid) != v for sid, v in add.items()):
+            hour, changed = {**hour, "actual": {**hour.get("actual", {}), **add}}, True
+        hours[key] = hour
+    if changed:
+        # a new day dict, never a change in place: an executor job may be reading the old one
+        archive[day.isoformat()] = {**entry, "hours": hours}
+    return changed
 
 
 MEASURED_FIELDS = ("actual", "curtailed", "limited", "sat_ghi", "measured")

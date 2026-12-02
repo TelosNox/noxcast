@@ -952,7 +952,8 @@ segment might better count only for sky view, reflection and facade.
   transmission) and the periods not learned yet as attributes; an image entity shows the day as a
   timeline with the current time. Times are accurate to about a quarter of an hour (cell size).
 - Forecast archive: the day-ahead forecast (with the weather it used) is kept for 400 days (`ARCHIVE_DAYS`) and
-  completed with actual values during the nightly run. Weather forecasts are not recorded by
+  completed with actual values during the nightly run; until then the ended hours of the day hold the live
+  measurement, so the previous day does not show 0 between midnight and that run. Weather forecasts are not recorded by
   Home Assistant, so this is the only basis for evaluating and calibrating against the forecast
   source (e.g. the sky view). For daylight hours it also keeps what each source says besides
   irradiance – cloud cover, sunshine share of the hour, wind speed and direction, as far as the

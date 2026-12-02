@@ -8,8 +8,8 @@ breaking changes.
 ## Unreleased
 
 ### Fixed
-- Between midnight and the nightly learning run, the past day showed 0 kWh measured. It now keeps the values
-  measured during the day until the nightly run replaces them.
+- Between midnight and the nightly learning run (01:30), the previous day showed 0 kWh measured in the day view.
+  It now keeps the values measured during the day until the nightly run replaces them.
 
 ## [0.10.0b2] - 2026-11-29
 

@@ -425,9 +425,14 @@ def _proof_day(mask):
     return samples, sat, cells
 
 
-def _prove(samples, sat, cells, fixed=frozenset()):
-    rows = model._proof_rows(SITE, GEO, model.Proofs(samples, sat, None, 300.0), 1.0)
-    return model._prove_free(SITE, GEO, rows, cells, lambda r: EFF, 300.0, fixed)
+def _proof_rows(samples, sat, age=0.0):
+    """Rows as learning makes them, the periods age days old."""
+    now = max(t for t, _ in samples) + age * 86400
+    return model._proof_rows(SITE, GEO, model.Proofs(samples, sat, None, 300.0), 1.0, now)
+
+
+def _prove(samples, sat, cells, fixed=frozenset(), darkened=frozenset()):
+    return model._prove_free(SITE, GEO, _proof_rows(samples, sat), cells, lambda r: EFF, 300.0, fixed, darkened)
 
 
 def test_clear_periods_prove_a_dark_cell_free_and_keep_a_real_shadow():
@@ -456,6 +461,37 @@ def test_a_single_bright_period_proves_nothing():
     cells = {model._key(*wrong): 0.3}
     assert _prove(inside[:1], sat, cells)[0] == cells
     assert _prove(inside, sat, cells)[0][model._key(*wrong)] > 0.3
+
+
+def test_light_from_before_a_new_obstacle_proves_nothing():
+    """A cell proved free long ago that recent periods prove dark (an awning, a grown tree) is not raised by the old
+    light; neither where the recent hours darkened it and no recent period reached it."""
+    samples, sat, crossed = _proof_day(lambda c: 1.0)
+    wrong = max(crossed, key=crossed.count)
+    key = model._key(*wrong)
+    dark, _, _ = _proof_day(lambda c: 0.2 if c == wrong else 1.0)
+    old = _proof_rows(samples, sat, age=model.RECENT_DAYS + 100)
+    new = _proof_rows(dark, sat, age=10)
+    cells = {key: 0.2}
+    assert model._prove_free(SITE, GEO, old, cells, lambda r: EFF, 300.0)[0][key] > 0.8
+    assert model._prove_free(SITE, GEO, old + new, cells, lambda r: EFF, 300.0)[0][key] < 0.3
+    assert model._prove_free(SITE, GEO, old, cells, lambda r: EFF, 300.0, darkened={key})[0] == cells
+    # an opaque one: its periods measured no light at all and still count as recent
+    opaque, _, _ = _proof_day(lambda c: 0.0 if c == wrong else 1.0)
+    new = _proof_rows(opaque, sat, age=10)
+    assert model._prove_free(SITE, GEO, old + new, {key: 0.0}, lambda r: EFF, 300.0)[0][key] < 0.1
+
+
+def test_a_hazy_hour_proves_less_than_a_clear_one():
+    """The satellite has one clearness per hour: under a hazy one the period may hold more diffuse light than the
+    clear sky's, and the same measured power proves less direct light."""
+    samples, sat, crossed = _proof_day(lambda c: 1.0)
+    wrong = max(crossed, key=crossed.count)
+    cells = {model._key(*wrong): 0.2}
+    hazy = {t: 0.82 * v for t, v in sat.items()}
+    clear_bound = _prove(samples, sat, cells)[0][model._key(*wrong)]
+    hazy_bound = _prove(samples, hazy, cells)[0][model._key(*wrong)]
+    assert 0.2 <= hazy_bound < clear_bound
 
 
 def test_cells_without_clear_hours_are_not_shade():

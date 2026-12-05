@@ -13,9 +13,10 @@ breaking changes.
 - The shading map could show shade where the panels measured full sun: cells that the sun crosses just before a
   shadow edge were darkened from their neighbours, because hours with a shadow edge are not used for learning. Clear
   5-minute periods now prove such cells free: where a clear period measured more direct light than the map lets
-  through, learning raises the cell to what was measured (it needs two such periods, and never darkens a cell this
-  way). The shadows the measurements confirm stay. It uses the 5-minute values Noxcast has kept since its
-  installation, so it takes effect as clear periods come in.
+  through, learning raises the cell to what was measured. It needs a quarter of the cell's clear periods, at least
+  two, to agree, and never darkens a cell this way. Where recent periods or hours show a cell darker than before (a
+  grown tree, a new awning), only the light of the last two months counts. The shadows the measurements confirm stay.
+  It uses the 5-minute values Noxcast has kept since its installation, so it takes effect as clear periods come in.
 
 ## [0.10.0b2] - 2026-11-29
 

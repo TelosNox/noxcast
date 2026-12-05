@@ -106,6 +106,9 @@ SHADE_FIT_SWEEPS = 400
 SHADE_PROOF_MARGIN = 0.05        # a clear period proves direct light down to this share of its clear-sky direct light
                                  #   below the measured (model errors)
 SHADE_PROOF_PERIODS = 2          # clear periods that must prove a cell's bound
+SHADE_PROOF_OWN = 0.5           # a period with this share of its path in the sun's cell proves it also dark
+SHADE_PROOF_SHARE = 0.25         # ... and at least this share of its periods (cloud enhancement in an hour that the
+                                 #   satellite calls clear makes single periods too bright)
 # how sure a learned shading cell is (certainty): its own hours and how far they scatter
 SURE_HOURS, FAIR_HOURS = 12, 6          # clear hours behind a cell's median
 SURE_SPREAD, FAIR_SPREAD = 0.10, 0.24   # P75 − P25 of their transmission (±0.05, ±0.12)
@@ -780,9 +783,15 @@ class Proofs:
     period: float
 
 
-def _proof_rows(site: Site, geo: ArrayGeometry, proofs: Proofs, sky_view: float) -> list[tuple]:
+def _proof_rows(site: Site, geo: ArrayGeometry, proofs: Proofs, sky_view: float, now: float) -> list[tuple]:
     """The clear periods of proofs as rows like _learn's: (t, p, beam, diff, az, el, weight, age, kt, temp, heating,
-    floor)."""
+    floor).
+
+    The satellite has one clearness per hour, so a period of a clear hour may still lie under a broken cloud, whose
+    diffuse light is more than the clear sky's. diff is the clear-sky diffuse light plus, below clearness 1, the
+    missing share of the clear-sky light on the plane, as if all light the clouds took from the beam came back
+    diffuse: on the hour's average the direct light a proof subtracts it from is then not too high (a single period
+    under a bright cloud edge may still be; SHADE_PROOF_SHARE is for those). At clearness 1 nothing changes."""
     rows = []
     for t, p in proofs.samples:
         ghi = proofs.satellite_ghi.get(t)
@@ -793,7 +802,9 @@ def _proof_rows(site: Site, geo: ArrayGeometry, proofs: Proofs, sky_view: float)
             continue
         temp = proofs.air_temp.get(t) if proofs.air_temp else None
         heating = clearsky_heating(site, geo, t, sky_view, proofs.period) if temp is not None else geo.heating
-        rows.append((t, p, beam, diff, az, el, 1.0, 0.0, ghi / cs_ghi, temp, heating, False))
+        cloud = max(1.0 - ghi / cs_ghi, 0.0) * (beam + diff)
+        rows.append((t, p, beam, diff + cloud, az, el, 1.0, max(now - t, 0) / 86400.0, ghi / cs_ghi, temp,
+                     heating, False))
     return rows
 
 
@@ -1045,9 +1056,10 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
         return obs
 
     hidden: set[str] = set()                             # cells whose quantile the hours at a limit hide
+    darkened: set[str] = set()                           # cells whose recent hours are darker (a new obstacle)
     info: dict[str, list] = {}                           # key -> [hours, origin, spread] (LearnedArray.cell_info)
 
-    def cell_values(obs, q: float, origin: str) -> dict[str, float]:
+    def cell_values(obs, q: float, origin: str, mark: bool = False) -> dict[str, float]:
         """Quantile per cell; a cell the bounds hide gets 1.0 (no shade down to the limit) and goes to hidden."""
         out = {}
         for (ai, ei), items in obs.items():
@@ -1074,6 +1086,8 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
                         value = bound
                 # e.g. a tree was cut or a building added
                 elif abs(recent_value - value) > CHANGE_THRESHOLD:
+                    if mark and recent_value < value:
+                        darkened.add(key)
                     value = recent_value
             out[key] = round(min(max(value, 0.0), 1.0), 3)
         return out
@@ -1114,7 +1128,8 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
             if limited and not EFFICIENCY_PLAUSIBLE[0] <= efficiency <= EFFICIENCY_PLAUSIBLE[1]:
                 efficiency, typical[0] = DEFAULT_EFFICIENCY, True
             cells = envelope()
-        cells.update(cell_values(observe(calm, scaled=True), 0.5, "clear"))
+        # only the clear hours tell a new obstacle: over all hours a cloudy recent season looks darker as well
+        cells.update(cell_values(observe(calm, scaled=True), 0.5, "clear", mark=True))
         if steady_filter:
             before = dict(cells)
             cells = _fit_cells(site, geo, calm, cells, lambda r: efficiency * f_temp(r), scale, period, hidden)
@@ -1122,8 +1137,8 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
                 if k not in before or abs(v - before[k]) > CELL_INFO_MOVED:
                     info.setdefault(k, [0, "fit", None])[1] = "fit"
         if proofs is not None:
-            cells, proved = _prove_free(site, geo, _proof_rows(site, geo, proofs, sky_view), cells,
-                                        lambda r: efficiency * f_temp(r), proofs.period, hidden)
+            cells, proved = _prove_free(site, geo, _proof_rows(site, geo, proofs, sky_view, now), cells,
+                                        lambda r: efficiency * f_temp(r), proofs.period, hidden, darkened)
             for k in proved:
                 info.setdefault(k, [0, "proof", None])[1] = "proof"
 
@@ -1380,8 +1395,8 @@ def certainty(hours: int, origin: str, spread: float | None, period: float = HOU
 
 
 def _prove_free(site: Site, geo: ArrayGeometry, proofs: list[tuple], cells: dict[str, float],
-                factor: Callable[[tuple], float], period: float, fixed: set[str] = frozenset()
-                ) -> tuple[dict[str, float], set[str]]:
+                factor: Callable[[tuple], float], period: float, fixed: set[str] = frozenset(),
+                darkened: set[str] = frozenset()) -> tuple[dict[str, float], set[str]]:
     """Cells raised where clear periods measured more direct light than the map lets through; and the raised keys.
 
     Measured light proves that the sun was not behind an obstacle, while missing light may be a cloud: a clear
@@ -1396,11 +1411,15 @@ def _prove_free(site: Site, geo: ArrayGeometry, proofs: list[tuple], cells: dict
     hazy period never proves more than a clear one. Even if every other cell of the path were free, a cell with
     coefficient a then lets at least 1 - lacking / a through (bilinear weights as in transmission()). Only the cell
     the sun stands in gets that bound: its neighbours carry small weights, and bounds for them would wear a sharp
-    shadow edge away from the bright side. A cell is
-    raised to the SHADE_PROOF_PERIODS-th highest of its bounds, so that a single bright period (a cloud edge
-    reflecting) proves nothing. A sharp edge stays: periods beside it put little weight on the dark cell, and those
-    on it measured little light. Nothing is lowered; cells the map has no value for (the facade or the neighbours
-    fill them later) and fixed ones (a power limit hides them) are left as they are.
+    shadow edge away from the bright side. A cell is raised to the bound that at least SHADE_PROOF_PERIODS and
+    SHADE_PROOF_SHARE of its periods reach, so that single bright periods (a cloud edge reflecting) prove nothing. A
+    sharp edge stays: periods beside it put little weight on the dark cell, and those on it measured little light.
+
+    Light proves only what was there when it was measured. Where the recent periods (RECENT_DAYS) prove less than
+    all by more than CHANGE_THRESHOLD, or the recent hours darkened the cell (darkened, as in cell_values), only the
+    recent periods count: a new obstacle is not undone by light from before it. Nothing is lowered; cells the map has
+    no value for (the facade or the neighbours fill them later) and fixed ones (a power limit hides them) are left
+    as they are.
     """
     found: dict[str, list[float]] = {}
     for r in proofs:
@@ -1413,14 +1432,28 @@ def _prove_free(site: Site, geo: ArrayGeometry, proofs: list[tuple], cells: dict
         lacking = clear * (1.0 + SHADE_PROOF_MARGIN) - (p * 1000 / (geo.peak_w * factor(r)) - diff * k)
         c = _cell(r[4], r[5])
         key, a = _key(*c), coef.get(c, 0.0)
-        if a > lacking and key in cells and key not in fixed:
-            found.setdefault(key, []).append(1.0 - max(lacking, 0.0) / a)
+        if key not in cells or key in fixed or a <= 0.0:
+            continue
+        # a period whose light the sun's cell mostly carries proves its bound also when it measured none: 0 then,
+        # so that a new opaque obstacle shows among the recent periods; elsewhere a dark neighbour may have taken it
+        if a > lacking or a >= SHADE_PROOF_OWN * clear:
+            found.setdefault(key, []).append((max(1.0 - max(lacking, 0.0) / a, 0.0), r[7]))
+
+    def proved(bounds: list[float]) -> float | None:
+        if len(bounds) < SHADE_PROOF_PERIODS:
+            return None
+        return sorted(bounds)[-max(SHADE_PROOF_PERIODS, math.ceil(SHADE_PROOF_SHARE * len(bounds)))]
+
     out = dict(cells)
     raised = set()
-    for key, bounds in found.items():
-        if len(bounds) < SHADE_PROOF_PERIODS:
+    for key, items in found.items():
+        bound = proved([b for b, _ in items])
+        recent = proved([b for b, age in items if age <= RECENT_DAYS])
+        if key in darkened or (bound is not None and recent is not None and bound - recent > CHANGE_THRESHOLD):
+            bound = recent
+        if bound is None:
             continue
-        bound = round(sorted(bounds)[-SHADE_PROOF_PERIODS], 3)
+        bound = round(bound, 3)
         if bound > out[key]:
             out[key] = bound
             if bound - cells[key] > CELL_INFO_MOVED:

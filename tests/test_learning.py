@@ -47,6 +47,25 @@ def test_day_filter_learns_only_from_kept_days():
     assert abs(half.efficiency - full.efficiency) < 0.01
 
 
+def test_proof_periods_follow_the_rules_of_the_hourly_samples():
+    """The 5-minute periods learning takes as proof: none without the archive or the satellite; the hours an
+    exclusion, a full battery or keep leaves out of the hourly samples are left out of them too."""
+    assert ln.proof_periods(ARRAY, history(), []) is None
+    hour = DAY0 + 10 * 3600
+    store = {"2026-06-01": {s: {"t0": hour, "w": [400] * 36} for s in ("pv1", "pv2")}}
+    sat = {DAY0 + h * 3600: 500.0 for h in range(DAYS * 24)}
+    plain = history(satellite_ghi=sat)
+    hist = ln.PvHistory(plain.power, {}, {}, plain.factors, satellite_ghi=sat, full={"roof": frozenset({hour + 3600})})
+    hist = ln.replace(hist, fine=ln.fine_history(SITE, hist, store))      # the archive holds W, also for pv2
+    proofs = ln.proof_periods(ARRAY, hist, [(hour + 2 * 3600, hour + 3 * 3600)])
+    assert proofs.period == 300 and proofs.satellite_ghi
+    starts = {t for t, _ in proofs.samples}
+    assert starts == {hour + i * 300 for i in range(12)}               # the full and the excluded hour left out
+    assert all(p == 800 for _, p in proofs.samples)                    # both sensors, in W
+    kept = ln.proof_periods(ARRAY, hist, [], keep=lambda t: t < hour + 1800)
+    assert {t for t, _ in kept.samples} == {hour + i * 300 for i in range(6)}
+
+
 def test_record_archive_adds_actuals_and_flags_full_battery():
     t = DAY0 + 10 * 3600
     archive = {"2026-06-01": {"hours": {str(int(t)): {"ghi": 500.0, "forecast": {"roof": 400.0}}}}}

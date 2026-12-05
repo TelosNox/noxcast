@@ -10,6 +10,12 @@ breaking changes.
 ### Fixed
 - Between midnight and the nightly learning run (01:30), the previous day showed 0 kWh measured in the day view.
   It now keeps the values measured during the day until the nightly run replaces them.
+- The shading map could show shade where the panels measured full sun: cells that the sun crosses just before a
+  shadow edge were darkened from their neighbours, because hours with a shadow edge are not used for learning. Clear
+  5-minute periods now prove such cells free: where a clear period measured more direct light than the map lets
+  through, learning raises the cell to what was measured (it needs two such periods, and never darkens a cell this
+  way). The shadows the measurements confirm stay. Needs the 5-minute archive, so it takes effect where the archive
+  holds clear periods.
 
 ## [0.10.0b2] - 2026-11-29
 

@@ -20,7 +20,8 @@ from . import fine as fn
 from . import load as lf
 from . import plan as pl
 from .model import (
-    AZ_STEP, CLEAR_KT, EFFICIENCY_PLAUSIBLE, EL_STEP, HOUR, MIN_UNSHADED_HOURS, SUBSTEPS, ArrayGeometry, LearnedArray, WeatherHour,
+    AZ_STEP, CLEAR_KT, EFFICIENCY_PLAUSIBLE, EL_STEP, HOUR, MIN_UNSHADED_HOURS, SUBSTEPS, ArrayGeometry, LearnedArray, Proofs,
+    WeatherHour,
     clearsky_hour, clearsky_profile, clearsky_weather, forecast, known_free, learn, measured_forecast, sample_reasons,
     learn_snow, snow_scan, solar_date, solar_day, steady_hours, sun_path_cache, usable_samples, weighted_quantile,
 )
@@ -120,6 +121,9 @@ class PvHistory:
     # per array the hour starts in which an output limit with a battery below it was reached: the PV less the charge
     # came to the limit (installation.output_hours); a lower bound like a fixed limit
     output: dict[str, frozenset[float]] = field(default_factory=dict)
+    # the same at the 5-minute archive's periods (fine_history), whose clear periods prove light to the shading map
+    # (model.Proofs); None without the archive
+    fine: PvHistory | None = None
     # left_out per (array, period), computed once: learning, backtest and hold-out of a night ask for it again
     memo: dict = field(default_factory=dict, compare=False, repr=False)
 
@@ -455,6 +459,23 @@ def array_samples(arr: ArrayConfig, history: PvHistory, exclusions: list[tuple[f
     return samples, steady, floors
 
 
+def proof_periods(arr: ArrayConfig, history: PvHistory, exclusions: list[tuple[float, float]],
+                  keep: Keep | None = None, skip: frozenset[float] = frozenset()) -> Proofs | None:
+    """The array's 5-minute periods (history.fine) that learning may take as proof of light: the hourly samples'
+    rules (usable_samples, the same hours left out). A period at a limit or under a battery charging at its maximum
+    stays in: it measured at least that much, which is all a proof claims. None without the archive."""
+    fine = history.fine
+    if fine is None or not fine.satellite_ghi:
+        return None
+    sid = arr.subentry_id
+    samples = usable_samples(array_power(arr, fine.power, fine.factors), exclusions=exclusions,
+                             valid_since=arr.valid_since,
+                             full=history.full.get(sid, frozenset()) | history.unsure.get(sid, frozenset()) | skip)
+    if keep is not None:
+        samples = [s for s in samples if keep(s[0])]
+    return Proofs(samples, fine.satellite_ghi, fine.air_temp, fn.STEP) if samples else None
+
+
 def hour_reasons(site: Site, arr: ArrayConfig, history: PvHistory,
                  exclusions: list[tuple[float, float]]) -> dict[float, tuple[tuple[str, ...], tuple[str, ...]]]:
     """Per period with a value: (why learning leaves it out, why it counts only as a lower bound).
@@ -497,7 +518,8 @@ def learn_array(site: Site, arr: ArrayConfig, history: PvHistory, now: float,
                                             site if period == HOUR else None)
     args = dict(air_temp=history.air_temp, satellite_ghi=history.satellite_ghi, datasheet_temp_coeff=arr.temp_coeff,
                 steady=steady, period=period, floors=floors, limit_w=arr.limit_w)
-    result = learn(site, arr.geometry, samples, now, **args)
+    proofs = proof_periods(arr, history, exclusions, keep, out.hours) if period == HOUR else None
+    result = learn(site, arr.geometry, samples, now, proofs=proofs, **args)
     ratios = learn_ratios(site, arr, result, samples, history, steady, floors, period)
     measured = samples
     for _ in range(RATIO_ROUNDS):
@@ -507,7 +529,8 @@ def learn_array(site: Site, arr: ArrayConfig, history: PvHistory, now: float,
         # the ratio was measured on still held the step at the edges of its cells, so it is measured again on the
         # new map, until it settles
         samples = _as_newest(arr, measured, ratios)
-        result = learn(site, arr.geometry, samples, now, **args)
+        scaled = replace(proofs, samples=_as_newest(arr, proofs.samples, ratios)) if proofs else None
+        result = learn(site, arr.geometry, samples, now, proofs=scaled, **args)
         step = learn_ratios(site, arr, result, samples, history, steady, floors, period)
         ratios = [{**r, "ratio": round(min(max(r["ratio"] * s["ratio"], RATIO_LIMITS[0]), RATIO_LIMITS[1]), 4)}
                   for r, s in zip(ratios, step)]

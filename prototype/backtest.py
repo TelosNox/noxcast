@@ -19,7 +19,9 @@ JSON. To compare two model versions, run this script from both checkouts on the 
               (cm, for the snow filter); optional.
 --archive     the day-ahead archive, as stored ({"days": ...}) or plain; optional.
 --fine        the 5-minute archive, as stored (.storage/noxcast.<entry id>.fine) or plain {"days": ...}; optional.
-              Adds "fine_holdout": would learning from it be better? Takes much longer than the rest.
+              Learning takes its clear periods as proof of light, as the integration does (model.Proofs). Adds
+              "fine_holdout": would learning from it be better? Takes much longer than the rest.
+--no-fine-holdout  with --fine, leave fine_holdout out.
 --now         ISO time of the run, the reference for ageing; default: the last hour of the statistics.
 --scorecard   print the hold-out scorecard as a Markdown table instead of the JSON, for a pull request.
 --swap        ISO date of a synthetic device swap (docs/concept.md, System swap, proof): every array is frozen up to
@@ -178,6 +180,7 @@ def main() -> None:
     parser.add_argument("--temperature")
     parser.add_argument("--archive")
     parser.add_argument("--fine")
+    parser.add_argument("--no-fine-holdout", action="store_true")
     parser.add_argument("--now")
     parser.add_argument("--scorecard", action="store_true")
     parser.add_argument("--swap")
@@ -217,6 +220,12 @@ def main() -> None:
                   for a, b in curtailment.get("exclude_periods", [])]
     stored = json.loads(pathlib.Path(args.archive).read_text(encoding="utf-8")) if args.archive else {}
     days = archive.from_store(stored) if "days" in stored else stored
+    fine: dict = {}
+    if args.fine:
+        fine = json.loads(pathlib.Path(args.fine).read_text(encoding="utf-8"))
+        fine = fine.get("data", fine).get("days", {})
+        if history.satellite_ghi:                     # as the coordinator: its clear periods prove light to the map
+            history = dataclasses.replace(history, fine=ln.fine_history(site, history, fine))
 
     if args.swap:
         print(json.dumps(synthetic_swap(site, arrays, history, now, exclusions, tz, date.fromisoformat(args.swap),
@@ -227,9 +236,7 @@ def main() -> None:
     learning = time.monotonic() - start
     result = backtest.run(site, arrays, learned, history, days, now, exclusions, tz, limits=limits,
                           caps=shared)
-    if args.fine:
-        fine = json.loads(pathlib.Path(args.fine).read_text(encoding="utf-8"))
-        fine = fine.get("data", fine).get("days", {})
+    if args.fine and not args.no_fine_holdout:
         result["fine_holdout"] = backtest.fine_holdout(site, arrays, history, fine, now, exclusions, tz)
     names = {sid: arr.name for sid, arr in arrays.items()}
     if args.scorecard:

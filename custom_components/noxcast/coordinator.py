@@ -773,6 +773,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         # one sun path cache for the whole run: basis, archive, limits and band go over the same hours again
         with sun_paths_kept():
             history, exclusions = await self._async_pv_history(now)
+            if self.fine and history.satellite_ghi:
+                days = dict(self.fine)
+                fine = await self.hass.async_add_executor_job(ln.fine_history, self.site, history, days)
+                history = replace(history, fine=fine)
             air_temp = history.air_temp
             learned = await self.hass.async_add_executor_job(
                 ln.learn_arrays, self.site, self.arrays, history, now.timestamp(), exclusions)

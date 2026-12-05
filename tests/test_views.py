@@ -507,9 +507,9 @@ def test_recent_accuracy_ends_with_the_last_complete_day():
 def test_cell_certainty_from_hours_origin_and_spread():
     la = model.LearnedArray(cell_info={"1,1": [14, "clear", 0.04], "1,2": [8, "clear", 0.2], "1,3": [8, "clear", 0.5],
                                  "1,4": [40, "all", 0.6], "1,5": [5, "all", 0.1], "1,6": [0, "shaped", None],
-                                 "1,7": [20, "limit", 0.0], "1,8": [14, "fit", 0.08]})
+                                 "1,7": [20, "limit", 0.0], "1,8": [14, "fit", 0.08], "1,9": [14, "proof", 0.04]})
     assert views.cell_certainty(la) == {"1,1": "sure", "1,2": "fair", "1,3": "unsure", "1,4": "sure", "1,5": "unsure",
-                                        "1,6": "derived", "1,7": "derived", "1,8": "sure"}
+                                        "1,6": "derived", "1,7": "derived", "1,8": "sure", "1,9": "derived"}
     assert views.cell_certainty(model.LearnedArray()) == {}          # learned before cell_info existed
 
 

@@ -103,6 +103,13 @@ SHADE_NEAR_CELLS = 2             # 0.7-0.9 is shade only with a core within this
 SHADE_FIT_PRIOR = 0.01           # shading fit: pull towards the per-cell estimate, relative to a typical cell's weight
 SHADE_FIT_BEAM_SHARE = 0.7       # ... hours whose expected light is mostly direct (else diffuse-model errors enter)
 SHADE_FIT_SWEEPS = 400
+SHADE_PROOF_MARGIN = 0.05        # a clear period proves direct light down to this share of its clear-sky direct light
+                                 #   below the measured (model errors)
+SHADE_PROOF_PERIODS = 2          # clear periods that must prove a cell's bound
+# how sure a learned shading cell is (certainty): its own hours and how far they scatter
+SURE_HOURS, FAIR_HOURS = 12, 6          # clear hours behind a cell's median
+SURE_SPREAD, FAIR_SPREAD = 0.10, 0.24   # P75 − P25 of their transmission (±0.05, ±0.12)
+SURE_ALL_HOURS, FAIR_ALL_HOURS = 30, 12  # all hours behind a P90: clouds scatter them, so count, not spread
 DIRECTION_AZ_STEP = 20.0         # coarse bins of the direction factor
 DIRECTION_EL_STEP = 15.0
 DIRECTION_MIN_SAMPLES = 8
@@ -762,6 +769,33 @@ def snow_cover(site: Site, learned: LearnedArray, weather: list[WeatherHour], fc
     return out
 
 
+@dataclass(frozen=True)
+class Proofs:
+    """Short periods whose measured light proves the shading map too dark where it is (_prove_free)."""
+
+    samples: list[tuple[float, float]]   # (period start, mean power W), usable as the hourly samples are
+    satellite_ghi: Series                # W/m² per period; periods without one prove nothing
+    air_temp: Series | None
+    period: float
+
+
+def _proof_rows(site: Site, geo: ArrayGeometry, proofs: Proofs, sky_view: float) -> list[tuple]:
+    """The clear periods of proofs as rows like _learn's: (t, p, beam, diff, az, el, weight, age, kt, temp, heating,
+    floor)."""
+    rows = []
+    for t, p in proofs.samples:
+        ghi = proofs.satellite_ghi.get(t)
+        if ghi is None:
+            continue
+        beam, diff, az, el, cs_ghi = clearsky_hour(site, geo, t, sky_view, proofs.period)
+        if el <= 0 or cs_ghi <= 50 or ghi / cs_ghi < CLEAR_KT:
+            continue
+        temp = proofs.air_temp.get(t) if proofs.air_temp else None
+        heating = clearsky_heating(site, geo, t, sky_view, proofs.period) if temp is not None else geo.heating
+        rows.append((t, p, beam, diff, az, el, 1.0, 0.0, ghi / cs_ghi, temp, heating, False))
+    return rows
+
+
 def usable_samples(power: Series, *, exclusions: list[tuple[float, float]] = (), valid_since: float | None = None,
                    full: Collection[float] = frozenset()) -> list[tuple[float, float]]:
     """Filter hourly mean power (W) for learning: commissioning, validity, curtailment, exclusions.
@@ -828,7 +862,7 @@ def learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], no
           air_temp: Series | None = None, satellite_ghi: Series | None = None,
           datasheet_temp_coeff: float | None = None, half_life_days: float = HALF_LIFE_DAYS,
           steady: set[float] | None = None, period: float = HOUR, floors: set[float] | None = None,
-          limit_w: float | None = None) -> LearnedArray:
+          limit_w: float | None = None, proofs: Proofs | None = None) -> LearnedArray:
     """Learn efficiency, temperature coefficient, shading map and sky view from (period start, mean power W) samples.
 
     air_temp: air temperature (°C) at the middle of each period.
@@ -846,13 +880,15 @@ def learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], no
     limit_w: the array's fixed limit (W) when every sensor has one. Hours count as strong for the efficiency from
       40 % of the expected output's maximum or of the limit, whichever is lower: above the limit every hour is a
       lower bound, so with a strong limit the efficiency is identifiable only from the hours below it.
+    proofs: short clear periods whose measured light raises shading cells darker than it allows (_prove_free).
 
     The sky view needs satellite irradiance. It and the other parameters depend on each other, so
     they are learned alternately until the sky view settles.
     """
     floors = floors or set()
     args = dict(air_temp=air_temp, satellite_ghi=satellite_ghi, datasheet_temp_coeff=datasheet_temp_coeff,
-                half_life_days=half_life_days, steady=steady, period=period, floors=floors, limit_w=limit_w)
+                half_life_days=half_life_days, steady=steady, period=period, floors=floors, limit_w=limit_w,
+                proofs=proofs)
     learned = _learn(site, geo, samples, now, sky_view=1.0, **args)
     if satellite_ghi is None:
         return learned
@@ -915,7 +951,7 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
            air_temp: Series | None, satellite_ghi: Series | None,
            datasheet_temp_coeff: float | None, half_life_days: float, sky_view: float,
            steady: set[float] | None = None, period: float = HOUR, floors: set[float] = frozenset(),
-           limit_w: float | None = None) -> LearnedArray:
+           limit_w: float | None = None, proofs: Proofs | None = None) -> LearnedArray:
     rows = []
     for t, p in samples:
         beam, diff, az, el, cs_ghi = clearsky_hour(site, geo, t, sky_view, period)
@@ -1084,6 +1120,11 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
             for k, v in cells.items():
                 if k not in before or abs(v - before[k]) > CELL_INFO_MOVED:
                     info.setdefault(k, [0, "fit", None])[1] = "fit"
+        if proofs is not None:
+            cells, proved = _prove_free(site, geo, _proof_rows(site, geo, proofs, sky_view), cells,
+                                        lambda r: efficiency * f_temp(r), proofs.period, hidden)
+            for k in proved:
+                info.setdefault(k, [0, "proof", None])[1] = "proof"
 
     before = dict(cells)
     cells = shape_cells(cells)
@@ -1170,6 +1211,30 @@ def _bilinear(azimuth: float, elevation: float) -> list[tuple[tuple[int, int], f
             for ei, we in ((e0, 1 - de), (e0 + 1, de)) if wa * we > 0 and ei >= 0]
 
 
+def _path_coefficients(site: Site, geo: ArrayGeometry, start: float, k: float,
+                       period: float = HOUR) -> dict[tuple[int, int], float]:
+    """Clear-sky beam on the plane per cell the period's sun path crosses (bilinear weights as in transmission()),
+    scaled by k: the period's direct light is the sum over these cells of coefficient x transmission."""
+    n = _substeps(period)
+    dni_extra = extra_radiation(start + period / 2)
+    coef: dict[tuple[int, int], float] = {}
+    for sun in _sun_path(site, start, period):
+        if sun.elevation <= 0:
+            continue
+        ghi, dni, dhi = clearsky_simplified_solis(sun.elevation, site.pressure, dni_extra)
+        beam, _, _ = array_irradiance(geo, sun, dni, dhi, ghi, dni_extra)
+        for cell, w in _bilinear(sun.azimuth, sun.elevation):
+            coef[cell] = coef.get(cell, 0.0) + beam * k / n * w
+    return coef
+
+
+def _mostly_direct(geo: ArrayGeometry, coef: dict[tuple[int, int], float], diff: float) -> bool:
+    """Enough direct light to see shade, and mostly direct: else errors of the diffuse model (sun nearly behind the
+    plane) would be read as shade or as light."""
+    beam = sum(coef.values())
+    return geo.peak_w * beam / 1000 > MIN_BEAM_W and beam >= SHADE_FIT_BEAM_SHARE * (beam + diff)
+
+
 def _fit_cells(site: Site, geo: ArrayGeometry, rows: list[tuple], cells: dict[str, float],
                factor: Callable[[tuple], float], scale: Callable[[tuple], float],
                period: float = HOUR, fixed: set[str] = frozenset()) -> dict[str, float]:
@@ -1197,21 +1262,11 @@ def _fit_cells(site: Site, geo: ArrayGeometry, rows: list[tuple], cells: dict[st
     """
     eqs = []
     hold = {tuple(map(int, k.split(","))) for k in fixed}
-    n = _substeps(period)
     for r in rows:
         t, p, _, diff = r[:4]
         k = scale(r)
-        dni_extra = extra_radiation(t + period / 2)
-        coef: dict[tuple[int, int], float] = {}
-        for sun in _sun_path(site, t, period):
-            if sun.elevation <= 0:
-                continue
-            ghi, dni, dhi = clearsky_simplified_solis(sun.elevation, site.pressure, dni_extra)
-            beam, _, _ = array_irradiance(geo, sun, dni, dhi, ghi, dni_extra)
-            for cell, w in _bilinear(sun.azimuth, sun.elevation):
-                coef[cell] = coef.get(cell, 0.0) + beam * k / n * w
-        beam = sum(coef.values())
-        if geo.peak_w * beam / 1000 <= MIN_BEAM_W or beam < SHADE_FIT_BEAM_SHARE * (beam + diff * k):
+        coef = _path_coefficients(site, geo, t, k, period)
+        if not _mostly_direct(geo, coef, diff * k):
             continue
         if r[11]:
             hold.update(c for c, a in coef.items() if a > 0)
@@ -1306,6 +1361,70 @@ def _rise_fall(values: list[float]) -> list[float]:
         if best is None or sse < best[0]:
             best = (sse, fit)
     return best[1] if best else []
+
+
+def certainty(hours: int, origin: str, spread: float | None, period: float = HOUR) -> str:
+    """How sure a learned cell is (an entry of LearnedArray.cell_info): sure, fair or unsure from its own hours, or
+    derived where its value comes from the shape rules, a power limit or a clear hour that proved it brighter."""
+    if origin in ("shaped", "limit", "proof") or not hours:
+        return "derived"
+    if origin == "all":
+        return "sure" if hours >= _periods(SURE_ALL_HOURS, period) else \
+            "fair" if hours >= _periods(FAIR_ALL_HOURS, period) else "unsure"
+    if hours >= _periods(SURE_HOURS, period) and spread is not None and spread <= SURE_SPREAD:
+        return "sure"
+    if hours >= _periods(FAIR_HOURS, period) and spread is not None and spread <= FAIR_SPREAD:
+        return "fair"
+    return "unsure"
+
+
+def _prove_free(site: Site, geo: ArrayGeometry, proofs: list[tuple], cells: dict[str, float],
+                factor: Callable[[tuple], float], period: float, fixed: set[str] = frozenset()
+                ) -> tuple[dict[str, float], set[str]]:
+    """Cells raised where clear periods measured more direct light than the map lets through; and the raised keys.
+
+    Measured light proves that the sun was not behind an obstacle, while missing light may be a cloud: a clear
+    period (satellite) is a proof whether or not its hour was steady. That matters at shadow edges, which make an
+    hour unsteady by themselves: the hour before the evening shadow crosses cells that steady hours never reach, and
+    the fit darkens them from their neighbours. proofs are short periods (the 5-minute archive): within one the sun
+    stays within about a cell, while an hour crosses three or four and cannot tell which of them let its light
+    through.
+
+    A period's path lacks at most the clear-sky direct light less the measured direct light, plus SHADE_PROOF_MARGIN
+    of the clear-sky direct light for model errors; satellite clearness below 1 does not lower the expectation, so a
+    hazy period never proves more than a clear one. Even if every other cell of the path were free, a cell with
+    coefficient a then lets at least 1 - lacking / a through (bilinear weights as in transmission()). Only the cell
+    the sun stands in gets that bound: its neighbours carry small weights, and bounds for them would wear a sharp
+    shadow edge away from the bright side. A cell is
+    raised to the SHADE_PROOF_PERIODS-th highest of its bounds, so that a single bright period (a cloud edge
+    reflecting) proves nothing. A sharp edge stays: periods beside it put little weight on the dark cell, and those
+    on it measured little light. Nothing is lowered; cells the map has no value for (the facade or the neighbours
+    fill them later) and fixed ones (a power limit hides them) are left as they are.
+    """
+    found: dict[str, list[float]] = {}
+    for r in proofs:
+        t, p, _, diff = r[:4]
+        k = max(r[8], 1.0)
+        coef = _path_coefficients(site, geo, t, k, period)
+        if not _mostly_direct(geo, coef, diff * k):
+            continue
+        clear = sum(coef.values())
+        lacking = clear * (1.0 + SHADE_PROOF_MARGIN) - (p * 1000 / (geo.peak_w * factor(r)) - diff * k)
+        c = _cell(r[4], r[5])
+        key, a = _key(*c), coef.get(c, 0.0)
+        if a > lacking and key in cells and key not in fixed:
+            found.setdefault(key, []).append(1.0 - max(lacking, 0.0) / a)
+    out = dict(cells)
+    raised = set()
+    for key, bounds in found.items():
+        if len(bounds) < SHADE_PROOF_PERIODS:
+            continue
+        bound = round(sorted(bounds)[-SHADE_PROOF_PERIODS], 3)
+        if bound > out[key]:
+            out[key] = bound
+            if bound - cells[key] > CELL_INFO_MOVED:
+                raised.add(key)
+    return out, raised
 
 
 def shape_cells(cells: dict[str, float]) -> dict[str, float]:

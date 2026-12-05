@@ -35,6 +35,7 @@ from . import plan as pl
 from .const import (TOTAL, Series, CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_CAPACITY, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
                     CONF_MIN_SOC, CONF_MIN_SOC_ENTITY, CONF_RESERVE, CONF_SOC_SENSOR, START_SHARE_DEFAULT)
 from .model import MIN_CLEAR_HOURS, LearnedArray, clearsky_weather, facade_cells
+from .model import certainty as model_certainty
 from .solar import Site
 
 
@@ -83,28 +84,11 @@ def learned_arrays(arrays: dict, learned: dict[str, LearnedArray], last_learning
     return out
 
 
-# how sure a learned shading cell is (cell_certainty): its own hours and how far they scatter
-SURE_HOURS, FAIR_HOURS = 12, 6          # clear hours behind a cell's median
-SURE_SPREAD, FAIR_SPREAD = 0.10, 0.24   # P75 − P25 of their transmission (±0.05, ±0.12)
-SURE_ALL_HOURS, FAIR_ALL_HOURS = 30, 12  # all hours behind a P90: clouds scatter them, so count, not spread
-
-
 def cell_certainty(la: LearnedArray) -> dict[str, str]:
     """Per learned cell: sure, fair or unsure from its own hours, or derived where its value comes from the shape
-    rules or a power limit (model.LearnedArray.cell_info). A map learned before cell_info existed gives none."""
-    out = {}
-    for key, (hours, origin, spread) in (la.cell_info or {}).items():
-        if origin in ("shaped", "limit") or not hours:
-            out[key] = "derived"
-        elif origin == "all":
-            out[key] = "sure" if hours >= SURE_ALL_HOURS else "fair" if hours >= FAIR_ALL_HOURS else "unsure"
-        elif hours >= SURE_HOURS and spread is not None and spread <= SURE_SPREAD:
-            out[key] = "sure"
-        elif hours >= FAIR_HOURS and spread is not None and spread <= FAIR_SPREAD:
-            out[key] = "fair"
-        else:
-            out[key] = "unsure"
-    return out
+    rules, a power limit or a clear hour that proved it brighter (model.certainty). A map learned before cell_info
+    existed gives none."""
+    return {key: model_certainty(*entry) for key, entry in (la.cell_info or {}).items()}
 
 
 # how far learning has come per array: explainable steps, not a score (EARLY_* in arraycheck)

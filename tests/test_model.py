@@ -407,6 +407,57 @@ def test_shadow_edge_placed_within_the_hour():
     assert behind and max(behind) < 0.05
 
 
+def _proof_day(mask):
+    """5-minute clear periods of a winter day with power from the true mask per cell, and the sun's cell per period."""
+    day = START + 10 * 86400
+    samples, sat, cells = [], {}, []
+    for t in range(int(day + 7 * 3600), int(day + 16 * 3600), 300):
+        sun = solar.sun_position(SITE, t + 150)
+        if sun.elevation <= 2:
+            continue
+        dni_extra = solar.extra_radiation(t + 150)
+        ghi, dni, dhi = solar.clearsky_simplified_solis(sun.elevation, SITE.pressure, dni_extra)
+        beam, diff, _ = model.array_irradiance(GEO, sun, dni, dhi, ghi, dni_extra)
+        cell = model._cell(sun.azimuth, sun.elevation)
+        samples.append((float(t), GEO.peak_w * EFF * (beam * mask(cell) + diff) / 1000))
+        sat[float(t)] = model.clearsky_weather(SITE, t, period=300).ghi
+        cells.append(cell)
+    return samples, sat, cells
+
+
+def _prove(samples, sat, cells, fixed=frozenset()):
+    rows = model._proof_rows(SITE, GEO, model.Proofs(samples, sat, None, 300.0), 1.0)
+    return model._prove_free(SITE, GEO, rows, cells, lambda r: EFF, 300.0, fixed)
+
+
+def test_clear_periods_prove_a_dark_cell_free_and_keep_a_real_shadow():
+    """The map holds two dark cells on the day's sun path; only one of them is a real shadow. 5-minute periods with
+    the sun in the other measured clear-sky light: that one is raised, the real shadow stays, nothing is lowered."""
+    _, _, cells_crossed = _proof_day(lambda c: 1.0)
+    path = list(dict.fromkeys(cells_crossed))
+    long = [c for c in path if cells_crossed.count(c) >= 6]             # the sun stays half an hour or more
+    wrong, real = long[0], long[-1]
+    samples, sat, _ = _proof_day(lambda c: 0.0 if c == real else 1.0)
+    cells = {model._key(*c): 1.0 for c in path} | {model._key(*wrong): 0.3, model._key(*real): 0.0, "0,0": 0.2}
+    out, raised = _prove(samples, sat, cells)
+    assert out[model._key(*wrong)] >= 0.85 and raised == {model._key(*wrong)}
+    assert out[model._key(*real)] == 0.0
+    assert all(out[k] >= v for k, v in cells.items()) and set(out) == set(cells)
+    # a power limit hides the cell: left as it is
+    held, _ = _prove(samples, sat, cells, fixed={model._key(*wrong)})
+    assert held[model._key(*wrong)] == 0.3
+
+
+def test_a_single_bright_period_proves_nothing():
+    """A cloud edge can reflect light into one period: a cell needs SHADE_PROOF_PERIODS periods that prove it."""
+    samples, sat, crossed = _proof_day(lambda c: 1.0)
+    wrong = max(crossed, key=crossed.count)
+    inside = [s for s, c in zip(samples, crossed) if c == wrong]
+    cells = {model._key(*wrong): 0.3}
+    assert _prove(inside[:1], sat, cells)[0] == cells
+    assert _prove(inside, sat, cells)[0][model._key(*wrong)] > 0.3
+
+
 def test_cells_without_clear_hours_are_not_shade():
     """Winter noon: the sun crosses 25-30° elevation in the south only in February and November.
     If those weeks are all overcast, the P90 over all hours there is a cloud, not a shadow."""

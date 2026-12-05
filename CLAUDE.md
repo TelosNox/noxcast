@@ -26,9 +26,11 @@ optional parts of the same integration. See `docs/concept.md`.
 - Work reaches `main` only through a pull request. Finished work goes on a branch from `main` and gets a PR with
   squash auto-merge, without asking; this is the maintainer's standing approval for PR work.
 - Merging a PR does not publish anything for users. Only a release does (see below).
-- Several sessions share the main checkout. Code work runs in a worktree of its own
-  (`git worktree add .claude/worktrees/<topic> -b <prefix>/<topic> origin/main`); the main checkout never switches
-  branches. The hook in `.claude/hooks/guard.py` blocks a branch switch there and any commit on `main`.
+- Several sessions share the main checkout. It stays on `main`; the hook in `.claude/hooks/sync_main.py` fetches
+  and fast-forwards it at every session start, so sessions load current rules. Code work runs in a worktree of its
+  own, started from a fresh `origin/main`
+  (`git fetch origin && git worktree add .claude/worktrees/<topic> -b <prefix>/<topic> origin/main`); the main
+  checkout never switches branches. The hook in `.claude/hooks/guard.py` blocks a branch switch there and any commit on `main`.
 - Branch names: `feat/`, `fix/`, `refactor/`, `docs/`, `chore/`, `ci/`, `test/` or `release/`, then a short
   kebab-case topic.
 - The PR title becomes the squash commit on `main`: one sentence on what changes, from the user's point of view where

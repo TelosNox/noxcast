@@ -14,8 +14,8 @@ breaking changes.
   shadow edge were darkened from their neighbours, because hours with a shadow edge are not used for learning. Clear
   5-minute periods now prove such cells free: where a clear period measured more direct light than the map lets
   through, learning raises the cell to what was measured (it needs two such periods, and never darkens a cell this
-  way). The shadows the measurements confirm stay. Needs the 5-minute archive, so it takes effect where the archive
-  holds clear periods.
+  way). The shadows the measurements confirm stay. It uses the 5-minute values Noxcast has kept since its
+  installation, so it takes effect as clear periods come in.
 
 ## [0.10.0b2] - 2026-11-29
 

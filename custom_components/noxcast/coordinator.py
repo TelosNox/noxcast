@@ -774,9 +774,14 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         with sun_paths_kept():
             history, exclusions = await self._async_pv_history(now)
             if self.fine and history.satellite_ghi:
-                days = dict(self.fine)
-                fine = await self.hass.async_add_executor_job(ln.fine_history, self.site, history, days)
-                history = replace(history, fine=fine)
+                # the inner dicts copied too: recording the 5-minute values (add_day, prune) changes them on the
+                # event loop, also while a first learning run after a new array iterates them in the executor
+                days = {d: dict(v) for d, v in self.fine.items()}
+                try:
+                    fine = await self.hass.async_add_executor_job(ln.fine_history, self.site, history, days)
+                    history = replace(history, fine=fine)
+                except Exception:  # noqa: BLE001 – the 5-minute proofs only refine the map; learn without them
+                    _LOGGER.exception("Noxcast could not prepare the 5-minute values for learning")
             air_temp = history.air_temp
             learned = await self.hass.async_add_executor_job(
                 ln.learn_arrays, self.site, self.arrays, history, now.timestamp(), exclusions)

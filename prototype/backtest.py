@@ -140,6 +140,8 @@ def _swapped(site: solar.Site, arrays: dict[str, ln.ArrayConfig], history: ln.Pv
 def synthetic_swap(site: solar.Site, arrays: dict[str, ln.ArrayConfig], history: ln.PvHistory, now: float,
                    exclusions: list[tuple[float, float]], tz: ZoneInfo, day: date, factor: float | None) -> dict:
     """Learning and hold-out with and without a synthetic swap on day (see --swap)."""
+    # the swapped history has no 5-minute values: the reference learns without them too, so that both compare alike
+    history = dataclasses.replace(history, fine=None)
     until = datetime.combine(day, datetime.min.time(), tz).timestamp()
     resume = datetime.combine(date.fromordinal(day.toordinal() + 1), datetime.min.time(), tz).timestamp()
     factor = factor or (0.95 if any(arr.limits or arr.caps for arr in arrays.values()) else 1.05)

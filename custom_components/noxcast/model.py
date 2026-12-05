@@ -222,7 +222,8 @@ class LearnedArray:
     limit_cells: list[str] = field(default_factory=list)
     # per learned cell, for the panel only: [hours, origin, spread]. hours: the hours its value rests on; origin:
     # "all" (P90 of all hours), "clear" (median of clear hours), "fit" (moved by the sub-step fit), "shaped" (set by
-    # the shape rules), "limit" (hidden by a power limit, held at 1.0); spread: P75 − P25 of its hours' transmission,
+    # the shape rules), "limit" (hidden by a power limit, held at 1.0), "proof" (raised by clear 5-minute periods,
+    # _prove_free); spread: P75 − P25 of its hours' transmission,
     # None where no hours of its own
     cell_info: dict[str, list] = field(default_factory=dict)
     # learned | typical: hours at a power limit hid the efficiency, or the few hours below it gave an implausible one

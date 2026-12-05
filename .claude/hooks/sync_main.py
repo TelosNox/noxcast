@@ -19,9 +19,15 @@ from pathlib import Path
 FETCH_TIMEOUT = 30
 
 
+def clean_env() -> dict[str, str]:
+    """The environment without git's own variables: inside a git hook GIT_DIR and the like point at the repository
+    that runs the hook and would win over -C."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def _git(place: Path, *args: str, timeout: float = 10) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(place), *args], capture_output=True, text=True, check=False,
-                          timeout=timeout)
+                          timeout=timeout, env=clean_env())
 
 
 def main_checkout(place: Path) -> Path | None:

@@ -12,8 +12,9 @@ spec.loader.exec_module(sync_main)
 
 
 def git(place: Path, *args: str) -> str:
+    # without GIT_* variables: under the pre-push hook GIT_DIR would point these commands at the real repository
     return subprocess.run(["git", "-C", str(place), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                           *args], capture_output=True, text=True, check=True).stdout.strip()
+                           *args], capture_output=True, text=True, check=True, env=sync_main.clean_env()).stdout.strip()
 
 
 def commit(place: Path, name: str) -> None:

@@ -476,6 +476,10 @@ def test_light_from_before_a_new_obstacle_proves_nothing():
     assert model._prove_free(SITE, GEO, old, cells, lambda r: EFF, 300.0)[0][key] > 0.8
     assert model._prove_free(SITE, GEO, old + new, cells, lambda r: EFF, 300.0)[0][key] < 0.3
     assert model._prove_free(SITE, GEO, old, cells, lambda r: EFF, 300.0, darkened={key})[0] == cells
+    # an opaque one: its periods measured no light at all and still count as recent
+    opaque, _, _ = _proof_day(lambda c: 0.0 if c == wrong else 1.0)
+    new = _proof_rows(opaque, sat, age=10)
+    assert model._prove_free(SITE, GEO, old + new, {key: 0.0}, lambda r: EFF, 300.0)[0][key] < 0.1
 
 
 def test_a_hazy_hour_proves_less_than_a_clear_one():

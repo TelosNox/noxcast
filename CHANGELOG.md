@@ -15,7 +15,7 @@ breaking changes.
   5-minute periods now prove such cells free: where a clear period measured more direct light than the map lets
   through, learning raises the cell to what was measured. It needs a quarter of the cell's clear periods, at least
   two, to agree, and never darkens a cell this way. Where recent periods or hours show a cell darker than before (a
-  grown tree, a new awning), only the light measured since then counts. The shadows the measurements confirm stay.
+  grown tree, a new awning), only the light of the last two months counts. The shadows the measurements confirm stay.
   It uses the 5-minute values Noxcast has kept since its installation, so it takes effect as clear periods come in.
 
 ## [0.10.0b2] - 2026-11-29

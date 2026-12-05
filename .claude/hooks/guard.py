@@ -25,7 +25,7 @@ REVIEW = "## Review"
 BACKTEST = "## Backtest"
 PV_MODEL = {f"custom_components/noxcast/{name}.py" for name in (
     "model", "shade", "solar", "effects", "fine", "conditions", "band", "intraday", "learning", "forecasting")}
-WORKTREE_HINT = "git worktree add .claude/worktrees/<topic> -b <prefix>/<topic> origin/main"
+WORKTREE_HINT = "git fetch origin && git worktree add .claude/worktrees/<topic> -b <prefix>/<topic> origin/main"
 
 
 def _words(command: str) -> list[list[str]]:

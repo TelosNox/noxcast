@@ -47,7 +47,7 @@ deinem Verlauf, was auf deinem Dach anders ist.
 | **Erklärung** | Je Stunde vom klaren Himmel über Wolken, Schatten, Reflexion, Richtung und Wärme bis zur Prognose. Keine Blackbox: zuerst Physik, dann gelernte Werte, zuletzt eine statistische Korrektur. |
 | **Bandbreite** | P10–P90 aus deinem eigenen Archiv vergangener Prognosen. Es verschiebt die Wolken und liegt deshalb nie über klarem Himmel. |
 | **Genauigkeit** | Jede Vortagsprognose wird archiviert und mit dem verglichen, was passiert ist. Mit dem Satellitenfilter (eine Option) wird der Fehler jedes Tages in Wetteranteil und Modellanteil aufgeteilt. |
-| **Datenqualität** | Stunden, in denen ein voller Akku die Module abgeregelt hat, ausgeschlossene Zeiträume, Ausfällen und Schnee auf den Modulen bleiben beim Lernen außen vor. Eine Leistungsgrenze eines Eingangs, Mikrowechselrichters oder Systems ohne Akku deckelt die Prognose. |
+| **Datenqualität** | Stunden, in denen ein voller Akku die Module abgeregelt hat, ausgeschlossene Zeiträume, Ausfälle und Schnee auf den Modulen bleiben beim Lernen außen vor. Eine Leistungsgrenze eines Eingangs, Mikrowechselrichters oder Systems ohne Akku deckelt die Prognose. |
 | **Montage** | Mehrere Ausrichtungen an einem Eingang (Ost + West, senkrechte Balkonmodule) als eine PV-Gruppe. |
 | **Wetter** | Open-Meteo, ICON und ECMWF IFS stundenweise gemittelt. Kein Konto, kein API-Schlüssel, kostenlos für private Nutzung. |
 | **Datenschutz** | Läuft in Home Assistant. Nur deine Koordinaten gehen an Open-Meteo. |
@@ -243,7 +243,7 @@ Ebene, die engere zählt:
 | Hausverbrauch | Optional. Leistung des ganzen Hauses (W/kW). Schaltet die Lastprognose ein |
 | Feste Grundlast | Optional, nur ohne *Hausverbrauch*: die Last in W, die das Haus in jeder Stunde zieht, für ein Balkonkraftwerk ohne Zähler für das ganze Haus (Bereitschaft von Kühlschrank, Router und Ähnlichem; eine Messsteckdose oder der Zähler nachts zeigt sie). Akkuprognose, Überschuss und der Planer für flexible Verbraucher rechnen dann mit diesem Wert; ein Verbraucher mit eigenem Sensor kommt mit seiner Leistung dazu, solange er läuft. Gelernt wird daraus nichts, der Reiter *Last* bleibt ausgeblendet |
 | Tagestyp | Optional. Entität, deren Zustand um 12 Uhr der Tagestyp ist (Workday-Sensor, ein `input_select` wie Homeoffice / Büro / Urlaub). Profile werden je Zustand gelernt |
-| Netzleistung | Optional. Leistung am Netzanschluss, positiv = Bezug (*umkehren*, wenn Einspeisung positiv ist). Ein System mit *Eigenverbrauch* ohne Akku braucht sie, ebenso eines unter Nulleinspeisung: Stunden, in denen der Haushalt zeitweise kaum etwas bezog (unter 100 W), zählen beim Lernen als „mindestens so viel“, weil das Gerät PV zurückgehalten haben kann. Mit Akku trennt sie die Stunden mit vollem Akku, in denen PV zurückgehalten wurde, von denen, die eingespeist haben |
+| Netzleistung | Optional. Leistung am Netzanschluss, positiv = Bezug (*umkehren*, wenn Einspeisung positiv ist). Ein System mit *Eigenverbrauch* ohne Akku braucht sie, ebenso eines unter Nulleinspeisung: Stunden, in denen der Haushalt zeitweise kaum etwas bezog (unter 100 W), zählen beim Lernen als „mindestens so viel“, weil das Gerät PV zurückgehalten haben kann. Mit Akku trennt sie die Stunden mit vollem Akku, in denen PV zurückgehalten wurde, von denen, in denen sie abfloss (ins Haus oder ins Netz) |
 | Einspeisevorgabe, Einspeisegrenze | Was der Haushalt einspeisen darf, wie es der Netzbetreiber verlangt oder du es willst: frei, höchstens eine Leistung in W, höchstens ein Anteil der PV-Leistung in % oder Nulleinspeisung (nie etwas; Überschuss bei vollen Akkus zählt als ungenutzt). Jedes System folgt dieser Vorgabe, außer es nennt eine Abweichung. Die Akkuprognose speist Überschuss ohne Platz bis zur Grenze ein und zählt den Rest als abgeregelt. Mit einer Grenze und dem Sensor *Netzleistung* zählen Stunden, in denen die Einspeisung des Haushalts die Grenze erreichte, (bis auf 5 %, mindestens 100 W) beim Lernen als „mindestens so viel“, weil die PV zurückgehalten worden sein kann; ein Anteil in % zählt von der Leistung aller PV-Gruppen. Eine feste Grenze am Wechselrichter selbst (etwa 60 % der Module) zeigt sich nicht am Netzanschluss: Sie gehört als *Ausgangsgrenze* ins System |
 | Prognosetage | 2–7, heute eingeschlossen (Standard 3) |
 
@@ -399,9 +399,10 @@ dann das früheste System und nennen jedes im Attribut `systems`.
 
 Beim Lernen zählt ein voller Akku nur dort, wo auch der Rest der PV nicht abfließen konnte. Für eine PV-Gruppe zählen
 der Akku ihres eigenen Systems und die der Teilsysteme, mit denen es sich abstimmt. Sind sie voll, entscheidet der
-Ausgang des Systems: Bei freier Einspeisung und ohne Ausgangsgrenze fließt alles ab, und die Stunde zählt wie jede
-andere. Bei Nulleinspeisung (oder *Speist nie ein*) und einer Einspeisegrenze bleibt eine Stunde außen vor, in der der
-Haushalt keinen Strom mehr bezog oder die Einspeisung die Grenze erreichte; dafür braucht es den Netzsensor. Eine
+Ausgang des Systems: Bei *Volle Leistung*, freier Einspeisung und ohne Ausgangsgrenze fließt alles ab, und die Stunde
+zählt wie jede andere. Bei Nulleinspeisung, *Speist nie ein* oder *Eigenverbrauch* (außer es *speist den Rest trotzdem
+ein*) bleibt eine Stunde außen vor, in der der Haushalt keinen Strom mehr bezog; bei einer Einspeisegrenze eine, in der
+die Einspeisung die Grenze erreichte; beides braucht den Netzsensor. Eine
 Ausgangsgrenze zählt in den Stunden, in denen sie erreicht war, als „mindestens so viel“; dafür braucht es den
 Leistungssensor jedes Akkus darunter. Ohne diese Sensoren bleibt jede Stunde mit vollem Akku außen vor, die sichere
 Seite. Ein Akku, der mit seiner größten Leistung lädt (eine Stunde mit einem 5-Minuten-Mittelwert ab 95 % der
@@ -826,7 +827,7 @@ vorhergesagten Lufttemperatur aus dieser Einstrahlung die Leistung der Gruppe be
 - **Prognose heute** wird um 06:00 fixiert. **Erwartung heute** = gemessene Stunden + der Rest, korrigiert danach, wie
   viel klarer oder wolkiger die letzten Stunden waren als vorhergesagt (die halbe Abweichung für die laufende Stunde,
   halbiert mit jeder weiteren Stunde, nie über klarem Himmel). Die laufende Stunde zählt ab 15 gemessenen Minuten.
-  Eine Stunde mit vollem Akku zählt nur, wenn sie sonniger war als vorhergesagt: Der Wechselrichter hat dann vielleicht
+  Eine Stunde, in der ein voller Akku die PV abgeregelt haben kann (siehe *Akkus*), zählt nur, wenn sie sonniger war als vorhergesagt: Der Wechselrichter hat dann vielleicht
   abgeregelt, weniger Ertrag sagt also nichts über Wolken.
 - Das **P10–P90-Band** kommt aus dem Archiv: wie weit die Klarheit von Ist und Prognose an vergangenen Tagen mit
   ähnlichem Wetter auseinanderlag. Es verschiebt die Wolken und liegt deshalb nie über klarem Himmel (plus 5 % für

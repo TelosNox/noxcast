@@ -241,7 +241,7 @@ counts:
 | House load | Optional. Whole-house power (W/kW). Enables the load forecast |
 | Fixed base load | Optional, only without *House load*: the load in W the house draws in every hour, for a balcony system without a meter for the whole house (the standby of fridge, router and the like; a smart plug or the meter at night shows it). The battery forecast, the surplus and the planner of flexible consumers then work with this value; a consumer with its own sensor adds its power while it runs. Nothing is learned from it, and the *Load* tab stays hidden |
 | Day type | Optional. Entity whose state at noon is the day type (Workday sensor, an `input_select` such as home office / office / holiday). Profiles are learned per state |
-| Grid power | Optional. Power at the grid connection, positive = import (*invert* if export is positive). A system with *Self-consumption* and no battery needs it, and so does one under zero export: hours in which the household imported little or nothing at times (below 100 W) count as "at least this much" in learning, since the device may have held PV back. With a battery it tells the hours with the battery full in which PV was held back from those that fed in |
+| Grid power | Optional. Power at the grid connection, positive = import (*invert* if export is positive). A system with *Self-consumption* and no battery needs it, and so does one under zero export: hours in which the household imported little or nothing at times (below 100 W) count as "at least this much" in learning, since the device may have held PV back. With a battery it tells the hours with the battery full in which PV was held back from those in which it went out (to the house or the grid) |
 | Feed-in rule, feed-in limit | What the household may feed in, as the grid operator requires it or you want it: free, at most a power in W, at most a share of the PV peak power in %, or zero export (nothing, ever; surplus with full batteries counts as unused). Every system follows this rule unless it names a deviation. The battery forecast feeds surplus without room in up to the limit and counts the rest as curtailed. With a limit and the *Grid power* sensor, hours in which the household's export reached the limit (within 5 %, at least 100 W) count as "at least this much" in learning, since the PV may have been held back; a share in % counts of the peak power of all PV arrays. A fixed cap set on the inverter itself (such as 60 % of the modules) does not show at the grid connection: enter it as the system's *Output limit* |
 | Forecast days | 2–7, today included (default 3) |
 
@@ -393,9 +393,10 @@ show the earliest system and list each one in the `systems` attribute.
 
 For learning, a full battery matters only where the rest of the PV could not go out either. The batteries that count
 for an array are the one of its own system and those of the subsystems it coordinates with. When they are full, the
-system's output decides: with free feed-in and no output limit everything goes out, and the hour counts like any other.
-Under zero export (or *Never feeds in*) and a feed-in limit, an hour is left out in which the household stopped
-importing or its export reached the limit; that needs the grid sensor. An output limit counts as "at least this much"
+system's output decides: with *Full power*, free feed-in and no output limit everything goes out, and the hour counts
+like any other. Under zero export, *Never feeds in* or *Self-consumption* (unless it *Feeds the rest in anyway*), an
+hour is left out in which the household stopped importing; under a feed-in limit, one in which the export reached the
+limit; both need the grid sensor. An output limit counts as "at least this much"
 in the hours it was reached; that needs the power sensor of each battery below it. Without these sensors every hour
 with a full battery is left out, the safe side. A battery that charges at its maximum power (an hour with a 5-minute
 mean at 95 % of *Max charge power*) counts as "at least this much" where the rest cannot go out, like a fixed limit.
@@ -810,7 +811,7 @@ temperature turn this irradiance into the clear-sky power of the array.
 - **Forecast today** is fixed at 06:00. **Expected today** = measured hours + the rest corrected by
   how much clearer or cloudier the last hours were than forecast (half the shift for the current
   hour, halving every further hour, never above clear sky). The running hour counts from 15
-  measured minutes. An hour with a full battery counts only if it was sunnier than forecast: the
+  measured minutes. An hour in which a full battery may have held the PV back (see *Batteries*) counts only if it was sunnier than forecast: the
   inverter may have held back, so less output says nothing about clouds.
 - The **P10–P90 band** comes from the archive: how far the clearness of actual and forecast differed
   on past days with similar weather. It shifts the clouds, so it never goes above a clear sky (plus

@@ -8,18 +8,19 @@ breaking changes.
 ## Unreleased
 
 ### Changed
-- A full battery no longer takes hours out of learning where the rest of the PV could go out. With free feed-in and
-  no output limit, a hybrid inverter keeps feeding in when its battery is full, so these hours, often the brightest
-  ones, now count again. Under zero export or a feed-in limit an hour stays out only when the household stopped
-  importing or the export reached the limit (this needs the grid sensor), and at an output limit it counts as "at
-  least this much" (this needs the battery's power sensor). Without these sensors every hour with a full battery
+- A full battery no longer takes hours out of learning where the rest of the PV could go out. With *Full power*,
+  free feed-in and no output limit, a hybrid inverter keeps feeding in when its battery is full, so these hours, often
+  the brightest ones, now count again. Under zero export, *Never feeds in* or *Self-consumption* an hour stays out
+  only when the household stopped importing, under a feed-in limit only when the export reached it (both need the
+  grid sensor), and at an output limit it counts as "at least this much" (this needs the power sensor of every
+  battery below it). Without these sensors every hour with a full battery
   stays out as before. The *Installation* tab shows "exact" for a battery with nothing after it.
 
 ### Fixed
 - A system with *Full power* that follows the household's zero export, without the deviation *Feeds the rest in
-  anyway*, holds its output at the house load. Learning now treats it like *Self-consumption*: hours in which the
-  household stopped importing count as "at least this much" (with the grid sensor), and so do hours in which its
-  battery charged at its maximum power. Before, such held-back hours could be learned as shade.
+  anyway*, holds its output at the house load. Learning now treats it like *Self-consumption*: without a battery,
+  hours in which the household stopped importing count as "at least this much" (with the grid sensor); with one,
+  hours in which the battery charged at its maximum power count so, and full hours are judged by the grid import. Before, such held-back hours could be learned as shade.
 
 ## [0.10.0b3] - 2026-12-05
 

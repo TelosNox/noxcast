@@ -577,8 +577,13 @@ segment might better count only for sky view, reflection and facade.
 ## Data filters
 
 - Curtailment by a state (`curtailment.py`, `installation.py`): an hour in which the highest state of charge of a
-  battery that can curtail the array reaches "full" is left out of learning and flagged `curtailed` in the
-  archive. "Full" is a margin per battery below its upper limit, 5 points by default: on the maintainer's data
+  battery that can curtail the array reaches "full", and the output then met the next ceiling, is left out of
+  learning and flagged `curtailed` in the archive (`systems.after_full`, `Installation.full_at_ceiling`). With free
+  feed-in and no output limit the rest goes out and the hour is exact. Under zero export (also "never feeds in")
+  and a feed-in limit, the household's lowest grid import tells it (as the held hours below; an hour without a grid
+  value counts); an output limit with a battery below it is measured by `output_hours` and makes the hour a lower
+  bound. Where that cannot be measured (no grid sensor, a battery below the limit without power sensor) every full
+  hour stays out. Until 0.10 every full hour was left out, also those that fed in freely. "Full" is a margin per battery below its upper limit, 5 points by default: on the maintainer's data
   (hold-out, 2026-11-13 export) a level of 95–96 % was best, from 97 % hours with curtailed PV slipped into
   learning (Roof hour error 12.2 % at 95 %, 12.9 % at 97 %, 14.0 % at 98 %), since a battery charges slower near
   the top. Until 0.6.0 the household set one level for all batteries. The maximum is robust against saw-tooth charging when MPPTs throttle in steps; a constant state of

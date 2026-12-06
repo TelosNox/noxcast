@@ -10,7 +10,11 @@ hold a limit. The chain of ceilings (docs/concept.md, Installation model) decide
   batteries count for an array follows from where they sit (Reach): the battery of its own system takes its PV
   first; batteries of systems under the same control take what reaches them over AC. The PV is curtailed only when
   the own battery takes no more and none of the others does either, or when the own system's output limit keeps
-  the rest from reaching them (blocked).
+  the rest from reaching them (blocked), and only when the output then met the next ceiling (systems.after_full,
+  Installation.after): with free feed-in and no output limit the rest goes out and a full battery cuts nothing. An
+  output limit with a battery below it is measured (output_hours: a lower bound); zero export and a feed-in limit
+  by the household's grid power (as held_hours). Where that cannot be measured (no grid sensor, a battery without
+  power sensor below the limit) every full hour stays out, the safe side.
 - A battery charging at its maximum power takes no more either, where the rest cannot go out
   (systems.charge_curtails): a ceiling of output plus charge power. The hour delivered at least what was measured,
   so it is a lower bound in learning like a fixed limit (battery_hours). Leaving it out instead would select on the
@@ -35,7 +39,7 @@ from typing import Any
 
 from . import systems as sy
 from .const import (
-    CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_FULL_MARGIN, CONF_MAX_CHARGE, CONF_MAX_SOC, CONF_SOC_SENSOR,
+    CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_FEED_IN_MODE, CONF_FULL_MARGIN, CONF_MAX_CHARGE, CONF_MAX_SOC, CONF_SOC_SENSOR,
     DEFAULT_FULL_MARGIN,
 )
 
@@ -204,6 +208,11 @@ class Installation:
     # one that follows the load without a battery, limit_threshold under the household's feed-in limit
     held: Mapping[str, float] = field(default_factory=dict)
     outlets: tuple[Outlet, ...] = ()
+    # array -> what a full battery's hours need to have curtailed its PV (systems.after_full): None, nothing (the
+    # rest went out; an output limit with a battery below counts through output_hours); a grid power (W, export
+    # negative) the household's lowest import fell below (zero export, the feed-in limit). An array not named
+    # cannot be judged: every full hour counts
+    after: Mapping[str, float | None] = field(default_factory=dict)
 
     def held_hours(self, array: str, grid_low: Mapping[float, float]) -> set[float]:
         """Period starts in which the array's system may have held PV back: the household's lowest grid import
@@ -212,6 +221,20 @@ class Installation:
         if array not in self.held:
             return set()
         return {t for t, w in grid_low.items() if w < self.held[array]}
+
+    def full_at_ceiling(self, array: str, hours: Iterable[float], grid_low: Mapping[float, float]) -> Hours:
+        """The hours with a full battery (blocked) in which the array's PV may have been curtailed: those in which
+        its output met the next ceiling (after). An hour without a grid value counts, the safe side."""
+        if array not in self.after:
+            return set(hours)
+        threshold = self.after[array]
+        if threshold is None:
+            return set()
+        return {t for t in hours if t not in grid_low or grid_low[t] < threshold}
+
+    def needs_grid(self) -> bool:
+        """Whether learning reads the household's grid power: held_hours, or full hours judged by it (after)."""
+        return bool(self.held) or any(w is not None for w in self.after.values())
 
     def inputs_of(self, array: str) -> list[Input]:
         return [i for i in self.inputs.values() if i.array == array]
@@ -281,14 +304,16 @@ class Installation:
         return out
 
     def battery_hours(self, array: str, soc: Mapping[str, Mapping[float, float | None]],
-                      hourly: Mapping[str, Mapping[float, float]], fine: Mapping[str, Mapping[float, float]]
-                      ) -> tuple[Hours, Hours, Hours]:
+                      hourly: Mapping[str, Mapping[float, float]], fine: Mapping[str, Mapping[float, float]],
+                      grid_low: Mapping[float, float] | None = None) -> tuple[Hours, Hours, Hours]:
         """(full, at its maximum, unsure) hour starts in which the array's PV may have been curtailed (blocked):
         learning leaves out the first and the last, and counts the second as delivering at least what was measured.
 
         soc: sensor -> highest % per hour. hourly, fine: power sensor -> mean charge power per hour, per 5-minute
         period, W (charge_power). An hour with kept 5-minute means counts as at the maximum when one of them is
-        (Charger.at_max); one without is judged by its hourly mean (HOUR_AT_MAX, HOUR_UNSURE).
+        (Charger.at_max); one without is judged by its hourly mean (HOUR_AT_MAX, HOUR_UNSURE). grid_low: the
+        household's lowest grid import per hour (W, export negative) that tells a full hour at the next ceiling
+        (full_at_ceiling); a full hour below it was free.
         """
         full: dict[Store, Hours] = {}
         at_max: dict[Store, Hours] = {}
@@ -297,7 +322,8 @@ class Installation:
             full[s] = {t for t, v in soc.get(s.sensor, {}).items() if v is not None and v >= s.full_pct}
             if s.charger is not None:
                 at_max[s], unsure[s] = _charge_hours(s.charger, hourly, fine)
-        return self.blocked(array, full, at_max, unsure)
+        hours_full, hours_max, hours_unsure = self.blocked(array, full, at_max, unsure)
+        return self.full_at_ceiling(array, hours_full, grid_low or {}), hours_max, hours_unsure
 
     def array_limit(self, array: str) -> float | None:
         """The fixed limit of an array's measured sum: the sum of its sensors' limits, if every sensor has one,
@@ -372,7 +398,8 @@ def charge_power(chargers: Iterable[Charger | Meter], values: Mapping[str, Mappi
 
 
 def _reach(systems: Mapping[str, sy.System], batteries: Mapping[str, Mapping[str, Any]],
-           max_soc: Mapping[str, float], ceilings: Mapping[str, float | None]) -> dict[str, Reach]:
+           max_soc: Mapping[str, float], ceilings: Mapping[str, float | None],
+           household: Mapping[str, Any] | None = None) -> dict[str, Reach]:
     """Array -> the batteries that take its PV (systems.curtailed_arrays); ceilings: array -> the sum of its
     sensors' fixed limits, None where one is not known.
 
@@ -387,7 +414,7 @@ def _reach(systems: Mapping[str, sy.System], batteries: Mapping[str, Mapping[str
             continue
         charger = (Charger(d[CONF_BATTERY_POWER], bool(d.get(CONF_BATTERY_INVERT)), float(d[CONF_MAX_CHARGE]))
                    if d.get(CONF_BATTERY_POWER) and d.get(CONF_MAX_CHARGE)
-                   and sy.charge_curtails(systems, sid) else None)
+                   and sy.charge_curtails(systems, sid, household) else None)
         margin = d.get(CONF_FULL_MARGIN)
         store = Store(d[CONF_SOC_SENSOR], float(max_soc.get(systems[sid].battery or "", d.get(CONF_MAX_SOC) or 100))
                       - float(DEFAULT_FULL_MARGIN if margin is None else margin), charger)
@@ -453,10 +480,11 @@ def _outlets(systems: Mapping[str, sy.System], arrays: Iterable[str],
 def build(arrays: Mapping[str, Iterable[str]], limits: Mapping[str, float] | None = None,
           systems: Mapping[str, sy.System] | None = None, batteries: Mapping[str, Mapping[str, Any]] | None = None,
           feed_in_mode: str = "free", max_soc: Mapping[str, float] | None = None,
-          export_limit: tuple[Iterable[str], float] | None = None) -> Installation:
+          export_limit: tuple[Iterable[str], float] | None = None, grid: bool = False) -> Installation:
     """The installation from the configuration: arrays (id -> sensors), limits (sensor -> W), the systems and the
-    battery subentries' data; max_soc: battery id -> current upper limit in % where an entity sets it;
-    export_limit: the arrays under the household's feed-in limit and the limit in W."""
+    battery subentries' data; feed_in_mode: the household's feed-in rule; max_soc: battery id -> current upper
+    limit in % where an entity sets it; export_limit: the arrays under the household's feed-in limit and the limit
+    in W; grid: whether the household's grid power is measured."""
     limits = limits or {}
     inputs = {}
     for array, sensors in arrays.items():
@@ -468,16 +496,38 @@ def build(arrays: Mapping[str, Iterable[str]], limits: Mapping[str, float] | Non
     for array in arrays:
         group = [i.limit_w for i in inputs.values() if i.array == array]
         ceilings[array] = sum(w for w in group if w is not None) if group and None not in group else None
-    return Installation(inputs,
-                        _reach(systems, batteries or {}, max_soc or {}, ceilings),
-                        _caps(systems, arrays), _held(systems, export_limit),
-                        _outlets(systems, arrays, batteries or {}))
+    household = {CONF_FEED_IN_MODE: feed_in_mode}
+    reach = _reach(systems, batteries or {}, max_soc or {}, ceilings, household)
+    outlets = _outlets(systems, arrays, batteries or {})
+    limit_w = float(export_limit[1]) if export_limit and export_limit[1] > 0 else None
+    return Installation(inputs, reach, _caps(systems, arrays), _held(systems, export_limit, household), outlets,
+                        _after(systems, household, reach, outlets, grid, limit_w))
 
 
-def _held(systems: Mapping[str, sy.System], export_limit: tuple[Iterable[str], float] | None
-          ) -> dict[str, float]:
+def _after(systems: Mapping[str, sy.System], household: Mapping[str, Any], reach: Mapping[str, Reach],
+           outlets: tuple[Outlet, ...], grid: bool, limit_w: float | None) -> dict[str, float | None]:
+    """Installation.after for the arrays a battery takes PV from: what the PV met once the batteries were full
+    (systems.after_full). An output limit with a battery below it needs its Outlet (every battery's power sensor);
+    zero export and the feed-in limit need the grid sensor. Without them the array is left unnamed."""
+    out: dict[str, float | None] = {}
+    for sid, s in systems.items():
+        mode, held = sy.after_full(household, systems, sid)
+        for a in s.arrays:
+            if a not in reach or set(held) - {o.system for o in outlets if a in o.arrays}:
+                continue
+            if mode == "free":
+                out[a] = None
+            elif grid and mode == "none":
+                out[a] = HELD_IMPORT_W
+            elif grid and limit_w:
+                out[a] = limit_threshold(limit_w)
+    return out
+
+
+def _held(systems: Mapping[str, sy.System], export_limit: tuple[Iterable[str], float] | None,
+          household: Mapping[str, Any] | None = None) -> dict[str, float]:
     """Array -> the grid threshold of Installation.held; where both apply the higher, which marks more hours."""
-    out = {a: HELD_IMPORT_W for a in sy.held_back_arrays(systems)}
+    out = {a: HELD_IMPORT_W for a in sy.held_back_arrays(systems, household)}
     if export_limit and export_limit[1] > 0:
         below = limit_threshold(float(export_limit[1]))
         for a in export_limit[0]:

@@ -151,7 +151,8 @@ def installation_of(entry: ConfigEntry, max_soc: dict[str, float] | None = None)
     batteries = {sid: dict(sub.data) for sid, sub in store.parts(entry).items() if sub.subentry_type == SUBENTRY_BATTERY}
     return inst.build(arrays, limits, systems, batteries,
                       entry.data.get(CONF_FEED_IN_MODE, "none"), max_soc,
-                      (sy.export_limited_arrays(entry.data, systems), limit_w) if limit_w else None)
+                      (sy.export_limited_arrays(entry.data, systems), limit_w) if limit_w else None,
+                      bool(entry.data.get(CONF_GRID)))
 
 
 def weather_days(forecast_days: int) -> int:
@@ -854,13 +855,13 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         fine = inst.charge_power(own, await self.hass.async_add_executor_job(
             lambda: {c.sensor: fn.series(days, c.sensor) for c in own}), {})
         air_temp, satellite_ghi, snowfall = await self._async_archives(start, now, record) if archives else (None, None, None)
-        blocked = {sid: installation.battery_hours(sid, soc, charging, fine) for sid in self.arrays}
+        grid_low = await self._async_grid_low(installation, start)
+        blocked = {sid: installation.battery_hours(sid, soc, charging, fine, grid_low) for sid in self.arrays}
         full = {sid: frozenset(f) for sid, (f, _, _) in blocked.items()}
         output = await self.hass.async_add_executor_job(
             self._output_hours, installation, power, power_max, factors, charging, fine, days)
         charge = {sid: frozenset(m) for sid, (_, m, _) in blocked.items()}
         unsure = {sid: frozenset(u) for sid, (_, _, u) in blocked.items() if u}
-        grid_low = await self._async_grid_low(installation, start)
         held = {sid: frozenset(installation.held_hours(sid, grid_low)) for sid in self.arrays if sid in installation.held}
         history = ln.PvHistory(power, power_min, power_max, factors,
                                air_temp, satellite_ghi, full, charge, held, unsure, snowfall, output=output)
@@ -1471,9 +1472,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     async def _async_grid_low(self, installation: inst.Installation, start: datetime, period: str = "hour"
                               ) -> dict[float, float]:
         """The household's lowest grid import per period (W, export negative), where a system follows the load
-        without a battery or the household's feed-in limit (installation.held_hours); empty without the grid
-        sensor."""
-        if not self.grid or not installation.held:
+        without a battery or the household's feed-in limit (installation.held_hours), or full batteries are judged
+        by it (installation.full_at_ceiling); empty without the grid sensor."""
+        if not self.grid or not installation.needs_grid():
             return {}
         factor = (await async_power_factors(self.hass, [self.grid])).get(self.grid, 1.0) * self.grid_sign
         # import positive: the lowest import is the minimum, or the maximum of a sensor that counts export positive
@@ -1515,7 +1516,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         installation.blocked), or an output limit with a battery below it was reached (installation.output_hours)."""
         installation = self._installation_now()
         soc_ids = installation.soc_sensors()
-        held = await self._async_held_today(installation, day_start, now)
+        low = await self._async_grid_low_today(installation, day_start, now)
+        held = {sid: installation.held_hours(sid, low) for sid in self.arrays if sid in installation.held}
         charging = await self._async_charging_today(installation, day_start)
         for sid, hours in (await self._async_output_today(installation, day_start, charging)).items():
             held[sid] = held.get(sid, set()) | hours
@@ -1549,7 +1551,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                     at_max[s] = {t - t % 3600 for t, w in charging.get(s.charger.sensor, {}).items()
                                  if s.charger.at_max(w)}
             hours_full, hours_max, _ = installation.blocked(sid, full, at_max)
-            out[sid] = hours_full | hours_max | held.get(sid, set())
+            out[sid] = installation.full_at_ceiling(sid, hours_full, low) | hours_max | held.get(sid, set())
         return out
 
     async def _async_output_today(self, installation: inst.Installation, day_start: float,
@@ -1570,12 +1572,11 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         arrays = {a for o in installation.outlets for a in o.arrays}
         return {a: installation.output_hours(a, {}, {}, pv, charging) for a in arrays}
 
-    async def _async_held_today(self, installation: inst.Installation, day_start: float, now: float
-                                ) -> dict[str, set[float]]:
-        """Per array today's hours in which its system may have held PV back for a low load or at the feed-in
-        limit: hourly minima,
-        5-minute minima for the hours not yet compiled, and the current state for the running hour."""
-        if not self.grid or not installation.held:
+    async def _async_grid_low_today(self, installation: inst.Installation, day_start: float, now: float
+                                    ) -> dict[float, float]:
+        """Today's lowest grid import per hour (W, export negative) for held_hours and full_at_ceiling: hourly
+        minima, 5-minute minima for the hours not yet compiled, and the current state for the running hour."""
+        if not self.grid or not installation.needs_grid():
             return {}
         hour_now = now - now % 3600
         try:
@@ -1593,7 +1594,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             low[hour_now] = min(low.get(hour_now, live), live)
         except (AttributeError, TypeError, ValueError):
             pass
-        return {sid: installation.held_hours(sid, low) for sid in self.arrays if sid in installation.held}
+        return low
 
     async def _async_charging_today(self, installation: inst.Installation, day_start: float
                                     ) -> dict[str, dict[float, float]]:

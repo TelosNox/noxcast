@@ -6,7 +6,12 @@ JSON. To compare two model versions, run this script from both checkouts on the 
     python prototype/backtest.py --config config.local.json --statistics data/hourly.json \
         --satellite data/satellite.json --temperature data/temperature.json --archive data/archive.json
 
---config      as config.example.json: location (with timezone), arrays and curtailment; per array optionally
+--config      as config.example.json: location (with timezone), arrays and curtailment; optionally installation:
+              {feed_in_mode, feed_in_limit_w, grid (sensor, import positive), grid_invert, parts: {id: [kind, title,
+              data]}} with the parts as Noxcast stores them (system, array with the array ids of "arrays", battery
+              with soc_sensor, battery_power, max_charge_w): then the battery, held and output hours come from
+              installation.py as in the integration instead of one state of charge threshold for every array. The
+              statistics then hold the batteries' and the grid sensor's too. Per array optionally
               id (the array id used in the archive), heating, temp_coeff (per K), valid_since (ISO date),
               limits ({sensor: fixed limit in W}, e.g. the inputs of an inverter) and
               extra ([{tilt, azimuth, peak_w}]; peak_w of the array is that of its first plane).
@@ -37,7 +42,9 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import importlib
+import inspect
 import json
+import os
 import pathlib
 import sys
 import time
@@ -45,7 +52,9 @@ import types
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
-PKG = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "noxcast"
+# NOXCAST_PKG: the package of another checkout, to compare its model on the same files with this script
+PKG = pathlib.Path(os.environ.get("NOXCAST_PKG") or pathlib.Path(__file__).resolve().parents[1] / "custom_components"
+                   / "noxcast")
 _pkg = types.ModuleType("noxcast")               # the pure modules only, without the package __init__
 _pkg.__path__ = [str(PKG)]
 sys.modules["noxcast"] = _pkg
@@ -54,6 +63,8 @@ backtest = importlib.import_module("noxcast.backtest")
 ln = importlib.import_module("noxcast.learning")
 model = importlib.import_module("noxcast.model")
 solar = importlib.import_module("noxcast.solar")
+inst = importlib.import_module("noxcast.installation")
+sy = importlib.import_module("noxcast.systems")
 
 
 def _hourly(path: str | None, name: str) -> dict[float, float]:
@@ -76,6 +87,43 @@ def _snowfall(path: str | None) -> dict[float, float]:
 
 def _statistics(raw: dict[str, list[dict]], kind: str) -> dict[str, dict[float, float | None]]:
     return {sensor: {r["start"] / 1000: r.get(kind) for r in rows} for sensor, rows in raw.items()}
+
+
+def _installation_hours(cfg: dict, arrays: dict, raw: dict) -> dict[str, dict[str, frozenset[float]]]:
+    """full, charge, held, unsure and output hours per array from the installation as the coordinator computes
+    them (_async_pv_history), from hourly statistics only. A checkout without grid judgement of full hours
+    (installation.build without grid) gets the same call without it."""
+    parts = {k: tuple(v) for k, v in cfg["parts"].items()}
+    systems = sy.systems_of(parts)
+    batteries = {k: v[2] for k, v in parts.items() if v[0] == "battery"}
+    limits = {s: w for arr in arrays.values() for s, w in arr.limits}
+    mode = cfg.get("feed_in_mode", "none")
+    limit_w = cfg.get("feed_in_limit_w") if mode == "limited" else None
+    export = (sy.export_limited_arrays({"feed_in_mode": mode}, systems), float(limit_w)) if limit_w else None
+    kwargs = {"grid": bool(cfg.get("grid"))} if "grid" in inspect.signature(inst.build).parameters else {}
+    built = inst.build({sid: list(arr.sensors) for sid, arr in arrays.items()}, limits, systems, batteries, mode,
+                       export_limit=export, **kwargs)
+    soc = _statistics({s: raw[s] for s in built.soc_sensors() if s in raw}, "max")
+    meters = built.meters()
+    charging = inst.charge_power(meters, _statistics({m.sensor: raw[m.sensor] for m in meters if m.sensor in raw},
+                                                     "mean"), {})
+    sign = -1.0 if cfg.get("grid_invert") else 1.0
+    grid = cfg.get("grid")
+    grid_low = {t: v * sign for t, v in _statistics({grid: raw.get(grid, [])}, "min" if sign > 0 else "max")
+                .get(grid, {}).items() if v is not None} if grid else {}
+    judged = "grid_low" in inspect.signature(built.battery_hours).parameters
+    peak = {s: {t: v for t, v in series.items() if v is not None}
+            for s, series in _statistics({s: raw[s] for s in built.outlet_sensors() if s in raw}, "max").items()}
+    out: dict[str, dict[str, frozenset[float]]] = {k: {} for k in ("full", "charge", "held", "unsure", "output")}
+    for sid in arrays:
+        f, m, u = (built.battery_hours(sid, soc, charging, {}, grid_low) if judged
+                   else built.battery_hours(sid, soc, charging, {}))
+        out["full"][sid], out["charge"][sid], out["unsure"][sid] = frozenset(f), frozenset(m), frozenset(u)
+        if sid in built.held:
+            out["held"][sid] = frozenset(built.held_hours(sid, grid_low))
+        if h := built.output_hours(sid, peak, charging, {}, {}):
+            out["output"][sid] = frozenset(h)
+    return out
 
 
 def _array(cfg: dict, tz: ZoneInfo) -> tuple[str, ln.ArrayConfig]:
@@ -212,9 +260,17 @@ def main() -> None:
     soc_full = float(curtailment.get("soc_full_pct", 95))
     # without the battery configuration every array counts as curtailed while the highest state of charge is full
     full = frozenset(t for t, v in ln.highest(socs).items() if v >= soc_full)
-    history = ln.PvHistory(_statistics(raw, "mean"), _statistics(raw, "min"), _statistics(raw, "max"), {},
-                           air or None, satellite or None, {arr.subentry_id: full for arr in arrays.values()},
-                           snowfall=snowfall or None)
+    if "installation" in config:
+        hours = _installation_hours(config["installation"], arrays, raw)
+        history = ln.PvHistory(_statistics(raw, "mean"), _statistics(raw, "min"), _statistics(raw, "max"), {},
+                               air or None, satellite or None, hours["full"], hours["charge"], hours["held"],
+                               hours["unsure"], snowfall or None, output=hours["output"])
+        print(json.dumps({"filtered_hours": {k: {arrays[a].name: len(h) for a, h in v.items()}
+                                             for k, v in hours.items()}}), file=sys.stderr)
+    else:
+        history = ln.PvHistory(_statistics(raw, "mean"), _statistics(raw, "min"), _statistics(raw, "max"), {},
+                               air or None, satellite or None, {arr.subentry_id: full for arr in arrays.values()},
+                               snowfall=snowfall or None)
     last = max(t for s in arrays.values() for sensor in s.sensors for t in history.power.get(sensor, {}))
     now = datetime.fromisoformat(args.now).timestamp() if args.now else last + 3600
     exclusions = [(datetime.combine(date.fromisoformat(a), datetime.min.time(), tz).timestamp(),

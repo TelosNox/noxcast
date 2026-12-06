@@ -807,6 +807,12 @@ def test_a_full_battery_counts_only_where_the_output_met_the_next_ceiling():
     never = {**subs, "h": ("system", "Hybrid", {**subs["h"][2], "own_feed_in": "never"})}
     held = inst.build({"roof": ["pv.r"]}, {}, sy.systems_of(never), batteries, "free", grid=True)
     assert held.battery_hours("roof", soc, {}, {}, low)[0] == {h, 2 * h}
+    # following the load is a ceiling of its own, under free feed-in too, unless it feeds the rest in anyway
+    load = {**subs, "h": ("system", "Hybrid", {**subs["h"][2], "regulation": "load"})}
+    follows = inst.build({"roof": ["pv.r"]}, {}, sy.systems_of(load), batteries, "free", grid=True)
+    assert follows.battery_hours("roof", soc, {}, {}, low)[0] == {h, 2 * h}
+    passes = {**subs, "h": ("system", "Hybrid", {**subs["h"][2], "regulation": "load", "own_feed_in": "export"})}
+    assert inst.build({"roof": ["pv.r"]}, {}, sy.systems_of(passes), batteries, "free", grid=True).after == {"roof": None}
     # the Installation tab: exact with nothing after the battery, simplified where it is judged by measurement
     rows = {(e["node"], e["setting"]): e["status"] for e in sy.effects({"feed_in_mode": "free"}, systems, subs)}
     assert rows[("h", "full_learning")] == sy.EXACT

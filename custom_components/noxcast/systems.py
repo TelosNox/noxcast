@@ -550,6 +550,10 @@ def after_full(household: Mapping[str, Any], systems: Mapping[str, System], sid:
     below it, holds its output (its own and its system's). A full battery curtails PV only where one of them was
     reached: with free feed-in and no such limit the PV goes out, and the hour is as exact as one with room.
 
+    Following the load is a ceiling of its own (the house load): such a system counts as "none" under free feed-in
+    too, unless it feeds the rest in anyway. Without that deviation nothing says the device passes the rest on once
+    full, and learning a held-back hour as shade costs more than leaving out one that fed in.
+
     A limit without a battery below it is a fixed limit (installation.Cap), its hours are lower bounds anyway. A
     system under a limit per phase that belongs to none of its phase groups counts as held by it (the safe side)."""
     s = systems[sid]
@@ -559,7 +563,10 @@ def after_full(household: Mapping[str, Any], systems: Mapping[str, System], sid:
         mine = [tree for _, tree, _, _ in groups if any(t.id == sid for t in tree)]
         if any(any(t.battery for t in tree) for tree in mine) or (groups and not mine):
             held.append(x)
-    return feed_in(household, systems, sid)[0], tuple(held)
+    rule, own = feed_in(household, systems, sid)
+    if rule == "free" and not own and behaviour(systems, sid, CONF_REGULATION) == "load":
+        rule = "none"
+    return rule, tuple(held)
 
 
 def curtailed_arrays(systems: Mapping[str, System]) -> dict[str, tuple[str, ...]]:
@@ -750,8 +757,9 @@ def effects(household: Mapping[str, Any], systems: Mapping[str, System], subs: S
         sub = s.parent is not None
         regulation = behaviour(systems, sid, CONF_REGULATION)
         if regulation:
-            # following the load: learning leaves out the hours with a full battery it coordinates with; without
-            # one, hours in which the household stopped importing count as "at least" (needs the grid sensor)
+            # following the load: learning judges the hours with a full battery it coordinates with by the
+            # household's grid import (or leaves them out without the grid sensor); without one, hours in which the
+            # household stopped importing count as "at least" (needs the grid sensor)
             follows = regulation == "load" and (coordinated(systems, sid) or bool(household.get(CONF_GRID)))
             # a fixed power holds the output as a limit does (ceiling_groups): exact without a battery; with one it
             # counts in learning as an output limit with a battery, while the battery forecast still follows the

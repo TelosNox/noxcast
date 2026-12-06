@@ -579,7 +579,9 @@ segment might better count only for sky view, reflection and facade.
 - Curtailment by a state (`curtailment.py`, `installation.py`): an hour in which the highest state of charge of a
   battery that can curtail the array reaches "full", and the output then met the next ceiling, is left out of
   learning and flagged `curtailed` in the archive (`systems.after_full`, `Installation.full_at_ceiling`). With free
-  feed-in and no output limit the rest goes out and the hour is exact. Under zero export (also "never feeds in")
+  feed-in, full power and no output limit the rest goes out and the hour is exact. Under zero export (also "never
+  feeds in", and following the load unless the system feeds the rest in anyway: nothing else says it passes the rest
+  on once full)
   and a feed-in limit, the household's lowest grid import tells it (as the held hours below; an hour without a grid
   value counts); an output limit with a battery below it is measured by `output_hours` and makes the hour a lower
   bound. Where that cannot be measured (no grid sensor, a battery below the limit without power sensor) every full

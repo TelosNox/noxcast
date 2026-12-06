@@ -33,7 +33,7 @@ hold a limit. The chain of ceilings (docs/concept.md, Installation model) decide
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -106,6 +106,19 @@ class Store:
     sensor: str
     full_pct: float
     charger: Charger | None = None
+    # where the upper limit comes from an entity: (time, level from which it counts as full) at each change of the
+    # limit as Noxcast recorded it (limit_log), oldest first; full_pct is the level of the current limit
+    levels: tuple[tuple[float, float], ...] = ()
+
+    def full_at(self, start: float, length: float = HOUR) -> float:
+        """The level from which the battery counts as full in the period from start: the lowest that held in it, so
+        an hour in which the limit was lowered counts as full from the lower one (the safe side). Before the first
+        recorded change the oldest known level holds, the nearest there is; without changes, full_pct."""
+        if not self.levels:
+            return self.full_pct
+        before = [w for t, w in self.levels if t <= start]
+        inside = [w for t, w in self.levels if start < t < start + length]
+        return min([before[-1] if before else self.levels[0][1], *inside])
 
 
 @dataclass(frozen=True)
@@ -214,13 +227,15 @@ class Installation:
     # cannot be judged: every full hour counts
     after: Mapping[str, float | None] = field(default_factory=dict)
 
-    def held_hours(self, array: str, grid_low: Mapping[float, float]) -> set[float]:
+    def held_hours(self, array: str, grid_low: Mapping[float, float], hours: Iterable[float] = ()) -> set[float]:
         """Period starts in which the array's system may have held PV back: the household's lowest grid import
         (W, export negative) in the period fell below the array's threshold (for a low load, or the export
-        reached the feed-in limit)."""
+        reached the feed-in limit). hours: the periods to judge where the grid power is measured; one of them
+        without a grid value counts too, the safe side as in full_at_ceiling (a gap in the grid sensor's
+        statistics, or hours before it was recorded)."""
         if array not in self.held:
             return set()
-        return {t for t, w in grid_low.items() if w < self.held[array]}
+        return {t for t, w in grid_low.items() if w < self.held[array]} | {t for t in hours if t not in grid_low}
 
     def full_at_ceiling(self, array: str, hours: Iterable[float], grid_low: Mapping[float, float]) -> Hours:
         """The hours with a full battery (blocked) in which the array's PV may have been curtailed: those in which
@@ -319,7 +334,7 @@ class Installation:
         at_max: dict[Store, Hours] = {}
         unsure: dict[Store, Hours] = {}
         for s in self.stores_of(array):
-            full[s] = {t for t, v in soc.get(s.sensor, {}).items() if v is not None and v >= s.full_pct}
+            full[s] = {t for t, v in soc.get(s.sensor, {}).items() if v is not None and v >= s.full_at(t)}
             if s.charger is not None:
                 at_max[s], unsure[s] = _charge_hours(s.charger, hourly, fine)
         hours_full, hours_max, hours_unsure = self.blocked(array, full, at_max, unsure)
@@ -399,12 +414,14 @@ def charge_power(chargers: Iterable[Charger | Meter], values: Mapping[str, Mappi
 
 def _reach(systems: Mapping[str, sy.System], batteries: Mapping[str, Mapping[str, Any]],
            max_soc: Mapping[str, float], ceilings: Mapping[str, float | None],
-           household: Mapping[str, Any] | None = None) -> dict[str, Reach]:
+           household: Mapping[str, Any] | None = None,
+           limit_log: Mapping[str, Sequence[Sequence[float]]] | None = None) -> dict[str, Reach]:
     """Array -> the batteries that take its PV (systems.curtailed_arrays); ceilings: array -> the sum of its
     sensors' fixed limits, None where one is not known.
 
     A battery counts as full from its margin (CONF_FULL_MARGIN) below its own upper limit; max_soc: the current
-    upper limit per battery where it comes from an entity (its history is not kept).
+    upper limit per battery where it comes from an entity; limit_log: battery id -> (time, upper limit) at each
+    change Noxcast recorded of it, which judges the past hours by the limit that held then.
     """
     own: dict[str, tuple[Store, str]] = {}
     others: dict[str, list[Store]] = {}
@@ -415,9 +432,11 @@ def _reach(systems: Mapping[str, sy.System], batteries: Mapping[str, Mapping[str
         charger = (Charger(d[CONF_BATTERY_POWER], bool(d.get(CONF_BATTERY_INVERT)), float(d[CONF_MAX_CHARGE]))
                    if d.get(CONF_BATTERY_POWER) and d.get(CONF_MAX_CHARGE)
                    and sy.charge_curtails(systems, sid, household) else None)
-        margin = d.get(CONF_FULL_MARGIN)
-        store = Store(d[CONF_SOC_SENSOR], float(max_soc.get(systems[sid].battery or "", d.get(CONF_MAX_SOC) or 100))
-                      - float(DEFAULT_FULL_MARGIN if margin is None else margin), charger)
+        margin = float(DEFAULT_FULL_MARGIN if d.get(CONF_FULL_MARGIN) is None else d[CONF_FULL_MARGIN])
+        bid = systems[sid].battery or ""
+        levels = tuple((float(t), float(w) - margin) for t, w in (limit_log or {}).get(bid, ()))
+        store = Store(d[CONF_SOC_SENSOR], float(max_soc.get(bid, d.get(CONF_MAX_SOC) or 100)) - margin, charger,
+                      levels)
         for a in arrays:
             if a in systems[sid].arrays:
                 own[a] = (store, sid)
@@ -480,11 +499,13 @@ def _outlets(systems: Mapping[str, sy.System], arrays: Iterable[str],
 def build(arrays: Mapping[str, Iterable[str]], limits: Mapping[str, float] | None = None,
           systems: Mapping[str, sy.System] | None = None, batteries: Mapping[str, Mapping[str, Any]] | None = None,
           feed_in_mode: str = "free", max_soc: Mapping[str, float] | None = None,
-          export_limit: tuple[Iterable[str], float] | None = None, grid: bool = False) -> Installation:
+          export_limit: tuple[Iterable[str], float] | None = None, grid: bool = False,
+          limit_log: Mapping[str, Sequence[Sequence[float]]] | None = None) -> Installation:
     """The installation from the configuration: arrays (id -> sensors), limits (sensor -> W), the systems and the
     battery subentries' data; feed_in_mode: the household's feed-in rule; max_soc: battery id -> current upper
     limit in % where an entity sets it; export_limit: the arrays under the household's feed-in limit and the limit
-    in W; grid: whether the household's grid power is measured."""
+    in W; grid: whether the household's grid power is measured; limit_log: battery id -> the recorded changes of
+    an upper limit that comes from an entity (log_limit)."""
     limits = limits or {}
     inputs = {}
     for array, sensors in arrays.items():
@@ -497,7 +518,7 @@ def build(arrays: Mapping[str, Iterable[str]], limits: Mapping[str, float] | Non
         group = [i.limit_w for i in inputs.values() if i.array == array]
         ceilings[array] = sum(w for w in group if w is not None) if group and None not in group else None
     household = {CONF_FEED_IN_MODE: feed_in_mode}
-    reach = _reach(systems, batteries or {}, max_soc or {}, ceilings, household)
+    reach = _reach(systems, batteries or {}, max_soc or {}, ceilings, household, limit_log)
     outlets = _outlets(systems, arrays, batteries or {})
     limit_w = float(export_limit[1]) if export_limit and export_limit[1] > 0 else None
     return Installation(inputs, reach, _caps(systems, arrays), _held(systems, export_limit, household), outlets,
@@ -533,3 +554,13 @@ def _held(systems: Mapping[str, sy.System], export_limit: tuple[Iterable[str], f
         for a in export_limit[0]:
             out[a] = max(out.get(a, below), below)
     return out
+
+
+def log_limit(log: Sequence[Sequence[float]], t: float, value: float, oldest: float) -> list[list[float]]:
+    """A battery's recorded upper limit (time, %) with the value read at t: a new entry only where it changed.
+    Entries before oldest go, except the last of them, which still holds at oldest."""
+    out = [[float(a), float(b)] for a, b in log]
+    if not out or out[-1][1] != value:
+        out.append([float(t), float(value)])
+    keep = next((i for i, (a, _) in enumerate(out) if a > oldest), len(out))
+    return out[max(keep - 1, 0):]

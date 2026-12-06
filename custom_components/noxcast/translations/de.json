@@ -20,7 +20,7 @@
           "grid_power": "Optional. Leistung am Netzanschluss (W oder kW, measurement), positiv = Bezug. Die Tagesansicht zeigt dann gemessene statt zurückgerechnete Netzenergie. Ein System mit Eigenverbrauch ohne Akku braucht sie: Stunden, in denen der Haushalt zeitweise kaum etwas bezog, zählen beim Lernen als „mindestens so viel“.",
           "grid_invert": "Einschalten, wenn der Netzsensor beim Einspeisen positiv ist.",
           "forecast_days": "Wie viele Tage die Prognose abdeckt, heute eingeschlossen (2 bis 7). Weiter voraus sagt die Wettervorhersage wenig über den Ertrag.",
-          "feed_in_mode": "Was der Haushalt ins Netz einspeisen darf, wie es der Netzbetreiber verlangt oder du es willst. Frei: alles. Höchstens eine Leistung oder ein Anteil der PV-Leistung: die Grenze darunter. Nulleinspeisung: nie etwas. Jedes System folgt dieser Vorgabe, außer seine Einstellungen nennen eine Abweichung."
+          "feed_in_mode": "Was der Haushalt ins Netz einspeisen darf, wie es der Netzbetreiber verlangt oder du es willst. Frei: alles. Höchstens eine Leistung oder ein Anteil der PV-Leistung: die Grenze darunter. Nulleinspeisung: nie etwas. Jedes System folgt dieser Vorgabe, außer seine Einstellungen nennen eine Abweichung. Die Grenze gilt am Netzanschluss, was das Haus selbst verbraucht, zählt also nicht dazu. Eine fest im Wechselrichter eingestellte Grenze (etwa 60 % der Module) hängt nicht vom Hausverbrauch ab: Sie gehört als Ausgangsgrenze in ihr System, die Einspeisung bleibt dann frei."
         },
         "sections": {
           "feed_in_limit": {
@@ -56,7 +56,7 @@
           "grid_power": "Optional. Leistung am Netzanschluss (W oder kW, measurement), positiv = Bezug. Die Tagesansicht zeigt dann gemessene statt zurückgerechnete Netzenergie. Ein System mit Eigenverbrauch ohne Akku braucht sie: Stunden, in denen der Haushalt zeitweise kaum etwas bezog, zählen beim Lernen als „mindestens so viel“.",
           "grid_invert": "Einschalten, wenn der Netzsensor beim Einspeisen positiv ist.",
           "forecast_days": "Wie viele Tage die Prognose abdeckt, heute eingeschlossen (2 bis 7). Weiter voraus sagt die Wettervorhersage wenig über den Ertrag.",
-          "feed_in_mode": "Was der Haushalt ins Netz einspeisen darf, wie es der Netzbetreiber verlangt oder du es willst. Frei: alles. Höchstens eine Leistung oder ein Anteil der PV-Leistung: die Grenze darunter. Nulleinspeisung: nie etwas. Jedes System folgt dieser Vorgabe, außer seine Einstellungen nennen eine Abweichung."
+          "feed_in_mode": "Was der Haushalt ins Netz einspeisen darf, wie es der Netzbetreiber verlangt oder du es willst. Frei: alles. Höchstens eine Leistung oder ein Anteil der PV-Leistung: die Grenze darunter. Nulleinspeisung: nie etwas. Jedes System folgt dieser Vorgabe, außer seine Einstellungen nennen eine Abweichung. Die Grenze gilt am Netzanschluss, was das Haus selbst verbraucht, zählt also nicht dazu. Eine fest im Wechselrichter eingestellte Grenze (etwa 60 % der Module) hängt nicht vom Hausverbrauch ab: Sie gehört als Ausgangsgrenze in ihr System, die Einspeisung bleibt dann frei."
         },
         "sections": {
           "feed_in_limit": {

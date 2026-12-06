@@ -138,8 +138,10 @@ def array_configs(entry: ConfigEntry, installation: inst.Installation | None = N
     return configs
 
 
-def installation_of(entry: ConfigEntry, max_soc: dict[str, float] | None = None) -> inst.Installation:
-    """The installation as configured: the arrays' sensors with their limits, the systems and their batteries."""
+def installation_of(entry: ConfigEntry, max_soc: dict[str, float] | None = None,
+                    limit_log: dict[str, list] | None = None) -> inst.Installation:
+    """The installation as configured: the arrays' sensors with their limits, the systems and their batteries;
+    max_soc and limit_log: the batteries' upper limits from entities, now and as recorded (inst.build)."""
     arrays, limits = {}, {}
     for sub_id, sub in store.parts(entry).items():
         if sub.subentry_type == SUBENTRY_ARRAY:
@@ -152,7 +154,7 @@ def installation_of(entry: ConfigEntry, max_soc: dict[str, float] | None = None)
     return inst.build(arrays, limits, systems, batteries,
                       entry.data.get(CONF_FEED_IN_MODE, "none"), max_soc,
                       (sy.export_limited_arrays(entry.data, systems), limit_w) if limit_w else None,
-                      bool(entry.data.get(CONF_GRID)))
+                      bool(entry.data.get(CONF_GRID)), limit_log)
 
 
 def weather_days(forecast_days: int) -> int:
@@ -248,6 +250,11 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         # {system: Plateau.as_dict()} (output limits on the sum), "dismissed_systems": {system: W},
         # "dismissed": {sensor: W the user said is no limit}}; only suggested, see issues.py
         self.limits: dict = {"detected": {}, "dismissed": {}, "systems": {}, "dismissed_systems": {}}
+        # battery subentry -> {"entity": its entity, "log": [[time, %], ...]} at each change of an upper limit that comes from an entity
+        # (installation.log_limit): learning judges past hours by the limit that held then. Kept by Noxcast, since the
+        # recorder keeps an entity's states only for days and a number entity has no long-term statistics
+        self._limit_store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.charge_limits")
+        self.limit_log: dict[str, list] = {}
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -329,6 +336,12 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Noxcast 5-minute archive could not be read; starting a new one", exc_info=True)
             self.fine = {}
+        try:
+            self.limit_log = dict((await self._limit_store.async_load() or {}).get("batteries", {}))
+        except Exception:  # noqa: BLE001 – the past hours then go by the current limit, as before it was kept
+            _LOGGER.warning("Noxcast record of the batteries' upper limits could not be read; starting a new one",
+                            exc_info=True)
+            self.limit_log = {}
         try:
             self.frozen = dict((await self._frozen_store.async_load() or {}).get("arrays", {}))
             self._frozen_ok = True
@@ -642,7 +655,59 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         80 % is full there, not at the household's level."""
         limits = {bid: self._limit(d.get(CONF_MAX_SOC), d.get(CONF_MAX_SOC_ENTITY), 100)
                   for bid, d in self.batteries.items() if d.get(CONF_MAX_SOC_ENTITY)}
-        return installation_of(self.config_entry, limits) if limits else self.installation
+        log = {bid: v["log"] for bid, v in self.limit_log.items()
+               if bid in limits and v.get("entity") == self.batteries[bid].get(CONF_MAX_SOC_ENTITY)}
+        return installation_of(self.config_entry, limits, log) if limits else self.installation
+
+    async def _async_record_limits(self, now: float) -> None:
+        """Note each battery's upper limit from its entity where it changed (installation.log_limit). A battery
+        without a record yet starts from the entity's states the recorder still holds, so the days before Noxcast
+        kept them count by the limit of their time as far as that reaches."""
+        oldest = now - 365 * HISTORY_YEARS * 86400
+        changed = False
+        for bid, d in self.batteries.items():
+            entity = d.get(CONF_MAX_SOC_ENTITY)
+            if not entity:
+                continue
+            state = self.hass.states.get(entity)
+            try:
+                value = float(state.state)
+            except (AttributeError, TypeError, ValueError):
+                continue
+            kept = self.limit_log.get(bid) or {}
+            # a new entity starts a new record: the old one's values say nothing about it
+            log = kept.get("log") if kept.get("entity") == entity else None
+            if not log:
+                log = await self._async_limit_history(entity, now)
+            new = {"entity": entity, "log": inst.log_limit(log, now, value, oldest)}
+            if new != kept:
+                self.limit_log[bid] = new
+                changed = True
+        for bid in [b for b in self.limit_log if not self.batteries.get(b, {}).get(CONF_MAX_SOC_ENTITY)]:
+            del self.limit_log[bid]
+            changed = True
+        if changed:
+            self._limit_store.async_delay_save(lambda: {"batteries": self.limit_log}, 60)
+
+    async def _async_limit_history(self, entity: str, now: float) -> list[list[float]]:
+        """(time, %) of each change of the entity the recorder still holds; empty without history."""
+        from homeassistant.components.recorder import get_instance, history
+        try:
+            states = await get_instance(self.hass).async_add_executor_job(
+                history.state_changes_during_period, self.hass,
+                dt_util.utc_from_timestamp(now - 365 * HISTORY_YEARS * 86400), None, entity, True, False, None, True)
+        except Exception as err:  # noqa: BLE001 – the record then starts now
+            _LOGGER.debug("No history for the upper limit %s: %s", entity, err)
+            return []
+        out: list[list[float]] = []
+        for st in states.get(entity, []):
+            try:
+                value = float(st.state)
+            except (TypeError, ValueError):
+                continue
+            if not out or out[-1][1] != value:
+                out.append([st.last_changed.timestamp(), value])
+        return out
 
     def _limited_arrays(self) -> set[str]:
         """Arrays with a fixed limit of their own or one shared with the other arrays of their system."""
@@ -862,7 +927,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             self._output_hours, installation, power, power_max, factors, charging, fine, days)
         charge = {sid: frozenset(m) for sid, (_, m, _) in blocked.items()}
         unsure = {sid: frozenset(u) for sid, (_, _, u) in blocked.items() if u}
-        held = {sid: frozenset(installation.held_hours(sid, grid_low)) for sid in self.arrays if sid in installation.held}
+        # with the grid sensor an hour without its value counts as held back too (installation.held_hours)
+        held = {sid: frozenset(installation.held_hours(
+                    sid, grid_low, {t for s in self.arrays[sid].sensors for t in power.get(s, {})} if self.grid else ()))
+                for sid in self.arrays if sid in installation.held}
         history = ln.PvHistory(power, power_min, power_max, factors,
                                air_temp, satellite_ghi, full, charge, held, unsure, snowfall, output=output)
         history = sw.merge(history, {sid: f for sid, f in self.frozen.items() if sid in self.arrays})
@@ -1517,7 +1585,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         installation = self._installation_now()
         soc_ids = installation.soc_sensors()
         low = await self._async_grid_low_today(installation, day_start, now)
-        held = {sid: installation.held_hours(sid, low) for sid in self.arrays if sid in installation.held}
+        # today's hours without a grid value count as held back only where today's grid power was read at all
+        hours = range(int(day_start), int(now - now % 3600) + 1, 3600) if low else ()
+        held = {sid: installation.held_hours(sid, low, hours) for sid in self.arrays if sid in installation.held}
         charging = await self._async_charging_today(installation, day_start)
         for sid, hours in (await self._async_output_today(installation, day_start, charging)).items():
             held[sid] = held.get(sid, set()) | hours
@@ -1666,6 +1736,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                   for m, hours in per_model.items()} if len(per_model) > 1 else {}
 
         now = utc_now.timestamp()
+        await self._async_record_limits(now)
         actual, running = await self._async_today_actual(day_start, now)
         curtailed = await self._async_curtailed(day_start, now)
         limited = await self._async_limited(day_start, now)

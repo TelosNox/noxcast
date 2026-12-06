@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.10.0b4] - 2026-12-06
+
 ### Changed
 - A full battery no longer takes hours out of learning where the rest of the PV could go out. With *Full power*,
   free feed-in and no output limit, a hybrid inverter keeps feeding in when its battery is full, so these hours, often

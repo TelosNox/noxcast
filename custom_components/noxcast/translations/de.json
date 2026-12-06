@@ -659,6 +659,10 @@
     }
   },
   "issues": {
+    "grid_sensor_needed": {
+      "title": "Noxcast braucht den Sensor der Netzleistung",
+      "description": "Diese Systeme können PV zurückhalten: {systems}. Sie richten sich ohne Akku, der den Rest aufnimmt, nach dem Hausverbrauch oder der Nulleinspeisung, oder nach der Einspeisegrenze des Haushalts. Wann sie das taten, zeigt nur die Leistung am Netzanschluss. Ohne sie kann Noxcast zurückgehaltene PV nicht von Schatten unterscheiden und lernt sie womöglich als Schatten.\n\nEin solches Gerät regelt nach einem Zähler am Netzanschluss, der Wert ist also vorhanden. Wähle ihn in den Einstellungen des Haushalts als *Netzleistung* (Seite der Integration → ⋮ → Neu konfigurieren). Speist ein System den Rest doch ein, trage das als seine Abweichung von der Einspeisevorgabe ein."
+    },
     "no_arrays": {
       "title": "Noxcast hat noch keine PV-Gruppe",
       "description": "Noxcast sagt nichts voraus, solange es keine PV-Gruppe kennt. Füge eine hinzu unter Einstellungen → Geräte & Dienste → Noxcast → ⋮ → *System hinzufügen* und im Menü des Systems *PV-Gruppe hinzufügen*: die Module, die gemeinsam gemessen werden (meist ein MPPT-Eingang), mit Leistungssensor, Neigung, Azimut und Spitzenleistung. Noxcast lernt sie dann sofort aus der Historie."

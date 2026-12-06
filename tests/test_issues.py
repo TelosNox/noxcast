@@ -23,7 +23,8 @@ def _entry(arrays=None, learned=None, ok=True, soc=None, grid=None, batteries=No
                         installation=installation.build({sid: a.sensors for sid, a in arrays.items()}, sensor_limits,
                                                         systems=systems),
                         limits=limits or {"detected": {}, "dismissed": {}})
-    return SimpleNamespace(runtime_data=c, data=data or {}, subentries={}, entry_id="e1")
+    # free feed-in unless a test says otherwise: zero export, the default, asks for the grid sensor (held_systems)
+    return SimpleNamespace(runtime_data=c, data=data or {"feed_in_mode": "free"}, subentries={}, entry_id="e1")
 
 
 def _ids(hass: HomeAssistant) -> set[str]:
@@ -67,6 +68,28 @@ async def test_an_old_soc_sensor_without_a_battery_asks_for_one(hass: HomeAssist
     issue = ir.async_get(hass).async_get_issue(DOMAIN, issues.UNENTERED_SOC)
     assert issue.translation_key == "unentered_soc" and issue.translation_placeholders == {"sensors": "sensor.old"}
     assert not issue.is_fixable
+
+
+async def test_a_system_that_may_hold_pv_back_asks_for_the_grid_sensor(hass: HomeAssistant) -> None:
+    subs = {"b": ("system", "Balcony", {"name": "Balcony", "template": "inverter", "regulation": "load"}),
+            "r": ("system", "Roof", {"name": "Roof", "template": "inverter", "regulation": "all"}),
+            "bal": ("array", "Balcony", {"system": "b"}), "roof": ("array", "Roof", {"system": "r"})}
+    systems = sy.systems_of(subs)
+    # free feed-in: only the balcony follows the load, the roof's PV goes out whatever the grid does
+    issues.async_update_issues(hass, _entry(systems=systems, data={"feed_in_mode": "free"}))
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issues.GRID_SENSOR_NEEDED)
+    assert issue.translation_placeholders == {"systems": "Balcony"} and not issue.is_fixable
+    # zero export holds the roof too, unless it feeds the rest in anyway
+    issues.async_update_issues(hass, _entry(systems=systems, data={"feed_in_mode": "none"}))
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issues.GRID_SENSOR_NEEDED)
+    assert issue.translation_placeholders == {"systems": "Balcony, Roof"}
+    # with the grid sensor nothing is missing
+    issues.async_update_issues(hass, _entry(systems=systems, grid="sensor.grid", data={"feed_in_mode": "none"}))
+    assert issues.GRID_SENSOR_NEEDED not in _ids(hass)
+    # free feed-in with full power only: no system holds anything back
+    plain = sy.systems_of({k: v for k, v in subs.items() if k in ("r", "roof")})
+    issues.async_update_issues(hass, _entry(systems=plain, data={"feed_in_mode": "free"}))
+    assert issues.GRID_SENSOR_NEEDED not in _ids(hass)
 
 
 async def test_an_ignored_issue_stays_ignored_while_it_holds(hass: HomeAssistant) -> None:

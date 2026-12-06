@@ -23,6 +23,7 @@ LIMIT_SUGGESTION = "limit_suggestion_"  # + subentry id; fixable (repairs.py)
 SYSTEM_LIMIT_SUGGESTION = "system_limit_suggestion_"  # + system id; fixable (repairs.py)
 BATTERY_WITHOUT_PV = "battery_without_pv_"  # + battery subentry id
 UNENTERED_SOC = "unentered_soc"       # old state-of-charge sensors no battery has (systems.drop_old_soc)
+GRID_SENSOR_NEEDED = "grid_sensor_needed"  # a system may hold PV back, only the grid power shows when (held_systems)
 # only the hints that are configuration errors for sure, as the panel's "Check" badge: direction and season
 # can come from shade as well, so they stay in the panel and the diagnostics
 CERTAIN_HINTS = {"dark", "peak", "high"}
@@ -93,6 +94,21 @@ def _limit_placeholders(name: str, sensors: list[str], suggested: dict) -> dict[
 
 
 @callback
+def held_systems(entry: NoxcastConfigEntry) -> list[str]:
+    """The names of the systems that may hold PV back where only the household's grid power shows when, without
+    the grid sensor: they follow the load or zero export without a battery to take the rest, or follow the
+    household's feed-in limit (installation.held_hours). Their held-back hours would be learned as shade. Such a
+    device needs a meter at the grid connection anyway; only its entity is missing in Noxcast."""
+    c = entry.runtime_data
+    if c.grid:
+        return []
+    subs = {sid: (sub.subentry_type, sub.title, dict(sub.data)) for sid, sub in store.parts(entry).items()}
+    arrays = set(sy.held_back_arrays(c.systems, entry.data))
+    if sy.feed_in_limit_w(entry.data, subs):
+        arrays |= set(sy.export_limited_arrays(entry.data, c.systems))
+    return sorted({s.name for s in c.systems.values() if arrays & set(s.arrays)})
+
+
 def wanted_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> dict[str, tuple[ir.IssueSeverity, dict[str, str]]]:
     """Issue id -> (severity, placeholders) for every problem that holds now."""
     c = entry.runtime_data
@@ -126,6 +142,8 @@ def wanted_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> dict[str, t
     # battery had, so the hours their battery curtails count in learning until it is entered with its system
     if unentered := sy.unentered_soc(entry.data, subs):
         out[UNENTERED_SOC] = (ir.IssueSeverity.WARNING, {"sensors": ", ".join(unentered)})
+    if held := held_systems(entry):
+        out[GRID_SENSOR_NEEDED] = (ir.IssueSeverity.WARNING, {"systems": ", ".join(held)})
     for sid, suggested in limit_suggestions(entry).items():
         arr = c.arrays[sid]
         out[LIMIT_SUGGESTION + sid] = (ir.IssueSeverity.WARNING,

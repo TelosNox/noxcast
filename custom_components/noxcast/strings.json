@@ -659,6 +659,10 @@
     }
   },
   "issues": {
+    "grid_sensor_needed": {
+      "title": "Noxcast needs the grid power sensor",
+      "description": "These systems may hold PV back: {systems}. They follow the house load or zero export without a battery to take the rest, or the household's feed-in limit. Only the power at the grid connection shows when they did. Without it, Noxcast cannot tell held-back PV from shade and may learn it as shade.\n\nSuch a device regulates by a meter at the grid connection, so the value exists. Select it as *Grid power* in the household's settings (integration page → ⋮ → Reconfigure). If a system feeds the rest in anyway, set that as its deviation from the feed-in rule."
+    },
     "no_arrays": {
       "title": "Noxcast has no PV array yet",
       "description": "Noxcast forecasts nothing until it knows at least one PV array. Add one under Settings → Devices & services → Noxcast → ⋮ → *Add system* and in the system's menu *Add PV array*: the modules measured together (usually one MPPT input) with their power sensor, tilt, azimuth and peak power. Noxcast then learns it from the history right away."

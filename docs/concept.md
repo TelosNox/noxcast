@@ -443,7 +443,9 @@ not types of their own. Independent devices are systems of their own, side by si
   limits). Where the measurement that judges a link is missing for an hour (a gap in the grid sensor's statistics,
   hours before it was recorded), the hour counts as at the ceiling, the safe side. Without the sensor at all, a
   full battery's hours stay out; the hours a system without a battery may have held back for a low load or at the
-  feed-in limit are not recognised (the Installation tab says "not yet").
+  feed-in limit are not recognised (the Installation tab says "not yet"), and a repair asks for the grid sensor
+  (`issues.held_systems`): such a device regulates by a meter at the grid connection, so the value exists and only
+  its entity is missing. Leaving all their hours out instead would stop their learning.
 - Grid charging is not entered: forecasts start from the measured state of charge and learning uses measurements;
   only future grid charging would change a forecast, and its timing is decided by an automation or the firmware.
 - Order of work: the complete input comes first with one migration (config entry 1.5) and the panel tab

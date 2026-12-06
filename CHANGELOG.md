@@ -7,6 +7,11 @@ breaking changes.
 
 ## Unreleased
 
+### Added
+- A repair asks for the grid power sensor where a system may hold PV back without it being visible otherwise: it
+  follows the house load or zero export without a battery, or follows the feed-in limit. Without the sensor, the hours
+  in which it held PV back may be learned as shade.
+
 ### Changed
 - The description of the feed-in rule says where a limit belongs: the household's rule holds at the grid
   connection, so the house's own use does not count against it; a limit set fixed in the inverter (for example 60 %

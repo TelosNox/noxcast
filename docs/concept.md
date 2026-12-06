@@ -422,14 +422,28 @@ not types of their own. Independent devices are systems of their own, side by si
   share of the PV peak power, zero export) is a requirement, not a fact; each system follows it, or names its
   own deviation ("feeds the rest in anyway", "never feeds in"). A deviation is optional and only set where it
   exists.
-- Chain of ceilings, the rule all later computation steps follow: PV of a system <= its output + the charge power
+- Chain of ceilings, the rule all later computation steps follow. Power passes several links on its way from the
+  modules to the public grid: module -> input (MPPT, micro-inverter), input -> the output of its subsystem and
+  system, system -> house, house -> grid. Each link may hold a ceiling. What sits in front of a ceiling and takes
+  power buffers it: a battery that can still charge, and at the house the house load. A battery that is full or
+  charges at its maximum takes no more, and its buffer falls away. Learning aims at exactly one kind of hour: the
+  modules could have given more than was measured, because a ceiling further towards the grid was reached and no
+  buffer in front of it took the rest. Such an hour is left out, or counts as a lower bound where the measured value
+  is still true as "at least" (a fixed limit, a battery at its maximum, an output limit reached); every other hour
+  counts as measured. A buffer counts only for the ceilings behind it: a battery does not raise the input limit
+  in front of it, and a battery outside the system takes only what reaches it. In detail: PV of a system <= its
+  output + the charge power
   of its own battery (0 when full); the output <= the output limit, and with zero export or load following also <=
   the house load + what coordinated batteries take; the household's feed-in <= its feed-in limit. A battery at the
   house grid raises another system's ceiling only when both coordinate (same coupled system); otherwise it only
   charges from what is fed in anyway. Only "output limit + largest charge power" of a system that delivers
   everything is a fixed cap; everything below it is a state, decided by the battery simulation for the forecast
   and by measurement in learning (an hour is left out when no battery that could take more still takes, and the
-  output is at its current ceiling).
+  output is at its current ceiling). The input limit, the first link, is a fixed limit (Data filters, Fixed
+  limits). Where the measurement that judges a link is missing for an hour (a gap in the grid sensor's statistics,
+  hours before it was recorded), the hour counts as at the ceiling, the safe side. Without the sensor at all, a
+  full battery's hours stay out; the hours a system without a battery may have held back for a low load or at the
+  feed-in limit are not recognised (the Installation tab says "not yet").
 - Grid charging is not entered: forecasts start from the measured state of charge and learning uses measurements;
   only future grid charging would change a forecast, and its timing is decided by an automation or the firmware.
 - Order of work: the complete input comes first with one migration (config entry 1.5) and the panel tab
@@ -585,10 +599,15 @@ segment might better count only for sky view, reflection and facade.
   and a feed-in limit, the household's lowest grid import tells it (as the held hours below; an hour without a grid
   value counts); an output limit with a battery below it is measured by `output_hours` and makes the hour a lower
   bound. Where that cannot be measured (no grid sensor, a battery below the limit without power sensor) every full
-  hour stays out. Until 0.10 every full hour was left out, also those that fed in freely. "Full" is a margin per battery below its upper limit, 5 points by default: on the maintainer's data
+  hour stays out. Until 0.10 every full hour was left out, also those that fed in freely. "Full" is a margin per battery below its upper limit, 3 points by default since 0.7.0 (5 before): on the maintainer's data
   (hold-out, 2026-11-13 export) a level of 95–96 % was best, from 97 % hours with curtailed PV slipped into
   learning (Roof hour error 12.2 % at 95 %, 12.9 % at 97 %, 14.0 % at 98 %), since a battery charges slower near
-  the top. Until 0.6.0 the household set one level for all batteries. The maximum is robust against saw-tooth charging when MPPTs throttle in steps; a constant state of
+  the top. Until 0.6.0 the household set one level for all batteries. An upper limit from an entity changes
+  (an automation that holds the battery at 80 % in summer); each past hour is judged by the limit that held then.
+  The recorder keeps an entity's states for days only and a number entity has no long-term statistics, so Noxcast
+  records each change itself (`installation.log_limit`, store `noxcast.<entry>.charge_limits`), starting from the
+  states the recorder still holds; an hour before the oldest known value goes by that value. In an hour in which
+  the limit changed the lower one holds (`Store.full_at`). The maximum is robust against saw-tooth charging when MPPTs throttle in steps; a constant state of
   charge alone is not used, since it can also mean PV exactly covers the load. Hours in which such a battery
   charges at its maximum power (a 5-minute mean from 95 % of it where the 5-minute archive holds the battery's power
   sensor, else an hourly mean from 85 %; between 70 and 85 % the hour is left out; never a period's maximum, which a

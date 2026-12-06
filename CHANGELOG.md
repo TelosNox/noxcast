@@ -7,6 +7,22 @@ breaking changes.
 
 ## Unreleased
 
+### Changed
+- The description of the feed-in rule says where a limit belongs: the household's rule holds at the grid
+  connection, so the house's own use does not count against it; a limit set fixed in the inverter (for example 60 %
+  of the modules) goes in as the output limit of its system.
+
+### Fixed
+- A battery whose upper limit comes from an entity (for example a charge limit an automation lowers to 80 % in
+  summer) was judged full by today's limit for the whole history. Hours in which it was full at an earlier, lower
+  limit and curtailed PV could be learned as shade. Noxcast now records each change of that limit, starting from the
+  states the recorder still holds, and judges each past hour by the limit that held then. Hours before the oldest
+  known value go by that value.
+- With the grid sensor, an hour without a grid value (a gap in its statistics, or before it was recorded) now counts
+  as "at least this much" for a system that follows the load without a battery or follows the feed-in limit, as it
+  already did for a full battery. Before, such hours were learned as exact, and PV held back in them could be
+  learned as shade.
+
 ## [0.10.0b4] - 2026-12-06
 
 ### Changed

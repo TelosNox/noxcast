@@ -20,7 +20,7 @@
           "grid_power": "Optional. Power at the grid connection (W or kW, measurement), positive = import. Shows measured grid energy in the day view instead of a derived one. A system with Self-consumption and no battery needs it: hours in which the household imported little or nothing at times count as \"at least this much\" in learning.",
           "grid_invert": "Switch on if the grid sensor is positive while feeding in.",
           "forecast_days": "Days the forecast covers, today included (2 to 7). Further ahead the weather forecast says little about the yield.",
-          "feed_in_mode": "What the household may feed into the grid, as the grid operator requires it or you want it. Free: everything. At most a power or a share of the PV peak power: the limit below. Zero export: nothing, ever. Every system follows this rule unless its settings name a deviation."
+          "feed_in_mode": "What the household may feed into the grid, as the grid operator requires it or you want it. Free: everything. At most a power or a share of the PV peak power: the limit below. Zero export: nothing, ever. Every system follows this rule unless its settings name a deviation. The limit holds at the grid connection, so what the house uses itself does not count against it. A limit set fixed in the inverter (for example 60 % of the modules) does not depend on the house load: enter it as the output limit of its system and leave the feed-in free."
         },
         "sections": {
           "feed_in_limit": {
@@ -56,7 +56,7 @@
           "grid_power": "Optional. Power at the grid connection (W or kW, measurement), positive = import. Shows measured grid energy in the day view instead of a derived one. A system with Self-consumption and no battery needs it: hours in which the household imported little or nothing at times count as \"at least this much\" in learning.",
           "grid_invert": "Switch on if the grid sensor is positive while feeding in.",
           "forecast_days": "Days the forecast covers, today included (2 to 7). Further ahead the weather forecast says little about the yield.",
-          "feed_in_mode": "What the household may feed into the grid, as the grid operator requires it or you want it. Free: everything. At most a power or a share of the PV peak power: the limit below. Zero export: nothing, ever. Every system follows this rule unless its settings name a deviation."
+          "feed_in_mode": "What the household may feed into the grid, as the grid operator requires it or you want it. Free: everything. At most a power or a share of the PV peak power: the limit below. Zero export: nothing, ever. Every system follows this rule unless its settings name a deviation. The limit holds at the grid connection, so what the house uses itself does not count against it. A limit set fixed in the inverter (for example 60 % of the modules) does not depend on the house load: enter it as the output limit of its system and leave the feed-in free."
         },
         "sections": {
           "feed_in_limit": {

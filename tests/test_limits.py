@@ -678,6 +678,47 @@ def test_a_system_following_the_load_without_battery_counts_held_back_hours_as_a
         == sy.NOT_YET
 
 
+def test_an_hour_without_a_grid_value_counts_as_held_back():
+    subs = {"b": ("system", "Balcony", {"name": "Balcony", "template": "inverter", "regulation": "load"}),
+            "bal": ("array", "Balcony", {"system": "b"})}
+    built = inst.build({"bal": ["pv.b"]}, {}, sy.systems_of(subs), {}, "free")
+    low = {0.0: 400.0, 3600.0: 20.0}
+    # a gap in the grid sensor's statistics (7200) may hide a held-back hour: the safe side, as for a full battery
+    assert built.held_hours("bal", low, [0.0, 3600.0, 7200.0]) == {3600.0, 7200.0}
+    # without hours to judge (no grid sensor) only the measured ones count, as before
+    assert built.held_hours("bal", low) == {3600.0}
+
+
+def test_a_full_battery_is_judged_by_the_upper_limit_that_held_then():
+    systems = sy.systems_of(STREAM)
+    arrays = {"south": ["pv.s"], "roof": ["pv.r"]}
+    batteries = {**BATTERIES, "bu": {**BATTERIES["bu"], "max_soc_entity": "number.limit"}}
+    # the limit is 100 % now, it was 80 % until 7200: full from 77 % then, from 97 % since (default margin)
+    log = {"bu": [[0.0, 80.0], [7200.0, 100.0]]}
+    built = inst.build(arrays, {}, systems, batteries, "free", {"bu": 100.0}, limit_log=log)
+    store = next(s for s in built.stores_of("south") if s.sensor == "soc.u")
+    assert store.full_pct == 97.0
+    assert [store.full_at(t) for t in (-3600.0, 0.0, 3600.0, 7200.0)] == [77.0, 77.0, 77.0, 97.0]
+    # an hour in which the limit was lowered counts from the lower one
+    lowered = inst.Store("soc.x", 95.0, None, ((0.0, 95.0), (1800.0, 75.0)))
+    assert lowered.full_at(0.0) == 75.0
+    soc = {"soc.u": {3600.0: 78.0, 10800.0: 78.0}, "soc.a": {3600.0: 89.0, 10800.0: 89.0}}
+    assert built.battery_hours("south", soc, {}, {})[0] == {3600.0}
+    # without the record every hour goes by today's limit
+    plain = inst.build(arrays, {}, systems, batteries, "free", {"bu": 100.0})
+    assert plain.battery_hours("south", soc, {}, {})[0] == set()
+
+
+def test_the_upper_limit_is_recorded_at_each_change():
+    log = inst.log_limit([], 100.0, 80.0, 0.0)
+    assert log == [[100.0, 80.0]]
+    assert inst.log_limit(log, 200.0, 80.0, 0.0) == log
+    log = inst.log_limit(log, 300.0, 100.0, 0.0)
+    assert log == [[100.0, 80.0], [300.0, 100.0]]
+    # entries older than the window go, but the last of them still holds at its start
+    assert inst.log_limit(log + [[400.0, 90.0]], 500.0, 90.0, 350.0) == [[300.0, 100.0], [400.0, 90.0]]
+
+
 def test_hours_with_the_export_at_the_feed_in_limit_count_as_at_least():
     subs = {"r": ("system", "Roof", {"name": "Roof", "template": "inverter", "regulation": "all"}),
             "b": ("system", "Balcony", {"name": "Balcony", "template": "inverter", "regulation": "load"}),

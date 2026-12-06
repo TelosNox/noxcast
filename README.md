@@ -47,7 +47,7 @@ roof.
 | **Explanation** | Per hour from clear sky through clouds, shade, reflection, direction and heat to the forecast. No black box: physics first, learned values second, a statistical correction last. |
 | **Range** | P10–P90 from your own archive of past forecasts. It shifts the clouds, so it never goes above a clear sky. |
 | **Accuracy** | Every day-ahead forecast is archived and compared with what happened. With the satellite filter (an option), each day's error is split into weather part and model part. |
-| **Data quality** | Hours with a full battery, excluded periods, outages and snow on the modules are left out of learning. A power limit of an input, a micro-inverter or a system without battery caps the forecast. |
+| **Data quality** | Hours in which a full battery held the modules back, excluded periods, outages and snow on the modules are left out of learning. A power limit of an input, a micro-inverter or a system without battery caps the forecast. |
 | **Mounting** | Several orientations on one input (east + west, vertical balcony modules) as one array. |
 | **Weather** | Open-Meteo, ICON and ECMWF IFS averaged hour by hour. No account, no API key, free for private use. |
 | **Privacy** | Runs in Home Assistant. Only your coordinates go to Open-Meteo. |
@@ -119,7 +119,7 @@ A day card with power now and the course of the day, and a weather card with the
 | Home Assistant 2026.10 or newer | | Settings → About |
 | A **power sensor** for your PV (W or kW) | Noxcast learns from its history | Settings → Entities, search for your inverter. A power sensor shows the current output in W or kW and has a line graph in its history. |
 | Tilt, azimuth and peak power of the modules | The starting point of the forecast | Datasheet or installer. Tilt: 0° flat, 90° vertical. Azimuth: 90° east, 180° south, 270° west. Peak power in watts (Wp). |
-| Optional: the battery's state of charge | Hours with a full battery are left out, because the inverter may hold back then | Settings → Entities, a sensor in % |
+| Optional: the battery's state of charge | Hours in which a full battery held the modules back are left out: only where the rest could not go out either (zero export, a feed-in or output limit) | Settings → Entities, a sensor in % |
 | Internet access to Open-Meteo | The weather forecast | Free for non-commercial use, no key |
 
 <details><summary>Details</summary>
@@ -241,7 +241,7 @@ counts:
 | House load | Optional. Whole-house power (W/kW). Enables the load forecast |
 | Fixed base load | Optional, only without *House load*: the load in W the house draws in every hour, for a balcony system without a meter for the whole house (the standby of fridge, router and the like; a smart plug or the meter at night shows it). The battery forecast, the surplus and the planner of flexible consumers then work with this value; a consumer with its own sensor adds its power while it runs. Nothing is learned from it, and the *Load* tab stays hidden |
 | Day type | Optional. Entity whose state at noon is the day type (Workday sensor, an `input_select` such as home office / office / holiday). Profiles are learned per state |
-| Grid power | Optional. Power at the grid connection, positive = import (*invert* if export is positive). A system with *Self-consumption* and no battery needs it: hours in which the household imported little or nothing at times (below 100 W) count as "at least this much" in learning, since the device may have held PV back |
+| Grid power | Optional. Power at the grid connection, positive = import (*invert* if export is positive). A system with *Self-consumption* and no battery needs it, and so does one under zero export: hours in which the household imported little or nothing at times (below 100 W) count as "at least this much" in learning, since the device may have held PV back. With a battery it tells the hours with the battery full in which PV was held back from those that fed in |
 | Feed-in rule, feed-in limit | What the household may feed in, as the grid operator requires it or you want it: free, at most a power in W, at most a share of the PV peak power in %, or zero export (nothing, ever; surplus with full batteries counts as unused). Every system follows this rule unless it names a deviation. The battery forecast feeds surplus without room in up to the limit and counts the rest as curtailed. With a limit and the *Grid power* sensor, hours in which the household's export reached the limit (within 5 %, at least 100 W) count as "at least this much" in learning, since the PV may have been held back; a share in % counts of the peak power of all PV arrays. A fixed cap set on the inverter itself (such as 60 % of the modules) does not show at the grid connection: enter it as the system's *Output limit* |
 | Forecast days | 2–7, today included (default 3) |
 
@@ -391,10 +391,15 @@ each charging from its own PV and sharing the consumption evenly up to its disch
 power* delivers it whatever the house draws. *Battery full at*, *Battery empty at* and *Battery highest level* then
 show the earliest system and list each one in the `systems` attribute.
 
-For learning, an array's hours with a full battery are left out where that battery can curtail the array: the battery
-of its own system, and of the subsystems it coordinates with. A battery that charges at its maximum power (an hour with
-a 5-minute mean at 95 % of *Max charge power*) counts as "at least this much" where the rest cannot go out, like a
-fixed limit. [Learning](#learning-nightly-from-long-term-statistics) has the details.
+For learning, a full battery matters only where the rest of the PV could not go out either. The batteries that count
+for an array are the one of its own system and those of the subsystems it coordinates with. When they are full, the
+system's output decides: with free feed-in and no output limit everything goes out, and the hour counts like any other.
+Under zero export (or *Never feeds in*) and a feed-in limit, an hour is left out in which the household stopped
+importing or its export reached the limit; that needs the grid sensor. An output limit counts as "at least this much"
+in the hours it was reached; that needs the power sensor of each battery below it. Without these sensors every hour
+with a full battery is left out, the safe side. A battery that charges at its maximum power (an hour with a 5-minute
+mean at 95 % of *Max charge power*) counts as "at least this much" where the rest cannot go out, like a fixed limit.
+[Learning](#learning-nightly-from-long-term-statistics) has the details.
 
 </details>
 
@@ -752,7 +757,7 @@ temperature turn this irradiance into the clear-sky power of the array.
   bright hours. The charge power is read from means, since a single reading can lie far above what the battery takes:
   an hour counts when one of its 5-minute means reaches 95 % of *Max charge power*; hours from before Noxcast's own
   5-minute archive count from an hourly mean of 85 %, and between 70 and 85 % they are left out.
-- **Data filters:** hours with a full battery that may curtail the array (see *Batteries*), excluded periods, outages
+- **Data filters:** hours in which a full battery may have curtailed the array (see *Batteries*), excluded periods, outages
   and incomplete hours are left out. So are days on which an array delivered at most 2 % of a clear day (off,
   fully under snow or too dark for the inverter), and, with *Air temperature from archive*, the hours after a snowfall of
   at least 1 cm (in hours up to 3 °C; warmer it falls as rain) until the array delivers again, it thawed or a week has passed. Unsteady hours (passing clouds, restarts) do not count for efficiency, direction factor and reflection.

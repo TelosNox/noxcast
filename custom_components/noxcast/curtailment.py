@@ -91,6 +91,8 @@ def cuts(inst: Installation, obs: Observed) -> dict[str, Cut]:
         full = [s for s in stores if obs.soc.get(s.sensor, -1.0) >= s.full_pct]
         charging = [s for s in stores if s.charger and s.charger.at_max(obs.charging.get(s.charger.sensor))]
         by_full, by_max, _ = inst.blocked(array, {s: {0.0} for s in full}, {s: {0.0} for s in charging})
+        # a full battery cuts only where the output then met the next ceiling; without the grid power, possibly
+        by_full = inst.full_at_ceiling(array, by_full, {})
         if hit is not None:
             out[array] = Cut(Reason.INPUT_LIMIT, Level.INPUT, hit.sensor, True, True)
         elif cap is not None:

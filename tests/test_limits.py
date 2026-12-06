@@ -50,7 +50,13 @@ def test_cuts_take_the_limit_closest_to_the_modules_first():
     obs = ct.Observed({"pv1": ct.Stat(150, 192), "pv2": ct.Stat(100, 120), "pv3": ct.Stat(300)}, soc={"soc": 97})
     cuts = ct.cuts(house, obs)
     assert cuts["a"].reason is ct.Reason.INPUT_LIMIT and cuts["a"].fixed and cuts["a"].node == "pv1"
-    assert cuts["b"].reason is ct.Reason.BATTERY_FULL and not cuts["b"].fixed and not cuts["b"].certain
+    # free feed-in and no output limit: the full battery's PV goes out, nothing is cut
+    assert "b" not in cuts
+    # zero export: the output may have met the house load; without the grid power only possibly
+    zero = inst.build({"a": ["pv1", "pv2"], "b": ["pv3"]}, {"pv1": 200, "pv2": 200}, sy.systems_of(subs),
+                      {"bat": subs["bat"][2]}, "none")
+    cut = ct.cuts(zero, obs)["b"]
+    assert cut.reason is ct.Reason.BATTERY_FULL and not cut.fixed and not cut.certain
     below = ct.Observed({"pv1": ct.Stat(150, 189)}, soc={"soc": 50})       # under 95 % of the limit: free
     assert ct.cuts(house, below) == {}
     # without a configured battery a state of charge says nothing
@@ -495,8 +501,11 @@ def test_a_battery_charging_at_its_maximum_counts_like_a_full_one_where_the_rest
     # delivering everything without a limit, the rest goes out: charging at its maximum curtails nothing
     free = {**power, "p": ("system", "Stream", {"name": "Stream", "template": "coupled", "regulation": "all"})}
     assert inst.build({"south": ["pv.s"]}, {}, sy.systems_of(free), batteries, "free").chargers() == []
-    # the household's zero export alone changes nothing: a system that delivers everything lets the rest go out
-    assert inst.build({"south": ["pv.s"]}, {}, sy.systems_of(free), batteries, "none").chargers() == []
+    # under the household's zero export it holds the export at zero: the rest cannot go out
+    assert [c.sensor for c in inst.build({"south": ["pv.s"]}, {}, sy.systems_of(free), batteries, "none").chargers()]         == ["p.u"]
+    # unless it feeds the rest in anyway (its deviation)
+    export = {**free, "p": ("system", "Stream", {**free["p"][2], "own_feed_in": "export"})}
+    assert inst.build({"south": ["pv.s"]}, {}, sy.systems_of(export), batteries, "none").chargers() == []
     effects = {(e["node"], e["setting"]): e for e in sy.effects({"feed_in_mode": "free"}, systems, power)}
     assert effects[("u", "charge_learning")]["status"] == sy.SIMPLIFIED and effects[("u", "charge_learning")]["value"] == 1000
     unknown = {(e["node"], e["setting"]): e for e in sy.effects({"feed_in_mode": "free"}, systems, STREAM)}
@@ -633,10 +642,17 @@ def test_a_system_following_the_load_without_battery_counts_held_back_hours_as_a
     systems = sy.systems_of(subs)
     # only the system without a battery to take the rest; full power holds nothing back
     assert sy.held_back_arrays(systems) == ("bal",)
-    built = inst.build({"bal": ["pv.b"], "roof": ["pv.r"], "south": ["pv.s"]}, {}, systems, {}, "none")
+    built = inst.build({"bal": ["pv.b"], "roof": ["pv.r"], "south": ["pv.s"]}, {}, systems, {}, "free")
     # the household stopped importing at some time in the hour (export negative): the device may have regulated
     low = {0.0: 400.0, 3600.0: 20.0, 7200.0: -150.0}
     assert built.held_hours("bal", low) == {3600.0, 7200.0} and built.held_hours("roof", low) == set()
+    # under zero export full power follows the rule too and holds the export at zero, unless it feeds the rest in
+    # anyway
+    zero = inst.build({"bal": ["pv.b"], "roof": ["pv.r"], "south": ["pv.s"]}, {}, systems, {}, "none")
+    assert zero.held_hours("roof", low) == {3600.0, 7200.0}
+    assert sy.held_back_arrays(systems, {"feed_in_mode": "none"}) == ("bal", "roof")
+    export = {**subs, "r": ("system", "Roof", {**subs["r"][2], "own_feed_in": "export"})}
+    assert sy.held_back_arrays(sy.systems_of(export), {"feed_in_mode": "none"}) == ("bal",)
     # a subsystem whose sibling has a battery under the same control: that battery takes the rest
     coupled = {**subs, "p": ("system", "Stream", {"name": "Stream", "template": "coupled", "regulation": "load"}),
                "b": ("system", "Balcony", {"name": "Balcony", "template": "inverter", "parent": "p"}),
@@ -648,9 +664,14 @@ def test_a_system_following_the_load_without_battery_counts_held_back_hours_as_a
     samples, _, floors = ln.array_samples(arr, history, [])
     assert [t for t, _ in samples] == [0.0, 3600.0, 7200.0] and floors == {3600.0, 7200.0}
     # the Installation tab: simplified with the grid sensor, not used yet without it
-    rows = {(e["node"], e["setting"]): e["status"] for e in sy.effects({"grid_power": "sensor.grid"}, systems, subs)}
+    rows = {(e["node"], e["setting"]): e["status"]
+            for e in sy.effects({"grid_power": "sensor.grid", "feed_in_mode": "free"}, systems, subs)}
     assert rows[("b", "regulation")] == sy.SIMPLIFIED and rows[("b", "held_learning")] == sy.SIMPLIFIED
     assert ("r", "held_learning") not in rows and ("s", "held_learning") not in rows
+    # under zero export the roof holds the export at zero too, known from the same hours
+    rows = {(e["node"], e["setting"]): e["status"]
+            for e in sy.effects({"grid_power": "sensor.grid", "feed_in_mode": "none"}, systems, subs)}
+    assert rows[("r", "held_learning")] == sy.SIMPLIFIED and rows[("r", "feed_in_rule")] == sy.SIMPLIFIED
     # the backtest leaves such an hour out as a measure of the forecast, like one at a charge ceiling
     assert set(btest.usable(arr, history, [])) == {0.0}
     assert {(e["node"], e["setting"]): e["status"] for e in sy.effects({}, systems, subs)}[("b", "regulation")] \
@@ -747,3 +768,47 @@ def test_measured_hours_at_the_limit_stay_under_it_in_quarter_hours():
         assert abs(sum(quarters["a"][t + i * 900] for i in range(4)) - actual["a"][t]) < 1e-6
         for i in range(4):
             assert sum(quarters[sid][t + i * 900] for sid in members) <= limit / 4 + 1e-6
+
+
+def test_a_full_battery_counts_only_where_the_output_met_the_next_ceiling():
+    # a hybrid inverter with its battery, delivering everything, as one system
+    subs = {"h": ("system", "Hybrid", {"name": "Hybrid", "template": "pv_battery", "regulation": "all"}),
+            "roof": ("array", "Roof", {"system": "h"}),
+            "bh": ("battery", "Battery", {"system": "h", "soc_sensor": "soc", "max_soc": 100})}
+    systems = sy.systems_of(subs)
+    batteries = {"bh": subs["bh"][2]}
+    h = 3600.0
+    soc = {"soc": {0.0: 99.0, h: 99.0, 2 * h: 99.0}}
+    low = {0.0: 300.0, h: 40.0, 2 * h: -2000.0}
+    # free feed-in, no output limit: the rest goes out, the full hours are as exact as any
+    free = inst.build({"roof": ["pv.r"]}, {}, systems, batteries, "free", grid=True)
+    assert free.after == {"roof": None}
+    assert free.battery_hours("roof", soc, {}, {}, low)[0] == set()
+    # zero export: only the hours in which the household stopped importing; one without a grid value counts
+    zero = inst.build({"roof": ["pv.r"]}, {}, systems, batteries, "none", grid=True)
+    assert zero.battery_hours("roof", soc, {}, {}, low)[0] == {h, 2 * h}
+    assert zero.battery_hours("roof", {"soc": {3 * h: 99.0}}, {}, {}, low)[0] == {3 * h}
+    # without the grid sensor nothing tells them apart: every full hour stays out
+    blind = inst.build({"roof": ["pv.r"]}, {}, systems, batteries, "none")
+    assert "roof" not in blind.after and blind.battery_hours("roof", soc, {}, {}, low)[0] == {0.0, h, 2 * h}
+    # the household's feed-in limit: the hours with the export at it
+    limited = inst.build({"roof": ["pv.r"]}, {}, systems, batteries, "limited", export_limit=(("roof",), 1800.0),
+                         grid=True)
+    assert limited.battery_hours("roof", soc, {}, {}, low)[0] == {2 * h}
+    # an output limit with the battery below it: measured by output_hours (a lower bound) where the battery's power
+    # sensor is known, else every full hour stays out
+    capped = {**subs, "h": ("system", "Hybrid", {**subs["h"][2], "output_limit_w": 5000})}
+    unknown = inst.build({"roof": ["pv.r"]}, {}, sy.systems_of(capped), batteries, "free", grid=True)
+    assert unknown.battery_hours("roof", soc, {}, {}, low)[0] == {0.0, h, 2 * h}
+    metered = {"bh": {**batteries["bh"], "battery_power": "p.h"}}
+    known = inst.build({"roof": ["pv.r"]}, {}, sy.systems_of(capped), metered, "free", grid=True)
+    assert known.after == {"roof": None} and known.battery_hours("roof", soc, {}, {}, low)[0] == set()
+    # a deviation decides over the household's rule: "never feeds in" holds the output at the load
+    never = {**subs, "h": ("system", "Hybrid", {**subs["h"][2], "own_feed_in": "never"})}
+    held = inst.build({"roof": ["pv.r"]}, {}, sy.systems_of(never), batteries, "free", grid=True)
+    assert held.battery_hours("roof", soc, {}, {}, low)[0] == {h, 2 * h}
+    # the Installation tab: exact with nothing after the battery, simplified where it is judged by measurement
+    rows = {(e["node"], e["setting"]): e["status"] for e in sy.effects({"feed_in_mode": "free"}, systems, subs)}
+    assert rows[("h", "full_learning")] == sy.EXACT
+    rows = {(e["node"], e["setting"]): e["status"] for e in sy.effects({"feed_in_mode": "none"}, systems, subs)}
+    assert rows[("h", "full_learning")] == sy.SIMPLIFIED

@@ -511,14 +511,15 @@ def charges_from_house(systems: Mapping[str, System], sid: str | None) -> bool:
     return sid in systems and systems[sid].get(CONF_CHARGES_FROM) == "house"
 
 
-def charge_curtails(systems: Mapping[str, System], sid: str) -> bool:
+def charge_curtails(systems: Mapping[str, System], sid: str, household: Mapping[str, Any] | None = None) -> bool:
     """A battery charging at its maximum power curtails PV only where the rest cannot go out: its system follows
-    the house load or delivers a fixed power, or an output limit holds above it (its own or its system's). The household's zero export does
-    not count on its own: what holds the export at zero is the system's regulation, and one that delivers
-    everything lets the rest go out."""
+    the house load or delivers a fixed power, an output limit holds above it (its own or its system's), or it
+    follows zero export (the household's rule without a deviation, or its own "never feeds in"). A system with the
+    deviation "feeds the rest in anyway" lets the rest go out. household: None leaves the feed-in rule out."""
     s = systems[sid]
     above = [s, *([systems[s.parent]] if s.parent is not None else [])]
-    return behaviour(systems, sid, CONF_REGULATION) in ("load", "fixed") or any(x.get(CONF_OUTPUT_LIMIT) for x in above)
+    return (behaviour(systems, sid, CONF_REGULATION) in ("load", "fixed") or any(x.get(CONF_OUTPUT_LIMIT) for x in above)
+            or household is not None and feed_in(household, systems, sid)[0] == "none")
 
 
 def coordinated(systems: Mapping[str, System], sid: str) -> bool:
@@ -530,12 +531,35 @@ def coordinated(systems: Mapping[str, System], sid: str) -> bool:
         s.parent is not None and any(systems[c].battery for c in systems[s.parent].children))
 
 
-def held_back_arrays(systems: Mapping[str, System]) -> tuple[str, ...]:
-    """The arrays of systems that follow the house load without a battery to take the rest: they deliver only what
-    the house draws, so an hour in which the household stopped importing may have held PV back."""
-    return tuple(sorted(a for sid, s in systems.items() if not s.children
-                        and behaviour(systems, sid, CONF_REGULATION) == "load" and not coordinated(systems, sid)
-                        for a in s.arrays))
+def held_back_arrays(systems: Mapping[str, System], household: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+    """The arrays of systems that deliver only what the house draws, without a battery to take the rest: they
+    follow the house load, or follow zero export (the household's rule without a deviation, or their own "never
+    feeds in"; a fixed power is a fixed limit instead). An hour in which the household stopped importing may have
+    held their PV back. household: None leaves the feed-in rule out."""
+    def holds(sid: str) -> bool:
+        regulation = behaviour(systems, sid, CONF_REGULATION)
+        return regulation == "load" or (household is not None and regulation != "fixed"
+                                        and feed_in(household, systems, sid)[0] == "none")
+    return tuple(sorted(a for sid, s in systems.items() if not s.children and holds(sid)
+                        and not coordinated(systems, sid) for a in s.arrays))
+
+
+def after_full(household: Mapping[str, Any], systems: Mapping[str, System], sid: str) -> tuple[str, tuple[str, ...]]:
+    """What the PV of a system meets once the batteries that take it are full (chain of ceilings): the feed-in rule
+    it follows (free, limited, percent or none) and the systems whose output limit or fixed power, with a battery
+    below it, holds its output (its own and its system's). A full battery curtails PV only where one of them was
+    reached: with free feed-in and no such limit the PV goes out, and the hour is as exact as one with room.
+
+    A limit without a battery below it is a fixed limit (installation.Cap), its hours are lower bounds anyway. A
+    system under a limit per phase that belongs to none of its phase groups counts as held by it (the safe side)."""
+    s = systems[sid]
+    held = []
+    for x in [sid, *([s.parent] if s.parent is not None else [])]:
+        groups = ceiling_groups(systems, x)
+        mine = [tree for _, tree, _, _ in groups if any(t.id == sid for t in tree)]
+        if any(any(t.battery for t in tree) for tree in mine) or (groups and not mine):
+            held.append(x)
+    return feed_in(household, systems, sid)[0], tuple(held)
 
 
 def curtailed_arrays(systems: Mapping[str, System]) -> dict[str, tuple[str, ...]]:
@@ -680,6 +704,7 @@ def effects(household: Mapping[str, Any], systems: Mapping[str, System], subs: S
 
     mode = household.get(CONF_FEED_IN_MODE, "none")
     curtailed = curtailed_arrays(systems)
+    held_back = set(held_back_arrays(systems, household))
     batteries = {bid: d for bid, (_, d) in _of(subs, SUBENTRY_BATTERY).items()}
     # free and none are what the battery forecast and the day card have always known; a limit counts in learning,
     # known from the grid sensor: hours with the export at it count as "at least"; and in the battery forecast,
@@ -740,13 +765,15 @@ def effects(household: Mapping[str, Any], systems: Mapping[str, System], subs: S
                 add(sid, "fixed_power", fixed, behaviour(systems, sid, CONF_FIXED_POWER), sub)
         # the feed-in rule it follows: the household's, or its own deviation (a subsystem: its system's).
         # Feeding in what is left is what Noxcast has always assumed; holding it at zero counts through the
-        # battery whose full hours learning leaves out; a limit through the hours at it (house row limit_learning)
+        # battery whose full hours learning judges by it, or without one through the hours with the household
+        # importing little (held_learning); a limit through the hours at it (house row limit_learning)
         effective, own = feed_in(household, systems, sid)
         if s.battery or s.children or own or mode != "free":
             batteries_below = any(x.battery for x in below) or (
                 sub and any(systems[c].battery for c in systems[s.parent].children))
             status = EXACT if effective == "free" else SIMPLIFIED if (
-                effective == "none" and batteries_below
+                effective == "none" and (batteries_below or bool(household.get(CONF_GRID))
+                                         and any(a in held_back for x in below for a in x.arrays))
                 # the limit counts for its PV in learning, and for its battery in the forecast of what is fed in
                 or effective in ("limited", "percent") and (counts and any(x.arrays for x in below)
                                                             or splits)
@@ -756,16 +783,18 @@ def effects(household: Mapping[str, Any], systems: Mapping[str, System], subs: S
             else:
                 out.append({"node": sid, "setting": "feed_in_rule", "status": status, "value": _rule_value(household, subs),
                             "inherited": "house"})
-        if s.arrays and regulation == "load" and not coordinated(systems, sid):
+        if s.arrays and any(a in held_back for a in s.arrays):
             # what it held back for a low load: hours with the household importing little count as "at least"
             grid = bool(household.get(CONF_GRID))
             add(sid, "held_learning", SIMPLIFIED if grid else NOT_YET, True if grid else None)
         if s.battery and s.get(CONF_CHARGES_FROM):
             add(sid, "charges_from", SIMPLIFIED, s.get(CONF_CHARGES_FROM))
         if curtailed.get(sid):
-            # every hour with the battery full is left out, also one in which the output stayed below its ceiling
-            add(sid, "full_learning", SIMPLIFIED, len(curtailed[sid]))
-            if charge_curtails(systems, sid):
+            # an hour with the battery full counts only where the output met the next ceiling: nothing after it is
+            # exact; a feed-in rule or an output limit is judged by measurement, or every full hour is left out
+            rule, limits = after_full(household, systems, sid)
+            add(sid, "full_learning", EXACT if rule == "free" and not limits else SIMPLIFIED, len(curtailed[sid]))
+            if charge_curtails(systems, sid, household):
                 # charging at its maximum it takes no more either: a lower bound, known from its power sensor and
                 # maximum
                 d = batteries.get(s.battery or "", {})

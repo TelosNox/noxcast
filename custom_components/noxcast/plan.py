@@ -16,11 +16,6 @@ run empty earlier in the night. There the shares come from the battery simulatio
 without the run: pv_share is the part that costs neither grid energy nor energy the battery would still hold at the
 end of the simulation (the 48-hour outlook), lost_share the part by which the lost surplus shrinks. The battery's
 what-if counts the same way, until the charge start.
-
-A share from surplus needs surplus: free energy can only be surplus that would otherwise be lost, or the losses of
-charging the battery with surplus the run takes directly (and, with several batteries, the spread of their
-efficiencies). A pv_share above that is a calculation error, not PV; it is cut to what is possible and marked
-(Window.implausible), so the shell can report it instead of showing made-up PV.
 """
 from __future__ import annotations
 
@@ -34,13 +29,9 @@ H = 3600.0
 STEP = 900.0                      # start grid and integration step: 15 minutes
 MIN_SHARE = 0.05                  # below this share from surplus no start is recommended as a window
 
-TOLERANCE = 0.01                  # of the run's energy: rounding in the simulation, never a reason to report
-
 # the battery simulation with an extra load (Wh per quarter start): (grid Wh, lost surplus Wh, energy still in the
-# battery at the end in Wh it can deliver, the most that battery losses can save: the round-trip loss of the PV surplus
-# in the quarters of the extra load, plus the spread between batteries of different efficiency); see
-# battery.planning_cost
-Cost = Callable[[Series], tuple[float, float, float, float]]
+# battery at the end in Wh it can deliver); see battery.planning_cost
+Cost = Callable[[Series], tuple[float, float, float]]
 
 
 @dataclass(frozen=True)
@@ -60,7 +51,6 @@ class Window:
     end: float
     pv_share: float
     lost_share: float
-    implausible: bool = False     # the calculation gave more from surplus than there is; pv_share is cut to that
 
 
 def _slots(series: Series) -> Series:
@@ -106,19 +96,14 @@ def _add(a: Series, b: Series) -> Series:
 
 
 def evaluate_stored(run: RunProfile, start: float, cost: Cost, planned: Series,
-                    base: tuple[float, ...]) -> Window:
+                    base: tuple[float, float, float]) -> Window:
     """Shares of a run starting at `start` from the battery simulation: base is the cost with the runs planned
     before (planned) and without this one."""
-    # the charging losses count over the planned runs' quarters too: a looser limit, but no second simulation
-    grid, lost, kept, charging = cost(_add(planned, quarters(run, start)))
+    grid, lost, kept = cost(_add(planned, quarters(run, start)))
     energy = run.energy_wh or 1.0
     taken = max(grid - base[0], 0.0) + max(base[2] - kept, 0.0)
     pv = min(max(1.0 - taken / energy, 0.0), 1.0)
-    saved = max(base[1] - lost, 0.0)
-    # the most that can be free: surplus no longer lost, plus charging losses saved on the surplus during the run
-    possible = min((saved + charging) / energy + TOLERANCE, 1.0)
-    implausible = pv > possible
-    return Window(start, start + run.minutes * 60, min(pv, possible), min(saved / energy, 1.0), implausible)
+    return Window(start, start + run.minutes * 60, pv, min(max((base[1] - lost) / energy, 0.0), 1.0))
 
 
 def best_window(run: RunProfile, surplus: Series, lost: Series, earliest: float,

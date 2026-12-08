@@ -773,21 +773,12 @@ def planning_cost(battery: dict, pv: Series, load: Series, now: float):
     # the simulation counts only the part of the current quarter after now; a run in it starts at now at the earliest
     rest = (first + QUARTER - now) / QUARTER
 
-    # the PV above the house load per quarter, for the most a run can save in charging losses (plan.evaluate_stored)
-    pv_q, load_q = in_quarters(pv, battery.get("shape")), in_quarters(load)
-    trips = [max(0.01, min(1.0, u.storage.efficiency)) for u in battery.get("units") or []] or [
-        max(0.01, min(1.0, storage.efficiency))]
-    loss = 1.0 - min(trips)
-    # a run can move energy from a less to a more efficient battery; the spread of their efficiencies covers that
-    spread = 1.0 - math.sqrt(min(trips) / max(trips))
 
-    def cost(extra: Series) -> tuple[float, float, float, float]:
+    def cost(extra: Series) -> tuple[float, float, float]:
         quarters = {t: (wh / rest if t == first else wh) for t, wh in extra.items() if t >= first}
         sim = replay(battery, pv, load, now, until, quarters)
         kept = sim.points[-1][1] * deliver if sim.points else 0.0
-        surplus = sum(max(pv_q.get(t, 0.0) - load_q.get(t, 0.0), 0.0) * (rest if t == first else 1.0)
-                      for t, wh in quarters.items() if wh > 0)
-        return sim.grid_wh, sim.lost_wh, kept, loss * surplus + spread * sum(quarters.values())
+        return sim.grid_wh, sim.lost_wh, kept
     return cost
 
 

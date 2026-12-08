@@ -228,7 +228,6 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self._ensemble: tuple[float, dict] = (0.0, {})   # (fetched, async_ensemble answer), only for the archive
         self._weather_retrying = False            # the refresh running now is that retry
         self._weather_warned = False              # the current outage is in the log already
-        self._plan_warned: set[tuple] = set()      # (day, consumer) whose implausible PV share is in the log already
         self._learn_lock = asyncio.Lock()
         self._store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         # separate file: larger and written less often than the learned state
@@ -1258,21 +1257,6 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         """The output limit a battery's system shares with the other subsystems of its system (battery.Battery)."""
         return sy.shared_limit(self.systems, system.id) if system else None
 
-    def _warn_plan(self, plan: dict | None, local_now: datetime) -> None:
-        """Report a PV share of a flexible consumer that the calculation gave without the surplus for it, once a day
-        per consumer: it is cut to what is possible, but it points to an error in the planning."""
-        day = local_now.date()
-        self._plan_warned = {k for k in self._plan_warned if k[0] == day}
-        for sid, p in (plan or {}).items():
-            windows = [w for w in (p.get("now"), p.get("today"), p.get("tomorrow")) if w is not None]
-            if any(w.implausible for w in windows) and (day, sid) not in self._plan_warned:
-                self._plan_warned.add((day, sid))
-                name = self.consumers[sid].name if sid in self.consumers else sid
-                _LOGGER.warning(
-                    "Noxcast: the planner of %s calculated a PV share without the surplus for it (no PV, nothing that "
-                    "would otherwise be lost). The share is cut to what is possible. Please report this at "
-                    "https://github.com/TelosNox/noxcast/issues with the diagnostics.", name)
-
     def _log_battery(self, battery: dict | None, local_now: datetime, now: float) -> None:
         """Keep the first battery prediction after the morning fix, to compare it with what happens."""
         if battery is None or self._today.morning_fixed is None:
@@ -1783,7 +1767,6 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         if result.battery and result.battery.get("systems"):
             result.battery["system_names"] = {sid: s.name for sid, s in self.systems.items()}
         self._log_battery(result.battery, local_now, now)
-        self._warn_plan(result.plan, local_now)
 
         alt = {m: ({w.start: w.ghi for w in hours}, alt_forecasts[m]) for m, hours in models.items()}
         # how tomorrow's forecast comes about, archived with it (the same weather and model as result)

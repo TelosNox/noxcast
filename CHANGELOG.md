@@ -22,9 +22,6 @@ breaking changes.
   the current hour was spread evenly over the whole hour, and the quarters already past were never counted: a run
   started at 19:44 showed 10 to 17 % of its energy as *PV share now* and *Best window today*, and the best window
   always began at the next quarter hour. A run now counts by quarter hour, where it really runs.
-- A PV share that the calculation gives without the surplus for it (no PV, nothing that would otherwise be lost) is
-  cut to what is possible, and the log warns once a day per consumer, so a planning error no longer shows up as
-  made-up PV.
 - A battery whose upper limit comes from an entity (for example a charge limit an automation lowers to 80 % in
   summer) was judged full by today's limit for the whole history. Hours in which it was full at an earlier, lower
   limit and curtailed PV could be learned as shade. Noxcast now records each change of that limit, starting from the

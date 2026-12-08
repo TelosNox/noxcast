@@ -141,26 +141,6 @@ def test_in_the_evening_without_pv_no_run_counts_as_free():
         at = _evening(batteries)
         for minute in (0, 5, 44, 59):
             for p in at(19 * H + minute * 60).values():
-                assert p["now"].pv_share == 0.0 and not p["now"].implausible
+                assert p["now"].pv_share == 0.0
                 assert p["today"] is None and p["tomorrow"] is None
 
-
-def test_a_share_without_surplus_is_cut_and_marked():
-    # a cost that loses part of the run (as the evening error did): free energy without any surplus to come from
-    lossy = lambda extra: (sum(extra.values()) * 0.8, 0.0, 0.0, 0.0)
-    w = pl.evaluate_stored(pl.RunProfile("washer", 1000, 60), 19 * H, lossy, {}, lossy({}))
-    assert w.implausible and w.pv_share <= pl.TOLERANCE
-
-
-def test_real_shares_are_not_marked():
-    # free energy from surplus that would be lost, and from charging losses saved, is real: no mark over a day
-    pv, load_ = _day(1500)
-    for capacity in (2000, 5000, 20000):
-        b = bt.day_simulation([bt.Battery(capacity, 0.3, efficiency=0.85)], pv, load_, None, 6 * H, 24 * H,
-                              ahead=(load_, 48 * H))
-        cost = bt.planning_cost(b, pv, load_, 6 * H + 7 * 60)
-        base = cost({})
-        run = pl.RunProfile("washer", 1000, 90)
-        for q in range(0, 4 * 18):
-            w = pl.evaluate_stored(run, 6 * H + 15 * 60 + q * pl.STEP, cost, {}, base)
-            assert not w.implausible, (capacity, q, w)

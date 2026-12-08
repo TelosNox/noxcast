@@ -120,3 +120,27 @@ def test_a_second_run_counts_the_first_one():
     out = pl.day_plan(runs, pv, load_, {}, 6 * H, 24 * H, bt.planning_cost(b, pv, load_, 6 * H))
     w, d = out["washer"]["today"], out["dryer"]["today"]
     assert w.start != d.start and w.lost_share == 1.0 and d.lost_share == 1.0
+
+
+def _evening(batteries):
+    """A winter evening: no PV over the whole outlook, the batteries low, 300 W load."""
+    pv, load_ = _day(0)
+    def at(now):
+        b = bt.day_simulation(batteries, pv, load_, None, now, 24 * H, ahead=(load_, 48 * H))
+        return pl.day_plan(runs, pv, load_, {}, now, 24 * H, bt.planning_cost(b, pv, load_, now))
+    runs = [pl.RunProfile("dishwasher", 1000, 101), pl.RunProfile("dryer", 1000, 176)]
+    return at
+
+
+def test_in_the_evening_without_pv_no_run_counts_as_free():
+    # the run's part in the passed quarters of the current hour was never simulated and counted as PV: at 19:44
+    # 10 to 17 % of a run showed up as PV share, and the best window always began at the next quarter
+    for batteries in ([bt.Battery(9100, 0.15, min_soc=0.1, efficiency=0.9)],
+                      [bt.Battery(4100, 0.15, min_soc=0.1, efficiency=0.9, unit="a", from_house=True),
+                       bt.Battery(5000, 0.15, min_soc=0.1, efficiency=0.9, unit="b", from_house=True)]):
+        at = _evening(batteries)
+        for minute in (0, 5, 44, 59):
+            for p in at(19 * H + minute * 60).values():
+                assert p["now"].pv_share == 0.0
+                assert p["today"] is None and p["tomorrow"] is None
+

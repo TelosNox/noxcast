@@ -643,18 +643,29 @@ def _by_hour(sim: Simulation) -> Simulation:
     return sim
 
 
+def _with_extra(load: Series, extra: Series | None) -> Series:
+    """Hourly load in quarters plus an extra load that is already in quarters (a planned run)."""
+    quarters = in_quarters(load)
+    for t, wh in (extra or {}).items():
+        quarters[t] = quarters.get(t, 0.0) + wh
+    return quarters
+
+
 def simulate_quarters(battery: Battery, pv: Series, load: Series, now: float, end: float, shape: Shape | None,
-                      caps: Limits | None = None, held_wh: float = 0.0, grid: FeedIn | None = None) -> Simulation:
-    """simulate in quarter hours from hourly pv and load, the PV shaped within each hour; hours as in simulate."""
-    return _by_hour(simulate(battery, in_quarters(pv, shape), in_quarters(load), now, end, _quarter_caps(caps, shape),
-                             held_wh, grid, QUARTER))
+                      caps: Limits | None = None, held_wh: float = 0.0, grid: FeedIn | None = None,
+                      extra: Series | None = None) -> Simulation:
+    """simulate in quarter hours from hourly pv and load, the PV shaped within each hour; hours as in simulate.
+    extra: a load in Wh per quarter start on top (see planning_cost)."""
+    return _by_hour(simulate(battery, in_quarters(pv, shape), _with_extra(load, extra), now, end,
+                             _quarter_caps(caps, shape), held_wh, grid, QUARTER))
 
 
 def simulate_units_quarters(units: list[Unit], pv: Series, load: Series, now: float, end: float, shape: Shape | None,
-                            grid: FeedIn | None = None) -> tuple[dict[str, Simulation], Simulation]:
+                            grid: FeedIn | None = None, extra: Series | None = None
+                            ) -> tuple[dict[str, Simulation], Simulation]:
     """simulate_units in quarter hours, as simulate_quarters. Every system's PV gets the shape of the whole."""
-    per, whole = simulate_units([_quarter_unit(u, shape) for u in units], in_quarters(pv, shape), in_quarters(load),
-                                now, end, grid, QUARTER)
+    per, whole = simulate_units([_quarter_unit(u, shape) for u in units], in_quarters(pv, shape),
+                                _with_extra(load, extra), now, end, grid, QUARTER)
     return {k: _by_hour(v) for k, v in per.items()}, _by_hour(whole)
 
 
@@ -734,28 +745,38 @@ def day_simulation(batteries: list[Battery], pv: Series, load: Series | None,
     return out
 
 
-def replay(battery: dict, pv: Series, load: Series, now: float, until: float) -> Simulation:
-    """The simulation of day_simulation (its result `battery`) again with another load, e.g. with a planned run."""
+def replay(battery: dict, pv: Series, load: Series, now: float, until: float,
+           extra: Series | None = None) -> Simulation:
+    """The simulation of day_simulation (its result `battery`) again with another load, e.g. with a planned run
+    (extra, Wh per quarter start)."""
     shape = battery.get("shape")
     if battery.get("units"):
-        return simulate_units_quarters(battery["units"], pv, load, now, until, shape, battery.get("feed_in"))[1]
+        return simulate_units_quarters(battery["units"], pv, load, now, until, shape, battery.get("feed_in"), extra)[1]
     return simulate_quarters(battery["storage"], pv, load, now, until, shape, battery.get("limits"),
-                             battery.get("held_wh", 0.0), battery.get("feed_in"))
+                             battery.get("held_wh", 0.0), battery.get("feed_in"), extra)
 
 
 def planning_cost(battery: dict, pv: Series, load: Series, now: float):
-    """For planning consumers (plan.Cost): extra load (Wh per hour start) -> grid Wh, lost surplus Wh and the energy
+    """For planning consumers (plan.Cost): extra load (Wh per quarter start) -> grid Wh, lost surplus Wh and the energy
     the battery can still deliver at the end. Runs as far as the 48-hour outlook reaches (then load must cover it),
     else until the charge start: a run that empties the battery tonight but is refilled by tomorrow's surplus costs
-    nothing, one whose energy is still missing at the end costs that energy."""
+    nothing, one whose energy is still missing at the end costs that energy.
+
+    The run goes in by quarter hour, where it really runs. Spread evenly over its hours, the part of a run in the
+    quarters of the current hour that have passed was never simulated and so counted as free: in the evening without
+    any PV a run started just before the full hour showed 10 to 17 % of its energy as PV share."""
     ahead = battery.get("ahead")
     until = ahead.points[-1][0] if ahead is not None and ahead.points else battery["charge_start"]
     storage = battery["storage"]
     deliver = storage.capacity_wh * math.sqrt(max(0.01, min(1.0, storage.efficiency)))
+    first = now - now % QUARTER
+    # the simulation counts only the part of the current quarter after now; a run in it starts at now at the earliest
+    rest = (first + QUARTER - now) / QUARTER
+
 
     def cost(extra: Series) -> tuple[float, float, float]:
-        sim = replay(battery, pv, {t: load.get(t, 0.0) + extra.get(t, 0.0) for t in load.keys() | extra.keys()},
-                     now, until)
+        quarters = {t: (wh / rest if t == first else wh) for t, wh in extra.items() if t >= first}
+        sim = replay(battery, pv, load, now, until, quarters)
         kept = sim.points[-1][1] * deliver if sim.points else 0.0
         return sim.grid_wh, sim.lost_wh, kept
     return cost

@@ -29,7 +29,7 @@ H = 3600.0
 STEP = 900.0                      # start grid and integration step: 15 minutes
 MIN_SHARE = 0.05                  # below this share from surplus no start is recommended as a window
 
-# the battery simulation with an extra load (Wh per hour start): (grid Wh, lost surplus Wh, energy still in the
+# the battery simulation with an extra load (Wh per quarter start): (grid Wh, lost surplus Wh, energy still in the
 # battery at the end in Wh it can deliver); see battery.planning_cost
 Cost = Callable[[Series], tuple[float, float, float]]
 
@@ -79,14 +79,14 @@ def evaluate(run: RunProfile, start: float, surplus: Series, lost: Series) -> Wi
     return Window(start, start + run.minutes * 60, min(1.0, pv / energy), min(1.0, from_lost / energy))
 
 
-def hourly(run: RunProfile, start: float) -> Series:
-    """The run's energy per hour start (Wh), as the hourly battery simulation takes it."""
+def quarters(run: RunProfile, start: float) -> Series:
+    """The run's energy per quarter start (Wh), where it really runs, as the battery simulation steps."""
     out: Series = {}
     t, end = start, start + run.minutes * 60
     while t < end:
-        hour = t - t % H
-        stop = min(end, hour + H)
-        out[hour] = out.get(hour, 0.0) + run.power_w * (stop - t) / H
+        quarter = t - t % STEP
+        stop = min(end, quarter + STEP)
+        out[quarter] = out.get(quarter, 0.0) + run.power_w * (stop - t) / H
         t = stop
     return out
 
@@ -99,7 +99,7 @@ def evaluate_stored(run: RunProfile, start: float, cost: Cost, planned: Series,
                     base: tuple[float, float, float]) -> Window:
     """Shares of a run starting at `start` from the battery simulation: base is the cost with the runs planned
     before (planned) and without this one."""
-    grid, lost, kept = cost(_add(planned, hourly(run, start)))
+    grid, lost, kept = cost(_add(planned, quarters(run, start)))
     energy = run.energy_wh or 1.0
     taken = max(grid - base[0], 0.0) + max(base[2] - kept, 0.0)
     pv = min(max(1.0 - taken / energy, 0.0), 1.0)
@@ -152,7 +152,7 @@ def plan_stored(runs: list[RunProfile], cost: Cost, now: float, earliest: float,
         best = best_window(run, {}, {}, earliest, latest_end, score)
         out[run.name] = {"now": score(now), "best": best}
         if best is not None:                      # the planned run is part of the load for the next ones
-            planned = _add(planned, hourly(run, best.start))
+            planned = _add(planned, quarters(run, best.start))
     return out
 
 

@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.10.0b5] - 2026-12-12
+
 ### Added
 - A repair says when the grid power sensor has given no long-term statistics for days (no state class, excluded from
   the recorder, or stopped): learning then cannot tell when a system held PV back or a full battery cut it, and

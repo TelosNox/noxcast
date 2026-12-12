@@ -108,6 +108,7 @@ def merge(history: PvHistory, store: Mapping[str, list]) -> PvHistory:
     stats = {kind: {s: dict(v) for s, v in series.items()}
              for kind, series in zip(STATS, (history.power, history.power_min, history.power_max))}
     sets = {kind: dict(getattr(history, kind)) for kind in KINDS}
+    frozen_held = {sid: {float(t) for f in entries for t in f["hours"].get("held", ())} for sid, entries in store.items()}
     for sid, entries in store.items():
         if not entries:
             continue
@@ -130,7 +131,10 @@ def merge(history: PvHistory, store: Mapping[str, list]) -> PvHistory:
                     series.update({t: v / factor for t, v in _from_days(kinds.get(kind, {})).items()})
     return PvHistory(stats["mean"], stats["min"], stats["max"], history.factors, history.air_temp,
                      history.satellite_ghi, sets["full"], sets["charge"], sets["held"], sets["unsure"],
-                     history.snowfall, output=sets["output"])
+                     history.snowfall, output=sets["output"],
+                     # a frozen hour is named by the reason it was frozen with: only live gaps stay apart
+                     no_grid={sid: frozenset(gaps & sets["held"].get(sid, frozenset()) - frozen_held.get(sid, set()))
+                              for sid, gaps in history.no_grid.items()})
 
 
 def prune(store: dict[str, list], oldest: float) -> None:

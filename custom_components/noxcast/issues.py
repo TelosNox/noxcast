@@ -24,6 +24,7 @@ SYSTEM_LIMIT_SUGGESTION = "system_limit_suggestion_"  # + system id; fixable (re
 BATTERY_WITHOUT_PV = "battery_without_pv_"  # + battery subentry id
 UNENTERED_SOC = "unentered_soc"       # old state-of-charge sensors no battery has (systems.drop_old_soc)
 GRID_SENSOR_NEEDED = "grid_sensor_needed"  # a system may hold PV back, only the grid power shows when (held_systems)
+GRID_WITHOUT_STATISTICS = "grid_without_statistics"  # learning reads the grid sensor, which has no statistics
 # only the hints that are configuration errors for sure, as the panel's "Check" badge: direction and season
 # can come from shade as well, so they stay in the panel and the diagnostics
 CERTAIN_HINTS = {"dark", "peak", "high"}
@@ -144,6 +145,9 @@ def wanted_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> dict[str, t
         out[UNENTERED_SOC] = (ir.IssueSeverity.WARNING, {"sensors": ", ".join(unentered)})
     if held := held_systems(entry):
         out[GRID_SENSOR_NEEDED] = (ir.IssueSeverity.WARNING, {"systems": ", ".join(held)})
+    # every hour it should judge then counts only as "at least this much" (installation.missing_grid)
+    if c.grid and c.grid_without_statistics:
+        out[GRID_WITHOUT_STATISTICS] = (ir.IssueSeverity.WARNING, {"sensor": c.grid})
     for sid, suggested in limit_suggestions(entry).items():
         arr = c.arrays[sid]
         out[LIMIT_SUGGESTION + sid] = (ir.IssueSeverity.WARNING,

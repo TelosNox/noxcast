@@ -65,6 +65,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Noxcast
         "exclusions": coordinator.exclusions,
         # limits seen in the measurements, and the levels the user answered "There is no limit" to (plateau.py)
         "limits": coordinator.limits,
+        # per battery the upper limit from its entity at each change, by which learning judges past hours
+        "charge_limits": coordinator.limit_log,
         "last_learning": coordinator.last_learning.isoformat() if coordinator.last_learning else None,
         "last_learning_error": coordinator.last_learning_error,
         "forecast_archive": coordinator.forecast_archive,

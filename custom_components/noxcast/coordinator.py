@@ -695,7 +695,12 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             log = kept.get("log") if kept.get("entity") == entity else None
             if not log:
                 log = await self._async_limit_history(entity, now)
-            new = {"entity": entity, "log": inst.log_limit(log, now, value, oldest)}
+            # stamped when the entity changed, not at this update: the hour of the change goes by the new limit
+            # too. After a restart last_changed is the start, never before what was already recorded
+            changed_at = min(state.last_changed.timestamp(), now)
+            if log:
+                changed_at = max(changed_at, float(log[-1][0]))
+            new = {"entity": entity, "log": inst.log_limit(log, changed_at, value, oldest)}
             if new != kept:
                 self.limit_log[bid] = new
                 changed = True
@@ -1639,7 +1644,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                 if s not in full:
                     full[s] = fc.curtailed_hours(
                         {s.sensor: hourly.get(s.sensor) or {}}, {s.sensor: recent.get(s.sensor) or {}},
-                        [live[s.sensor]] if s.sensor in live else [], s.full_pct, now)
+                        [live[s.sensor]] if s.sensor in live else [], s.full_at, now)
                 if s.charger and s not in at_max:
                     at_max[s] = {t - t % 3600 for t, w in charging.get(s.charger.sensor, {}).items()
                                  if s.charger.at_max(w)}

@@ -163,12 +163,19 @@ def test_sensor_roles_rows_and_diagnostics():
                      ("sensor.soc2", "battery_soc", "")]
     state = SimpleNamespace(state="12", attributes={"unit_of_measurement": "W"},
                             last_updated=datetime(2026, 7, 1, tzinfo=timezone.utc))
-    row = views.sensor_row("sensor.pv1", "pv", "Roof", state, [{"start": A}, {"start": A + H}], True, 720)
+    now = datetime(2026, 7, 1, 2, 30, tzinfo=timezone.utc)
+    row = views.sensor_row("sensor.pv1", "pv", "Roof", state, [{"start": A}, {"start": A + H}], True, 720, now)
     assert row == {"entity_id": "sensor.pv1", "role": "pv", "owner": "Roof", "state": "12", "unit": "W",
-                   "state_class": None, "statistics": True, "coverage": 0.003, "first": "2026-06-30T22:00:00+00:00",
+                   "state_class": None, "statistics": True, "coverage": 0.5, "first": "2026-06-30T22:00:00+00:00",
                    "updated": "2026-07-01T00:00:00+00:00"}
-    row = views.sensor_row("sensor.x", "pv", "Roof", None, [{"start": datetime(2026, 7, 1, tzinfo=timezone.utc)}], False, 720)
+    row = views.sensor_row("sensor.x", "pv", "Roof", None, [{"start": datetime(2026, 7, 1, tzinfo=timezone.utc)}], False, 720, now)
     assert row["state"] is None and row["coverage"] is None and row["first"] == "2026-07-01T00:00:00+00:00"
+    # a sensor added 12 days ago with all its hours is complete, one older than the window is measured over the window
+    rows = [{"start": datetime(2026, 6, 19, 2, tzinfo=timezone.utc) + timedelta(hours=h)} for h in range(288)]
+    assert views.sensor_row("sensor.new", "pv", "Roof", state, rows, True, 720, now)["coverage"] == 1.0
+    old = datetime(2026, 5, 1, tzinfo=timezone.utc)
+    assert views.sensor_row("sensor.old", "pv", "Roof", state, [{"start": old.timestamp() + i * 3600} for i in range(360)],
+                            True, 720, now)["coverage"] == 0.5
     arc = {"2026-07-01": {"hours": {str(int(A)): {"ghi": 0.0, "forecast": {}, "actual": {}}}}, "2026-07-02": {"hours": {}}}
     entry = views.diagnostics_entry(
         "Noxcast", weather_models=["icon"], data=data(weather_fetched=datetime(2026, 7, 1, tzinfo=timezone.utc)),

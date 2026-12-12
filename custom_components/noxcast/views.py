@@ -356,16 +356,20 @@ def sensor_roles(arrays: dict, house_load: str | None, consumers: dict, batterie
 
 
 def sensor_row(entity_id: str, role: str, owner: str, state, rows: list[dict], has_statistics: bool,
-               expected_hours: int) -> dict:
+               max_hours: int, now: datetime) -> dict:
     """One sensor: its state (state, attributes, last_updated or None) and hourly statistics coverage."""
     first = rows[0]["start"] if rows else None
+    # counted from the sensor's first hour in the window: a sensor added a week ago is complete, not at 23 %
+    if first is not None:
+        first_ts = first.timestamp() if hasattr(first, "timestamp") else float(first)
+        max_hours = max(1, min(max_hours, int((now.timestamp() - first_ts) // 3600)))
     return {
         "entity_id": entity_id, "role": role, "owner": owner,
         "state": state.state if state else None,
         "unit": state.attributes.get("unit_of_measurement") if state else None,
         "state_class": state.attributes.get("state_class") if state else None,
         "statistics": has_statistics,
-        "coverage": round(len(rows) / expected_hours, 3) if has_statistics else None,
+        "coverage": round(min(1.0, len(rows) / max_hours), 3) if has_statistics else None,
         "first": (first.isoformat() if hasattr(first, "isoformat") else _iso(first)) if first else None,
         "updated": state.last_updated.isoformat() if state else None,
     }

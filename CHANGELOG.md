@@ -7,6 +7,11 @@ breaking changes.
 
 ## Unreleased
 
+### Fixed
+- The data quality view warned that statistics were only partly there for sensors added in the last 30 days, for
+  example "only 41 %" for a sensor running since 12 days. Their share now counts from the sensor's first hour, so a
+  new sensor with all its hours shows 100 %.
+
 ## [0.10.0b5] - 2026-12-12
 
 ### Added

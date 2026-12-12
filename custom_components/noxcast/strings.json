@@ -664,8 +664,8 @@
       "description": "These systems may hold PV back: {systems}. They follow the house load or zero export without a battery to take the rest, or the household's feed-in limit. Only the power at the grid connection shows when they did. Without it, Noxcast cannot tell held-back PV from shade and may learn it as shade.\n\nIf the household in fact feeds in freely, set its feed-in rule to *Free* instead (integration page → ⋮ → Reconfigure). Otherwise such a device regulates by a meter at the grid connection, so the value exists. Select it as *Grid power* in the household's settings (integration page → ⋮ → Reconfigure). If a system feeds the rest in anyway, set that as its deviation from the feed-in rule."
     },
     "grid_without_statistics": {
-      "title": "The grid power sensor has no statistics",
-      "description": "The *Grid power* sensor {sensor} has no long-term statistics in Home Assistant. Learning reads it to tell when a system held PV back; without its values every such hour counts only as \"at least this much\", and shade is hardly learned there.\n\nThe sensor needs a state class (measurement) and must not be excluded from the recorder. Long-term statistics start once both hold; this repair goes away after the next nightly learning run."
+      "title": "The grid power sensor gives no statistics",
+      "description": "The *Grid power* sensor {sensor} has given no long-term statistics in Home Assistant for days. Learning reads it to tell when a system held PV back or a full battery cut it; without its values such hours count only as \"at least this much\" or stay out, and shade is hardly learned there.\n\nThe sensor needs a state class (measurement) and must not be excluded from the recorder. This repair goes away at the next nightly learning run or restart after its statistics are back."
     },
     "no_arrays": {
       "title": "Noxcast has no PV array yet",

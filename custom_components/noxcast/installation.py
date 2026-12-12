@@ -245,7 +245,8 @@ class Installation:
         the grid sensor's statistics, or before it was recorded) in which the array's system may have held PV
         back, the safe side as in full_at_ceiling. A system following the load may have in each of them: only the
         grid shows the load. At the feed-in limit only where the household's PV could reach it: the export never
-        exceeds the PV. peak: the household's PV per period (W, the sum of its sensors' maxima); without it, or
+        exceeds the PV. A battery discharging into the grid or PV Noxcast does not know could; both are rare
+        enough to accept against keeping these hours exact. peak: the household's PV per period (W, the sum of its sensors' maxima); without it, or
         for a period it lacks, every gap counts."""
         if array not in self.held:
             return set()

@@ -157,6 +157,11 @@ def installation_of(entry: ConfigEntry, max_soc: dict[str, float] | None = None,
                       bool(entry.data.get(CONF_GRID)), limit_log)
 
 
+# days without any grid statistic after which the grid sensor counts as silent (a repair): long enough that a
+# recorder outage or an update does not raise it, short enough to catch a sensor that stopped
+GRID_SILENT_DAYS = 3
+
+
 def _household_peak(power: dict, power_max: dict, factors: dict[str, float]) -> dict[float, float]:
     """Per hour the sum of the PV sensors' hourly maxima in W (the mean where there is no maximum): no export of
     the household can exceed it (installation.missing_grid)."""
@@ -267,7 +272,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         # battery subentry -> {"entity": its entity, "log": [[time, %], ...]} at each change of an upper limit that comes from an entity
         # (installation.log_limit): learning judges past hours by the limit that held then. Kept by Noxcast, since the
         # recorder keeps an entity's states only for days and a number entity has no long-term statistics
-        # the grid sensor is set and read, but has no statistics at all (last full learning run; issues.py)
+        # the grid sensor is set and read, but gave no statistics for GRID_SILENT_DAYS (_grid_silent; issues.py)
         self.grid_without_statistics = False
         self._limit_store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.charge_limits")
         self.limit_log: dict[str, list] = {}
@@ -393,6 +398,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         if set(self.learned) != set(self.arrays) or (self.house_load and self.load_profile is None):
             self.config_entry.async_create_background_task(self.hass, self.async_learn(), "noxcast initial learning")
         self.config_entry.async_create_background_task(self.hass, self._async_record_fine(), "noxcast 5-minute archive")
+        self.config_entry.async_create_background_task(self.hass, self._async_check_grid(), "noxcast grid statistics")
 
     async def _async_nightly(self, _now: datetime) -> None:
         await self._async_record_fine()
@@ -943,20 +949,41 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             self._output_hours, installation, power, power_max, factors, charging, fine, days)
         charge = {sid: frozenset(m) for sid, (_, m, _) in blocked.items()}
         unsure = {sid: frozenset(u) for sid, (_, _, u) in blocked.items() if u}
-        # with the grid sensor an hour without its value may count as held back too (installation.missing_grid)
-        peak = _household_peak(power, power_max, factors)
+        # with the grid sensor an hour without its value may count as held back too (installation.missing_grid);
+        # the household's PV includes the frozen sensors of swapped devices, which fed in before their swap
+        frozen = {sid: f for sid, f in self.frozen.items() if sid in self.arrays}
+        merged = sw.merge(ln.PvHistory(power, power_min, power_max, factors), frozen)
+        peak = _household_peak(merged.power, merged.power_max, merged.factors)
         gaps = {sid: frozenset(installation.missing_grid(
                     sid, grid_low, {t for s in self.arrays[sid].sensors for t in power.get(s, {})}, peak))
                 for sid in self.arrays if sid in installation.held and self.grid}
         held = {sid: frozenset(installation.held_hours(sid, grid_low)) | gaps.get(sid, frozenset())
                 for sid in self.arrays if sid in installation.held}
         if start_given is None:
-            # a grid sensor without any statistics leaves every such hour a lower bound: a repair says so
-            self.grid_without_statistics = bool(self.grid and installation.needs_grid() and not grid_low)
+            self.grid_without_statistics = self._grid_silent(installation, grid_low, now.timestamp())
         history = ln.PvHistory(power, power_min, power_max, factors, air_temp, satellite_ghi, full, charge, held,
                                unsure, snowfall, output=output, no_grid={s: g for s, g in gaps.items() if g})
-        history = sw.merge(history, {sid: f for sid, f in self.frozen.items() if sid in self.arrays})
+        history = sw.merge(history, frozen)
         return history, [(e["start"], e["end"]) for e in self.exclusions]
+
+    def _grid_silent(self, installation: inst.Installation, grid_low: dict[float, float], now: float) -> bool:
+        """Whether learning reads the grid sensor but it gave no statistics for GRID_SILENT_DAYS (no state class,
+        excluded from the recorder, or stopped): every hour it should judge is then a gap (issues.py)."""
+        if not self.grid or not installation.needs_grid():
+            return False
+        return not any(t >= now - GRID_SILENT_DAYS * 86400 for t in grid_low)
+
+    async def _async_check_grid(self) -> None:
+        """The grid sensor's statistics of the last days at the start, so that the repair holds before the next
+        learning run, which would otherwise be the first to set it."""
+        installation = self._installation_now()
+        now = dt_util.utcnow().timestamp()
+        try:
+            low = await self._async_grid_low(installation, dt_util.utc_from_timestamp(now - GRID_SILENT_DAYS * 86400))
+        except Exception as err:  # noqa: BLE001 – learning checks again
+            _LOGGER.debug("Grid statistics unavailable: %s", err)
+            return
+        self.grid_without_statistics = self._grid_silent(installation, low, now)
 
     async def async_hour_tables(self, only: str | None = None) -> dict[str, dict]:
         """Per learned array (or only that one) every daylight hour with its status and reasons (databasis.py), for

@@ -285,7 +285,7 @@ async def ws_diagnostics(hass: HomeAssistant, connection: websocket_api.ActiveCo
             _LOGGER.debug("Statistics for diagnostics unavailable: %s", err)
             meta, stats = {}, {}
         sensors = [views.sensor_row(entity_id, role, owner, hass.states.get(entity_id), stats.get(entity_id, []),
-                                    entity_id in meta, DIAG_DAYS * 24) for entity_id, role, owner in roles]
+                                    entity_id in meta, DIAG_DAYS * 24, now) for entity_id, role, owner in roles]
         entries.append(views.diagnostics_entry(
             entry.title, weather_models=c.weather_models, data=c.data, last_learning=c.last_learning,
             learning_seconds=c.last_learning_seconds, backtest_seconds=(c.pv_backtest or {}).get("seconds"),

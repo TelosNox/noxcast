@@ -145,16 +145,18 @@ def measured_wh(actual: Series, running: tuple[float, float, float] | None, day_
 
 
 def curtailed_hours(hourly: dict[str, dict[float, float | None]], recent: dict[str, dict[float, float | None]],
-                    live: list[float], soc_full: float, now: float) -> set[float]:
+                    live: list[float], soc_full: float | Callable[[float], float], now: float) -> set[float]:
     """Today's hour starts in which the PV was possibly curtailed: the highest state of charge reached soc_full.
 
     The same criterion as learning (model.usable_samples) and the archive's curtailed flag. hourly: hourly
     maxima since midnight; recent: 5-minute maxima since the previous hour, since hourly statistics come a
-    few minutes after the hour; live: the current states, which count for the running hour.
+    few minutes after the hour; live: the current states, which count for the running hour. soc_full: a level, or
+    the level per hour start where the upper limit changed during the day (installation.Store.full_at).
     """
-    hours = {t for t, v in highest(hourly).items() if v >= soc_full}
-    hours |= {t - t % 3600 for t, v in highest(recent).items() if v >= soc_full}
-    if live and max(live) >= soc_full:
+    full = soc_full if callable(soc_full) else (lambda _t: soc_full)
+    hours = {t for t, v in highest(hourly).items() if v >= full(t)}
+    hours |= {t - t % 3600 for t, v in highest(recent).items() if v >= full(t - t % 3600)}
+    if live and max(live) >= full(now - now % 3600):
         hours.add(now - now % 3600)
     return hours
 

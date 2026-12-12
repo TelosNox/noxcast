@@ -40,6 +40,11 @@ def test_curtailed_hours_from_the_highest_state_of_charge():
     # the live state counts for the running hour
     assert DAY_START + 12 * 3600 in fc.curtailed_hours({}, {}, [80.0, 95.0], 95.0, now)
     assert fc.curtailed_hours({}, {}, [], 95.0, now) == set()
+    # an upper limit lowered at 11:00 to 85 %: each hour goes by the level that held then
+    level = lambda t: 95.0 if t < DAY_START + 11 * 3600 else 85.0  # noqa: E731
+    assert fc.curtailed_hours(hourly, recent, [86.0], level, now) == {
+        DAY_START + 9 * 3600, DAY_START + 10 * 3600, DAY_START + 11 * 3600, DAY_START + 12 * 3600}
+    assert fc.curtailed_hours({"soc1": {DAY_START + 9 * 3600: 90.0}}, {}, [], level, now) == set()
 
 
 def test_today_actual_takes_the_just_ended_and_running_hour_from_5_minute_values():

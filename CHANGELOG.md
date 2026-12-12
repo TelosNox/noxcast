@@ -18,15 +18,15 @@ breaking changes.
   of the modules) goes in as the output limit of its system.
 
 ### Fixed
-- In the evening, flexible consumers no longer show a PV share without any PV. With a battery, the part of a run in
-  the current hour was spread evenly over the whole hour, and the quarters already past were never counted: a run
-  started at 19:44 showed 10 to 17 % of its energy as *PV share now* and *Best window today*, and the best window
-  always began at the next quarter hour. A run now counts by quarter hour, where it really runs.
+- With a battery, flexible consumers showed a PV share in the evening without any PV: a run started at 19:44 showed
+  10 to 17 % as *PV share now* and *Best window today*, and the best window always began at the next quarter hour.
+  Both now count the run in the quarter hours it really runs, so without PV the share is 0 %.
 - A battery whose upper limit comes from an entity (for example a charge limit an automation lowers to 80 % in
   summer) was judged full by today's limit for the whole history. Hours in which it was full at an earlier, lower
   limit and curtailed PV could be learned as shade. Noxcast now records each change of that limit, starting from the
-  states the recorder still holds, and judges each past hour by the limit that held then. Hours before the oldest
-  known value go by that value.
+  states the recorder still holds, and judges each past hour by the limit that held then, also today's hours in the
+  correction during the day. Hours before the oldest known value go by that value. The diagnostics list the
+  recorded limits.
 - With the grid sensor, an hour without a grid value (a gap in its statistics, or before it was recorded) now counts
   as "at least this much" for a system that follows the load without a battery or follows the feed-in limit, as it
   already did for a full battery. Before, such hours were learned as exact, and PV held back in them could be

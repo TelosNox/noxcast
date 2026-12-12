@@ -454,7 +454,9 @@ not types of their own. Independent devices are systems of their own, side by si
   tab shows per setting "exact", "simplified" or "not yet" (`systems.effects`). What the migration cannot derive is
   asked through a repair; until answered it computes as before.
 
-## System swap (planned)
+## System swap
+
+Status: built (#356–#366), in use since the maintainer's own device switch in December 2026.
 
 The modules stay, the device they feed changes (a new inverter, compact device or battery system), and the old
 device's integration is deleted with its entities. Learning is recomputed every night from Home Assistant's
@@ -581,10 +583,6 @@ taken as stored, the fixed-limit bounds are computed per segment with that segme
   map and hold-out error of the run without a swap within its noise, and the scaled efficiency for the new segment.
   Swap dates in winter and summer, for the seasonal bias of the ratio.
 - The real swap of the maintainer's two systems runs as a pre-release through at least one nightly learning run.
-
-- Until the swap exists, a user whose new device is already running keeps the old sensors in Noxcast: the
-  forecast goes on with what was learned, the 5-minute archive of the old sensors is kept, and the swap is later
-  dated back to the first hour of the new device.
 
 Open: an array that moves to another system in the swap (a different topology); a change of wiring (string MPPT
 to micro-inverters, a different number of sensors), after which the old shading map fits less and the old

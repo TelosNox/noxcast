@@ -91,6 +91,18 @@ def test_a_sensor_that_stays_runs_on_live_after_the_swap():
     assert sw.segments([frozen])[0].device is False
 
 
+def test_only_live_hours_without_a_grid_value_keep_their_name_after_a_swap():
+    gap_before, gap_after = DAY0 + 12 * 3600, RESUME + 12 * 3600
+    frozen = sw.freeze(SITE, "roof", before(), ln.Segment(SWAP, RESUME, ("old",)))
+    live = after()
+    gaps = frozenset({gap_before, gap_after})
+    live = ln.PvHistory(live.power, live.power_min, live.power_max, live.factors, full=live.full,
+                        held={"roof": gaps}, no_grid={"roof": gaps})
+    merged = sw.merge(live, {"roof": [frozen]})
+    # before the swap the frozen hour sets hold, which had no such gap
+    assert merged.no_grid["roof"] == {gap_after} and merged.held["roof"] == {gap_after}
+
+
 def test_prune_keeps_the_learning_window():
     frozen = sw.freeze(SITE, "roof", before(), ln.Segment(SWAP, RESUME, ("old",)))
     store = {"roof": [frozen]}

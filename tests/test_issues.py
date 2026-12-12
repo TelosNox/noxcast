@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
 import custom_components.noxcast as noxcast
+from custom_components.noxcast import coordinator as co
 from custom_components.noxcast import installation, issues, repairs
 from custom_components.noxcast import systems as sy
 from custom_components.noxcast.const import DOMAIN
@@ -100,6 +101,22 @@ async def test_a_grid_sensor_without_statistics_is_reported(hass: HomeAssistant)
     # once learning found its statistics, the repair goes
     issues.async_update_issues(hass, _entry(grid="sensor.grid"))
     assert issues.GRID_WITHOUT_STATISTICS not in _ids(hass)
+
+
+def test_the_household_peak_and_a_silent_grid_sensor():
+    power = {"a": {0.0: 0.3, 3600.0: 0.5}, "b": {3600.0: 200.0}}
+    # the maximum where there is one, else the mean; each sensor in W by its factor
+    assert co._household_peak(power, {"a": {0.0: 0.4}, "b": {3600.0: 300.0}}, {"a": 1000.0}) == {
+        0.0: 400.0, 3600.0: 800.0}
+    built = installation.build({"bal": ["pv.b"]}, {}, sy.systems_of({
+        "b": ("system", "Balcony", {"name": "Balcony", "template": "inverter", "regulation": "load"}),
+        "bal": ("array", "Balcony", {"system": "b"})}), {}, "free")
+    now, day = 10 * 86400.0, 86400.0
+    c = SimpleNamespace(grid="sensor.grid")
+    assert co.NoxcastCoordinator._grid_silent(c, built, {now - day: 50.0}, now) is False
+    # statistics that stopped days ago count as silent, also with older values
+    assert co.NoxcastCoordinator._grid_silent(c, built, {now - 5 * day: 50.0}, now) is True
+    assert co.NoxcastCoordinator._grid_silent(SimpleNamespace(grid=None), built, {}, now) is False
 
 
 async def test_an_ignored_issue_stays_ignored_while_it_holds(hass: HomeAssistant) -> None:

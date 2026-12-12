@@ -8,6 +8,9 @@ breaking changes.
 ## Unreleased
 
 ### Added
+- A repair says when the grid power sensor has no long-term statistics (no state class, or excluded from the
+  recorder): learning then cannot tell when a system held PV back, and those hours count only as "at least this
+  much".
 - A repair asks for the grid power sensor where a system may hold PV back without it being visible otherwise: it
   follows the house load or zero export without a battery, or follows the feed-in limit. Without the sensor, the hours
   in which it held PV back may be learned as shade.
@@ -28,9 +31,10 @@ breaking changes.
   states the recorder still holds, and judges each past hour by the limit that held then. Hours before the oldest
   known value go by that value.
 - With the grid sensor, an hour without a grid value (a gap in its statistics, or before it was recorded) now counts
-  as "at least this much" for a system that follows the load without a battery or follows the feed-in limit, as it
-  already did for a full battery. Before, such hours were learned as exact, and PV held back in them could be
-  learned as shade.
+  as "at least this much" for a system that follows the load without a battery, as it already did for a full
+  battery. Under a feed-in limit it counts so only where the PV could have reached the limit; below that the export
+  cannot have, and the hour stays exact. Before, such hours were learned as exact, and PV held back in them could be
+  learned as shade. The hour table names them *no grid value*.
 
 ## [0.10.0b4] - 2026-12-06
 

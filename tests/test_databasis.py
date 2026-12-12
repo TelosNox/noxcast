@@ -58,6 +58,13 @@ def test_status_agrees_with_what_learning_used():
     assert reasons[START + 9 * 86400 + 11 * 3600][1] == ("at_limit",)
 
 
+def test_an_hour_without_a_grid_value_is_named_apart_from_a_held_back_one():
+    held, gap = START + 3 * 86400 + 11 * 3600, START + 3 * 86400 + 12 * 3600
+    history = _history(_power(), held={"a": frozenset({held, gap})}, no_grid={"a": frozenset({gap})})
+    reasons = ln.hour_reasons(SITE, _arr(), history, [])
+    assert reasons[held][1] == ("held_back",) and reasons[gap][1] == ("no_grid",)
+
+
 def test_table_lists_daylight_hours_with_the_model_split():
     power = _power()
     history = _history(power, full={"a": frozenset({START + 2 * 86400 + 12 * 3600})})

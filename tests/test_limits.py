@@ -734,6 +734,12 @@ def test_hours_with_the_export_at_the_feed_in_limit_count_as_at_least():
     assert built.held_hours("bal", low) == {3600.0, 7200.0, 10800.0}
     plain = inst.build({"roof": ["pv.r"]}, {}, systems, {}, "limited")
     assert plain.held_hours("roof", low) == set() and "roof" not in plain.held
+    # an hour without a grid value counts only where the household's PV could reach the limit: the export never
+    # exceeds it; the balcony follows the load, so every gap may hide a held-back hour there
+    hours, peak = [14400.0, 18000.0, 21600.0], {14400.0: 5000.0, 18000.0: 6100.0}
+    assert built.missing_grid("roof", low, hours, peak) == {18000.0, 21600.0}
+    assert built.missing_grid("bal", low, hours, peak) == set(hours)
+    assert built.held_hours("roof", low, hours, peak) == {10800.0, 18000.0, 21600.0}
 
 
 def test_two_balancing_devices_curtail_only_when_neither_battery_takes_more():

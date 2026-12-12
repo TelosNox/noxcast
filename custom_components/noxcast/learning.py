@@ -121,6 +121,9 @@ class PvHistory:
     # per array the hour starts in which an output limit with a battery below it was reached: the PV less the charge
     # came to the limit (installation.output_hours); a lower bound like a fixed limit
     output: dict[str, frozenset[float]] = field(default_factory=dict)
+    # of held, the hour starts that count only because the grid sensor has no value for them
+    # (installation.missing_grid): the same lower bound, named apart in the hour table
+    no_grid: dict[str, frozenset[float]] = field(default_factory=dict)
     # the same at the 5-minute archive's periods (fine_history), whose clear periods prove light to the shading map
     # (model.Proofs); None without the archive
     fine: PvHistory | None = None
@@ -493,8 +496,9 @@ def hour_reasons(site: Site, arr: ArrayConfig, history: PvHistory,
                              left={k: v for k, v in left.items() if v})
     output = history.output.get(sid, frozenset())
     limit = floor_hours(arr, history, site) | {t for t in reasons if t - t % HOUR in output}
+    gaps = history.no_grid.get(sid, frozenset())
     bounds = {"at_limit": None, "charging_max": history.charge.get(sid, frozenset()),
-              "held_back": history.held.get(sid, frozenset())}
+              "held_back": history.held.get(sid, frozenset()) - gaps, "no_grid": gaps}
     result = {}
     for t, why in reasons.items():
         hour = t - t % HOUR

@@ -14,12 +14,13 @@ from custom_components.noxcast.const import DOMAIN
 
 
 def _entry(arrays=None, learned=None, ok=True, soc=None, grid=None, batteries=None, limits=None, sensor_limits=None,
-           systems=None, data=None):
+           systems=None, data=None, no_stats=False):
     arrays = arrays or {}
     systems = systems or {}
     batteries = {**(batteries or {}), **{f"soc{i}": {"soc_sensor": s} for i, s in enumerate(soc or [])}}
     c = SimpleNamespace(arrays=arrays, learned=learned or {}, last_update_success=ok, house_load=None,
                         consumers={}, batteries=batteries or {}, grid=grid, systems=systems,
+                        grid_without_statistics=no_stats,
                         installation=installation.build({sid: a.sensors for sid, a in arrays.items()}, sensor_limits,
                                                         systems=systems),
                         limits=limits or {"detected": {}, "dismissed": {}})
@@ -90,6 +91,15 @@ async def test_a_system_that_may_hold_pv_back_asks_for_the_grid_sensor(hass: Hom
     plain = sy.systems_of({k: v for k, v in subs.items() if k in ("r", "roof")})
     issues.async_update_issues(hass, _entry(systems=plain, data={"feed_in_mode": "free"}))
     assert issues.GRID_SENSOR_NEEDED not in _ids(hass)
+
+
+async def test_a_grid_sensor_without_statistics_is_reported(hass: HomeAssistant) -> None:
+    issues.async_update_issues(hass, _entry(grid="sensor.grid", no_stats=True))
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issues.GRID_WITHOUT_STATISTICS)
+    assert issue.translation_placeholders == {"sensor": "sensor.grid"}
+    # once learning found its statistics, the repair goes
+    issues.async_update_issues(hass, _entry(grid="sensor.grid"))
+    assert issues.GRID_WITHOUT_STATISTICS not in _ids(hass)
 
 
 async def test_an_ignored_issue_stays_ignored_while_it_holds(hass: HomeAssistant) -> None:

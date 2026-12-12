@@ -157,6 +157,20 @@ def installation_of(entry: ConfigEntry, max_soc: dict[str, float] | None = None,
                       bool(entry.data.get(CONF_GRID)), limit_log)
 
 
+def _household_peak(power: dict, power_max: dict, factors: dict[str, float]) -> dict[float, float]:
+    """Per hour the sum of the PV sensors' hourly maxima in W (the mean where there is no maximum): no export of
+    the household can exceed it (installation.missing_grid)."""
+    peak: dict[float, float] = {}
+    for sensor, means in power.items():
+        factor, highs = factors.get(sensor, 1.0), power_max.get(sensor) or {}
+        for t, mean in means.items():
+            w = highs.get(t)
+            w = mean if w is None else w
+            if w is not None:
+                peak[t] = peak.get(t, 0.0) + max(w * factor, 0.0)
+    return peak
+
+
 def weather_days(forecast_days: int) -> int:
     """Days to ask Open-Meteo for. It counts days in UTC, so the last local day would end after its data west
     of UTC, and east of UTC in the hours after local midnight: one more day keeps it complete. The PV forecast
@@ -253,6 +267,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         # battery subentry -> {"entity": its entity, "log": [[time, %], ...]} at each change of an upper limit that comes from an entity
         # (installation.log_limit): learning judges past hours by the limit that held then. Kept by Noxcast, since the
         # recorder keeps an entity's states only for days and a number entity has no long-term statistics
+        # the grid sensor is set and read, but has no statistics at all (last full learning run; issues.py)
+        self.grid_without_statistics = False
         self._limit_store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.charge_limits")
         self.limit_log: dict[str, list] = {}
 
@@ -901,7 +917,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         start: from when (default: the whole learning history); archives: also fetch the temperature and
         satellite archives, which only learning needs; record: see _async_archives.
         """
-        start = start or now - timedelta(days=365 * HISTORY_YEARS)
+        start_given, start = start, start or now - timedelta(days=365 * HISTORY_YEARS)
         sensor_ids = sorted({s for a in self.arrays.values() for s in a.sensors})
         factors = await async_power_factors(self.hass, sensor_ids)
         self._factors = factors
@@ -927,12 +943,18 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             self._output_hours, installation, power, power_max, factors, charging, fine, days)
         charge = {sid: frozenset(m) for sid, (_, m, _) in blocked.items()}
         unsure = {sid: frozenset(u) for sid, (_, _, u) in blocked.items() if u}
-        # with the grid sensor an hour without its value counts as held back too (installation.held_hours)
-        held = {sid: frozenset(installation.held_hours(
-                    sid, grid_low, {t for s in self.arrays[sid].sensors for t in power.get(s, {})} if self.grid else ()))
+        # with the grid sensor an hour without its value may count as held back too (installation.missing_grid)
+        peak = _household_peak(power, power_max, factors)
+        gaps = {sid: frozenset(installation.missing_grid(
+                    sid, grid_low, {t for s in self.arrays[sid].sensors for t in power.get(s, {})}, peak))
+                for sid in self.arrays if sid in installation.held and self.grid}
+        held = {sid: frozenset(installation.held_hours(sid, grid_low)) | gaps.get(sid, frozenset())
                 for sid in self.arrays if sid in installation.held}
-        history = ln.PvHistory(power, power_min, power_max, factors,
-                               air_temp, satellite_ghi, full, charge, held, unsure, snowfall, output=output)
+        if start_given is None:
+            # a grid sensor without any statistics leaves every such hour a lower bound: a repair says so
+            self.grid_without_statistics = bool(self.grid and installation.needs_grid() and not grid_low)
+        history = ln.PvHistory(power, power_min, power_max, factors, air_temp, satellite_ghi, full, charge, held,
+                               unsure, snowfall, output=output, no_grid={s: g for s, g in gaps.items() if g})
         history = sw.merge(history, {sid: f for sid, f in self.frozen.items() if sid in self.arrays})
         return history, [(e["start"], e["end"]) for e in self.exclusions]
 
@@ -1586,7 +1608,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         soc_ids = installation.soc_sensors()
         low = await self._async_grid_low_today(installation, day_start, now)
         # today's hours without a grid value count as held back only where today's grid power was read at all
-        hours = range(int(day_start), int(now - now % 3600) + 1, 3600) if low else ()
+        # whole UTC hours, as the statistics key them: a day may start at :30 (UTC+5:30)
+        hours = range(int(-(-day_start // 3600) * 3600), int(now - now % 3600) + 1, 3600) if low else ()
         held = {sid: installation.held_hours(sid, low, hours) for sid in self.arrays if sid in installation.held}
         charging = await self._async_charging_today(installation, day_start)
         for sid, hours in (await self._async_output_today(installation, day_start, charging)).items():

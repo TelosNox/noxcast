@@ -33,6 +33,8 @@ hold a limit. The chain of ceilings (docs/concept.md, Installation model) decide
 """
 from __future__ import annotations
 
+import math
+
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -227,15 +229,31 @@ class Installation:
     # cannot be judged: every full hour counts
     after: Mapping[str, float | None] = field(default_factory=dict)
 
-    def held_hours(self, array: str, grid_low: Mapping[float, float], hours: Iterable[float] = ()) -> set[float]:
+    def held_hours(self, array: str, grid_low: Mapping[float, float], hours: Iterable[float] = (),
+                   peak: Mapping[float, float] | None = None) -> set[float]:
         """Period starts in which the array's system may have held PV back: the household's lowest grid import
         (W, export negative) in the period fell below the array's threshold (for a low load, or the export
-        reached the feed-in limit). hours: the periods to judge where the grid power is measured; one of them
-        without a grid value counts too, the safe side as in full_at_ceiling (a gap in the grid sensor's
-        statistics, or hours before it was recorded)."""
+        reached the feed-in limit), and the periods without a grid value that may have (missing_grid)."""
         if array not in self.held:
             return set()
-        return {t for t, w in grid_low.items() if w < self.held[array]} | {t for t in hours if t not in grid_low}
+        return ({t for t, w in grid_low.items() if w < self.held[array]}
+                | self.missing_grid(array, grid_low, hours, peak))
+
+    def missing_grid(self, array: str, grid_low: Mapping[float, float], hours: Iterable[float],
+                     peak: Mapping[float, float] | None = None) -> set[float]:
+        """Of hours, the periods to judge where the grid power is measured, those without a grid value (a gap in
+        the grid sensor's statistics, or before it was recorded) in which the array's system may have held PV
+        back, the safe side as in full_at_ceiling. A system following the load may have in each of them: only the
+        grid shows the load. At the feed-in limit only where the household's PV could reach it: the export never
+        exceeds the PV. peak: the household's PV per period (W, the sum of its sensors' maxima); without it, or
+        for a period it lacks, every gap counts."""
+        if array not in self.held:
+            return set()
+        gaps = {t for t in hours if t not in grid_low}
+        threshold = self.held[array]
+        if threshold >= 0 or peak is None:
+            return gaps
+        return {t for t in gaps if peak.get(t, math.inf) >= -threshold}
 
     def full_at_ceiling(self, array: str, hours: Iterable[float], grid_low: Mapping[float, float]) -> Hours:
         """The hours with a full battery (blocked) in which the array's PV may have been curtailed: those in which

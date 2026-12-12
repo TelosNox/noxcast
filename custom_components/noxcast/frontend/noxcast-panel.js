@@ -155,7 +155,7 @@ const TEXT = {
       dayStatus: { used: "verwendet", lower_bound: "begrenzt", left_out: "ausgelassen" },
       dayStep: { clear: "klarer Himmel", clouds: "Wolken", shade: "Schatten", reflection: "Reflexion", direction: "Richtung", heat: "Temperatur" },
       dayKt: "Satellit {v} klar", dayTemp: "{v} °C", daySnow: "Schneefall {v} cm",
-      reason: { before_use: "vor Inbetriebnahme", negative: "negativer Messwert", battery_full: "Akku voll", maybe_charging: "Akku lädt vielleicht", no_output: "kein Ertrag am Tag", snow: "Schnee", excluded: "ausgeschlossen", at_limit: "an der Leistungsgrenze", charging_max: "Akku lädt mit voller Leistung", held_back: "PV zurückgehalten" },
+      reason: { before_use: "vor Inbetriebnahme", negative: "negativer Messwert", battery_full: "Akku voll", maybe_charging: "Akku lädt vielleicht", no_output: "kein Ertrag am Tag", snow: "Schnee", excluded: "ausgeschlossen", at_limit: "an der Leistungsgrenze", charging_max: "Akku lädt mit voller Leistung", held_back: "PV zurückgehalten", no_grid: "kein Netzwert" },
       anomaly: {
         battery_matches: "„Akku voll“ an {n} Tagen, obwohl die Gruppe lieferte, was das Modell erwartet: {v} dieser Stunden innerhalb von 5 %, bei den verwendeten Stunden nur {u} (am deutlichsten am {d}). Der Akku hat dort offenbar nicht begrenzt, etwa weil die Anlage dann einspeist; dem Lernen fehlen diese Stunden unnötig. Prüfe die Schwelle „Akku voll“ im Haupteintrag oder die Zuordnung zum System.",
         above_clear: "In {n} Stunden mit ruhigem Himmel lieferte die Gruppe deutlich mehr, als das gelernte Modell bei klarem Himmel ohne Schatten zulässt (bis zum {v}-Fachen, am {d}). Immer zur selben Tageszeit: Prüfe die Ausrichtung; den ganzen Tag: Peakleistung oder Einheit des Sensors.",
@@ -273,7 +273,7 @@ const TEXT = {
       dayStatus: { used: "used", lower_bound: "capped", left_out: "left out" },
       dayStep: { clear: "clear sky", clouds: "clouds", shade: "shade", reflection: "reflection", direction: "direction", heat: "temperature" },
       dayKt: "satellite {v} clear", dayTemp: "{v} °C", daySnow: "snowfall {v} cm",
-      reason: { before_use: "before commissioning", negative: "negative reading", battery_full: "battery full", maybe_charging: "battery may be charging", no_output: "no output that day", snow: "snow", excluded: "excluded", at_limit: "at the power limit", charging_max: "battery charging at full power", held_back: "PV held back" },
+      reason: { before_use: "before commissioning", negative: "negative reading", battery_full: "battery full", maybe_charging: "battery may be charging", no_output: "no output that day", snow: "snow", excluded: "excluded", at_limit: "at the power limit", charging_max: "battery charging at full power", held_back: "PV held back", no_grid: "no grid value" },
       anomaly: {
         battery_matches: "“Battery full” on {n} days although the array delivered what the model expects: {v} of these hours within 5 %, against only {u} of the used hours (most clearly on {d}). The battery did not seem to hold it back, for example because the installation exports then; learning lost these hours for nothing. Check the “battery full” threshold in the main entry or the system the array belongs to.",
         above_clear: "In {n} hours under a calm sky the array delivered clearly more than the learned model allows under a clear sky without shade (up to {v} times, on {d}). Always at the same time of day: check the orientation; all day: the peak power or the sensor's unit.",

@@ -14,8 +14,9 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.event import async_call_later, async_track_time_change
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -32,6 +33,7 @@ from .const import (
     CONF_HOUSE_LOAD, CONF_BASE_LOAD, CONF_GRID, CONF_GRID_INVERT, CONF_DAY_TYPE, CONF_POWER_SENSOR, CONF_TIMING, SUBENTRY_CONSUMER,
     CONF_ELAPSED_TIME, CONF_ENERGY_SENSOR, CONF_REMAINING_TIME, ENERGY_UNIT_FACTORS, MINUTE_FACTORS,
     CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_CAPACITY, CONF_EFFICIENCY, CONF_MAX_CHARGE, CONF_MAX_DISCHARGE,
+    CONF_PLAN_ENTITY,
     CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
     CONF_FEED_IN_MODE, CONF_MIN_SOC, CONF_MIN_SOC_ENTITY, CONF_RESERVE, CONF_SOC_SENSOR, SUBENTRY_BATTERY, CONF_SYSTEM, CONF_OUTPUT_LIMIT, CONF_REGULATION, CONF_RUN_MINUTES, CONF_RUN_POWER, CONF_KIND, CONF_START_SHARE,
     COMPARE_COOLDOWN, COMPARE_DAYS, COMPARE_PAUSE, WEATHER_MODEL_OPTIONS,
@@ -265,6 +267,11 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self._frozen_ok = False
         self.battery_log: dict[str, dict] = {}       # local date -> the morning's battery prediction
         self.battery_capacity: dict[str, dict] = {}  # battery subentry -> what it shows (battery.learn_capacity)
+        # battery subentry -> its plan's entity and state: ok, unavailable, invalid (with "where"), mixed (with "unit")
+        self.plan_status: dict[str, dict] = {}
+        # what the last refresh gave the battery simulation, so a changed plan is computed again without the weather
+        self._surplus_inputs: tuple | None = None
+        self._cancel_replan = None
         # power limits seen in the measurements (plateau.py): {"detected": {sensor: Plateau.as_dict()}, "systems":
         # {system: Plateau.as_dict()} (output limits on the sum), "dismissed_systems": {system: W},
         # "dismissed": {sensor: W the user said is no limit}}; only suggested, see issues.py
@@ -387,11 +394,80 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         entry.async_on_unload(async_track_time_change(
             self.hass, self._async_scheduled_refresh, minute=UPDATE_MINUTES, second=0))
         entry.async_on_unload(async_at_started(self.hass, self._async_started))
+        if plans := sorted({d[CONF_PLAN_ENTITY] for d in self.batteries.values() if d.get(CONF_PLAN_ENTITY)}):
+            entry.async_on_unload(async_track_state_change_event(self.hass, plans, self._on_plan_change))
+            entry.async_on_unload(self._stop_replan)
         entry.async_on_unload(self._cancel_weather_retry)
         entry.async_on_unload(self._drop_day_table)
 
     async def _async_scheduled_refresh(self, _now: datetime) -> None:
         await self.async_refresh()
+
+    @callback
+    def _on_plan_change(self, event: Event[EventStateChangedData]) -> None:
+        """A plan changed: computed again at once, a template that renders twice in a row only once."""
+        old, new = event.data["old_state"], event.data["new_state"]
+        if old is not None and new is not None and old.state == new.state and \
+                old.attributes.get("plan") == new.attributes.get("plan"):
+            return
+        self._stop_replan()
+        self._cancel_replan = async_call_later(self.hass, 2, self._async_replan)
+
+    @callback
+    def _stop_replan(self) -> None:
+        if self._cancel_replan is not None:
+            self._cancel_replan()
+            self._cancel_replan = None
+
+    async def _async_replan(self, _now: datetime) -> None:
+        """The battery simulation again with the current plans and level, on the last forecast (no weather fetch)."""
+        self._cancel_replan = None
+        if self.data is None or self._surplus_inputs is None:
+            return
+        runs, day_end, ahead = self._surplus_inputs
+        now = dt_util.utcnow().timestamp()
+        if now >= day_end:                    # the next refresh starts the new day
+            return
+        await self.hass.async_add_executor_job(
+            fc.surplus, self.data, self.site, self.band, self._battery_units(), runs, now, day_end, self.feed_in, ahead)
+        self._name_battery(self.data.battery)
+        self.async_update_listeners()
+
+    def _name_battery(self, battery: dict | None) -> None:
+        """What the card and the sensors need beyond the simulation: system names, the plans' state."""
+        if not battery:
+            return
+        if battery.get("systems"):
+            battery["system_names"] = {sid: s.name for sid, s in self.systems.items()}
+        if self.plan_status:
+            states = [st["state"] for st in self.plan_status.values()]
+            names = []
+            for st in self.plan_status.values():
+                state = self.hass.states.get(st["entity"])
+                names.append(state.name if state is not None else st["entity"])
+            battery["plan_status"] = {"state": next((x for x in ("invalid", "mixed", "unavailable") if x in states), "ok"),
+                                      "names": list(dict.fromkeys(names))}
+
+    def _plan(self, sid: str, d: dict, now: float) -> tuple[bt.Window, ...]:
+        """The battery's plan from its entity's attribute "plan" (battery.parse_plan); its state in plan_status."""
+        entity = d.get(CONF_PLAN_ENTITY)
+        if not entity:
+            return ()
+        state = self.hass.states.get(entity)
+        if state is None or state.state == STATE_UNAVAILABLE:
+            self.plan_status[sid] = {"entity": entity, "state": "unavailable"}
+            return ()
+        if "plan" not in state.attributes:
+            self.plan_status[sid] = {"entity": entity, "state": "invalid", "where": "plan"}
+            return ()
+        try:
+            plan = bt.parse_plan(state.attributes["plan"], now,
+                                 charge_w=float(d[CONF_MAX_CHARGE]) if d.get(CONF_MAX_CHARGE) else None)
+        except bt.PlanError as err:
+            self.plan_status[sid] = {"entity": entity, "state": "invalid", "where": err.where}
+            return ()
+        self.plan_status[sid] = {"entity": entity, "state": "ok"}
+        return plan
 
     @callback
     def _async_started(self, _hass: HomeAssistant) -> None:
@@ -1232,8 +1308,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             return float(number) if number is not None else default
 
     def _battery_units(self) -> list[bt.Battery]:
-        """The configured batteries with their current state of charge and limits."""
+        """The configured batteries with their current state of charge, limits and plan."""
         units = []
+        now = dt_util.utcnow().timestamp()
+        self.plan_status = {}
         for sid, d in self.batteries.items():
             state = self.hass.states.get(d.get(CONF_SOC_SENSOR) or "")
             try:
@@ -1262,7 +1340,17 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                 # the top-level system: its batteries are one storage, separate systems each their own
                 unit=(system.parent or system.id) if system else None,
                 fixed_w=sy.fixed_power(self.systems[system.parent or system.id]) if system else None,
-                from_house=house))
+                from_house=house, plan=self._plan(sid, d, now)))
+        # the batteries of one system are one storage and follow one plan: different entities leave it out
+        groups: dict[str | None, list[str]] = {}
+        for sid, u in zip(self.batteries, units):
+            groups.setdefault(u.unit, []).append(sid)
+        for key, sids in groups.items():
+            if len({self.batteries[s].get(CONF_PLAN_ENTITY) for s in sids}) > 1:
+                for s in sids:
+                    if s in self.plan_status:
+                        self.plan_status[s] = {**self.plan_status[s], "state": "mixed", "unit": key or ""}
+                units = [replace(u, plan=()) if sid in sids else u for sid, u in zip(self.batteries, units)]
         return units
 
     @staticmethod
@@ -1816,11 +1904,11 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                                                {w.start: w.temp for w in weather})
         result.load = lf.until(load, load_end) if load is not None else None
         runs = [r for sid, c in self.consumers.items() if c.timing == lf.TIMING_FLEXIBLE and (r := self.run_profile(sid))]
+        ahead = (load.hours, horizon) if load is not None else None
+        self._surplus_inputs = (runs, day_end, ahead)
         await self.hass.async_add_executor_job(
-            fc.surplus, result, self.site, self.band, self._battery_units(), runs, now, day_end, self.feed_in,
-            (load.hours, horizon) if load is not None else None)
-        if result.battery and result.battery.get("systems"):
-            result.battery["system_names"] = {sid: s.name for sid, s in self.systems.items()}
+            fc.surplus, result, self.site, self.band, self._battery_units(), runs, now, day_end, self.feed_in, ahead)
+        self._name_battery(result.battery)
         self._log_battery(result.battery, local_now, now)
 
         alt = {m: ({w.start: w.ghi for w in hours}, alt_forecasts[m]) for m, hours in models.items()}

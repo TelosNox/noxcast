@@ -57,6 +57,7 @@ COUPLING_OPTIONS = ("dc", "ac")
 CONF_EFFICIENCY = "efficiency"            # round trip %, empty = default of the coupling
 CONF_MAX_CHARGE = "max_charge_w"
 CONF_MAX_DISCHARGE = "max_discharge_w"
+CONF_PLAN_ENTITY = "plan_entity"         # optional: entity whose attribute "plan" lists grid charging and pauses
 CONF_OUTPUT_LIMIT = "output_limit_w"    # until 1.5 on the battery; now on the system (see below)
 CONF_BATTERY_ARRAY = "array"             # until 1.5: subentry id of the PV array behind the same inverter
 

@@ -308,6 +308,16 @@
                 "efficiency": "Leer = Standard: 95 % vor dem Ausgang eines Geräts mit PV, 90 % am Hausnetz. Wechselrichterverluste stecken schon in den Messwerten.",
                 "max_charge_w": "Leer = keine Grenze. Darüber wird Überschuss eingespeist, obwohl der Akku noch Platz hat."
               }
+            },
+            "plan": {
+              "name": "Plan (Netzladen, Entladepause)",
+              "description": "Optional: was deine Automation mit dem Akku vorhat. Noxcast steuert nichts; es zeigt den Ladestand, der mit dem Plan zu erwarten ist, neben der Prognose ohne Plan.",
+              "data": {
+                "plan_entity": "Plan"
+              },
+              "data_description": {
+                "plan_entity": "Entität mit dem Attribut plan: eine Liste von Fenstern, jedes mit start und end (Zeitpunkt mit Zeitzone) und mode hold (der Akku gibt nichts ab) oder charge (Laden aus dem Netz; optional power_w in W, sonst die max. Ladeleistung, und target_soc in %, sonst die obere Ladegrenze). Siehe README."
+              }
             }
           }
         },
@@ -585,6 +595,15 @@
       },
       "flex_best_tomorrow": {
         "name": "{name} bestes Fenster morgen"
+      },
+      "battery_lowest_soc_48h_plan": {
+        "name": "Akku tiefster Stand mit Plan (48 h)"
+      },
+      "battery_grid_charge_48h_plan": {
+        "name": "Netzladung geplant (48 h)"
+      },
+      "battery_empty_at_plan": {
+        "name": "Akku leer um (mit Plan)"
       }
     },
     "image": {
@@ -748,6 +767,14 @@
     "unentered_soc": {
       "title": "Akku zu diesen Ladestand-Sensoren eintragen",
       "description": "Noxcast hat keine eigene Liste von Akku-Ladestand-Sensoren mehr. Ein Akku gehört jetzt zu seinem System, und solange er voll ist, werden nur die PV-Gruppen beim Lernen ausgelassen, die er abregeln kann. Nach dem Update gehören diese Sensoren zu keinem Akku, der eine PV-Gruppe abregeln kann: **{sensors}**.\n\nTrage unter Einstellungen → Geräte & Dienste → Noxcast den Akku im System ein, in dem er sitzt, mit diesem Sensor als Ladestand, und achte darauf, dass die PV-Gruppen, die er lädt, zu diesem System gehören. Dieser Hinweis verschwindet dann von selbst. Bis dahin zählen Stunden, in denen dieser Akku voll war, beim Lernen, als wäre die PV nicht abgeregelt worden. Gehört der Sensor zu keinem Akku, der PV abregeln kann, ignoriere diesen Hinweis."
+    },
+    "battery_plan_invalid": {
+      "title": "Der Plan des Akkus {name} lässt sich nicht lesen",
+      "description": "Noxcast kann das Attribut *plan* von {entity} an der Stelle **{where}** nicht lesen. Es lässt den ganzen Plan weg und zeigt die Prognose ohne Plan, statt zu raten.\n\nJeder Eintrag braucht start und end als Zeitpunkt mit Zeitzone (z. B. 2026-12-15T02:00:00+01:00), end nach start, und mode hold oder charge. Bei charge sind power_w (W, über 0) und target_soc (0–100) optional; ohne power_w braucht der Akku eine max. Ladeleistung in seinen Einstellungen. Fenster dürfen sich nicht überlappen. Dieser Hinweis verschwindet, sobald sich der Plan lesen lässt."
+    },
+    "battery_plan_mixed": {
+      "title": "Die Akkus von {name} haben verschiedene Pläne",
+      "description": "Noxcast simuliert die Akkus **{batteries}** als einen Speicher, sie folgen deshalb einem Plan. Wähle bei allen dieselbe Plan-Entität oder bei keinem. Bis dahin lässt die Prognose mit Plan ihren Plan weg."
     }
   }
 }

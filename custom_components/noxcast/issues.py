@@ -12,7 +12,7 @@ from homeassistant.helpers import issue_registry as ir
 from . import plateau as pt
 from . import systems as sy
 from . import store, views
-from .const import CONF_BATTERY_POWER, CONF_OUTPUT_LIMIT, DOMAIN
+from .const import CONF_BATTERY_POWER, CONF_OUTPUT_LIMIT, CONF_PLAN_ENTITY, DOMAIN
 from .coordinator import NoxcastConfigEntry
 
 NO_ARRAYS = "no_arrays"
@@ -22,6 +22,8 @@ ARRAY_CHECK = "array_check_"          # + subentry id
 LIMIT_SUGGESTION = "limit_suggestion_"  # + subentry id; fixable (repairs.py)
 SYSTEM_LIMIT_SUGGESTION = "system_limit_suggestion_"  # + system id; fixable (repairs.py)
 BATTERY_WITHOUT_PV = "battery_without_pv_"  # + battery subentry id
+BATTERY_PLAN_INVALID = "battery_plan_invalid_"  # + battery subentry id: its plan cannot be read (battery.parse_plan)
+BATTERY_PLAN_MIXED = "battery_plan_mixed_"  # + system id: batteries of one storage with different plans
 UNENTERED_SOC = "unentered_soc"       # old state-of-charge sensors no battery has (systems.drop_old_soc)
 GRID_SENSOR_NEEDED = "grid_sensor_needed"  # a system may hold PV back, only the grid power shows when (held_systems)
 GRID_WITHOUT_STATISTICS = "grid_without_statistics"  # learning reads the grid sensor, which has no statistics
@@ -120,7 +122,7 @@ def wanted_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> dict[str, t
     if hass.is_running:
         roles = views.sensor_roles(c.arrays, c.house_load, c.consumers, c.batteries, _battery_names(entry))
         # the card's grid and battery power sensors are no inputs of the forecast, so sensor_roles leaves them out
-        shown = [c.grid] + [d.get(CONF_BATTERY_POWER) for d in c.batteries.values()]
+        shown = [c.grid] + [d.get(k) for d in c.batteries.values() for k in (CONF_BATTERY_POWER, CONF_PLAN_ENTITY)]
         ids = {entity_id for entity_id, _, _ in roles} | {e for e in shown if e}
         missing = sorted(e for e in ids if hass.states.get(e) is None)
         if missing:
@@ -139,6 +141,19 @@ def wanted_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> dict[str, t
         system = c.systems.get(subs[sid][2].get("system") or "")
         out[BATTERY_WITHOUT_PV + sid] = (ir.IssueSeverity.WARNING, {"name": subs[sid][1],
                                                                     "system": system.name if system else ""})
+    # a plan Noxcast leaves out rather than guess at; a plan that is only unavailable for now shows in the card
+    names = _battery_names(entry)
+    mixed: dict[str, list[str]] = {}
+    for sid, st in c.plan_status.items():
+        if st["state"] == "invalid":
+            out[BATTERY_PLAN_INVALID + sid] = (ir.IssueSeverity.WARNING, {"name": names.get(sid, ""), "entity": st["entity"],
+                                                                         "where": st["where"]})
+        elif st["state"] == "mixed":
+            mixed.setdefault(st["unit"], []).append(names.get(sid, ""))
+    for unit, batteries in mixed.items():
+        system = c.systems.get(unit)
+        out[BATTERY_PLAN_MIXED + (unit or "none")] = (ir.IssueSeverity.WARNING, {
+            "name": system.name if system else "Noxcast", "batteries": ", ".join(sorted(batteries))})
     # the household's old battery sensors left every array out of learning while full; the update dropped those no
     # battery had, so the hours their battery curtails count in learning until it is entered with its system
     if unentered := sy.unentered_soc(entry.data, subs):
@@ -158,7 +173,8 @@ def wanted_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> dict[str, t
 
 
 def _translation_key(issue_id: str) -> str:
-    for prefix in (ARRAY_CHECK, LIMIT_SUGGESTION, SYSTEM_LIMIT_SUGGESTION, BATTERY_WITHOUT_PV):
+    for prefix in (ARRAY_CHECK, LIMIT_SUGGESTION, SYSTEM_LIMIT_SUGGESTION, BATTERY_WITHOUT_PV, BATTERY_PLAN_INVALID,
+                   BATTERY_PLAN_MIXED):
         if issue_id.startswith(prefix):
             return prefix.rstrip("_")
     return issue_id

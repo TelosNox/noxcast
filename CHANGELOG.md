@@ -7,6 +7,17 @@ breaking changes.
 
 ## Unreleased
 
+### Added
+- Battery plan: an automation that charges the battery from the grid (e.g. at night on a dynamic tariff) or holds it
+  from discharging in cheap hours can tell Noxcast so. Select an entity under the battery's *Plan* whose attribute
+  `plan` lists the windows (`start`, `end`, `mode` `charge` or `hold`, for `charge` optionally `power_w` and
+  `target_soc`). Noxcast still controls nothing: it shows the state of charge to expect with the plan in the card
+  (windows as bands, the level without plan dotted beside it), in the *Battery & surplus* tab and in three new
+  entities, *Battery lowest level with plan (48 h)*, *Planned grid charging (48 h)* and *Battery empty at (with
+  plan)*. All existing battery entities stay without the plan, so an automation that decides on them does not see its
+  own charge. A plan that cannot be read is left out and reported under Repairs.
+- The battery review keeps each day's plan and compares the measured level with the prediction with plan.
+
 ## [0.10.0] - 2026-12-13
 
 All changes since 0.9.0: the pre-releases 0.9.1b1 and 0.10.0b1 to 0.10.0b5 (their single steps are listed in

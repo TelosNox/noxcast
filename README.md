@@ -379,11 +379,56 @@ they hold a value. The system says where the battery sits (see *Battery charges 
 | Belongs to | The system the battery sits in, one battery per system. Empty: the system whose menu it was opened from |
 | Efficiency | Round trip; default 95 % before the output of a device with PV, 90 % at the house grid |
 | Max charge / discharge power | Optional limits; above them surplus goes to the grid or the grid supplies. With the *Charge / discharge power* sensor, hours charging at the maximum count as "at least this much" in learning where PV may be held back (see below) |
+| Plan | Optional: an entity whose attribute `plan` lists what your automation will do with the battery, grid charging and discharge pauses (see below) |
 
 With the *Charge / discharge power* sensor, Noxcast learns every night from the last 120 days what capacity and
 round-trip efficiency the battery shows (three charging and three discharging runs of at least 15 percent points
 since the last change of its capacity or sensors). The learned capacity replaces the entered one in the forecast, since
 an aged battery holds less than its label; an entered efficiency stays. The *Battery & surplus* tab shows both.
+
+**Plan (grid charging, discharge pause).** Noxcast controls nothing. If your automation charges the battery from the
+grid at night or keeps it from discharging in cheap hours, it can tell Noxcast, and the forecast shows the level to
+expect. Select an entity in *Plan*; its attribute `plan` holds a list of windows:
+
+- `start`, `end`: points in time with time zone.
+- `mode`: `hold` (discharge pause: the battery delivers nothing; PV still covers the house load, the rest comes from
+  the grid, and PV surplus still charges) or `charge` (grid charging: the battery charges at a fixed power until the
+  window ends or the target is reached; PV surplus counts first and the grid fills up; the battery delivers nothing in
+  the window).
+- `power_w` (only `charge`, optional): the power in W; without it the *Max. charge power*, which then has to be set.
+- `target_soc` (only `charge`, optional): the target in %; without it the upper limit. A target below the level
+  charges nothing and discharges nothing.
+
+Example: a night charge for a fixed time at full power, kept in two helpers that the charging automation reads as well
+(`input_datetime` with date and time), and a discharge pause at midday:
+
+```yaml
+template:
+  - sensor:
+      - name: "Battery plan"
+        state: "{{ states('input_datetime.grid_charge_start') }}"
+        attributes:
+          plan: >
+            {% set d = today_at('00:00') %}
+            {{ [
+              {'start': (states('input_datetime.grid_charge_start') | as_datetime | as_local).isoformat(),
+               'end': (states('input_datetime.grid_charge_end') | as_datetime | as_local).isoformat(),
+               'mode': 'charge'},
+              {'start': (d + timedelta(hours=11)).isoformat(),
+               'end': (d + timedelta(hours=15)).isoformat(),
+               'mode': 'hold'}
+            ] }}
+```
+
+Past windows and those beyond 48 hours are ignored. A plan that cannot be read (overlapping windows, an unknown
+`mode`, a time without time zone) is left out as a whole and reported under Repairs, rather than guessed at. A changed
+plan is computed again within seconds, without fetching the weather.
+
+Noxcast keeps two forecasts: the battery entities above stay **without** the plan, new ones show it **with** the plan.
+Decide with "without", look with "with": an automation that sets its charge from *Battery lowest level (48 h)* would
+otherwise see its own charge in the number and cancel it. The card draws the windows as bands and the level with plan,
+the one without dotted where it differs; the *Battery & surplus* tab counts with the plan, and its review keeps the
+plan of each day, so a level that went otherwise shows whether the plan was carried out differently.
 
 With an output limit on its system, PV and battery together deliver at most the limit; PV above it can only charge the
 battery. The batteries of one system are simulated as one storage. Separate systems are simulated each on its own,
@@ -465,6 +510,10 @@ display.
   full and surplus is lost, hatched where that happens only with more sun, at P90), P10–P90
   band, a lane per array with shade and reflection periods, hourly weather symbols on top. The chart
   uses the full card width, the scale sits inside it. Hover or tap an hour for its values.
+- **Battery plan** (see [Batteries](#5-batteries-optional-needs-the-house-load-or-a-fixed-base-load)): its windows as
+  bands in the battery strip (grid charging blue, discharge pause hatched), the level with plan as the line and the
+  one without dotted where it differs, in the tooltip the window, the grid charging and both levels. Below the chart:
+  where the plan comes from and its windows still to come, or why the forecast is without it.
 - **Numbers of the day** below the chart: actual, expected, the morning forecast, shade loss and
   tomorrow's forecast.
 
@@ -539,7 +588,12 @@ cannot cover until the PV takes over again; attribute `missing_soc`: the percent
 it, for planning a cheap charge from the grid), **Battery lowest level (48 h)** (attributes `hourly`: the
 expected level at every full hour of the next 48 hours in %, `grid_hourly` and `fed_in_hourly`: per hour the expected
 energy from and into the grid in kWh, `lowest_at`, `until`: earlier when *Forecast days* end
-before). Per flexible consumer: **PV share now**,
+before). With a battery plan also: **Battery lowest level with plan (48 h)** (attributes `levels`: the level every
+quarter hour in %, `grid_charge_hourly`: grid charging per hour in kWh, `lowest_at`, `until`), **Planned grid charging
+(48 h)** (kWh; attribute `charges`: per charge window `grid_kwh` and `soc_end`, the level at its end, to check its
+length against) and **Battery empty at (with plan)** (within 48 hours; attribute `without_plan`). All three carry
+`plan_state` (`ok`, `unavailable`, `invalid`, `mixed`; without a plan that can be read they show the forecast
+without it) and `windows`. Per flexible consumer: **PV share now**,
 **Best window today** and **Best window tomorrow** (start time; attributes `end`, `pv_share`, `lost_share`; unknown
 when no run fits or none gets at least 5 % from surplus) and the binary sensor **Start now**: on while a run started now gets at least the configured PV
 share from surplus and no more than 5 points less than the best window still to come today.
@@ -695,6 +749,8 @@ Noxcast reports problems under Settings → System → Repairs, and removes each
 | Grid power sensor needed | No *Grid power* is set, but a system may hold PV back: it follows the house load or zero export without a battery to take the rest, or follows the feed-in limit. Only the grid power shows when it did; without it, held-back PV may be learned as shade. Such a device regulates by a meter at the grid connection, so select that value as *Grid power*. If the household in fact feeds in freely, set its feed-in rule to *Free* instead |
 | The grid power sensor gives no statistics | The *Grid power* sensor has given no long-term statistics for days, so the hours it should judge count only as "at least this much" or stay out, and shade is hardly learned there. Give it a state class (measurement) and do not exclude it from the recorder |
 | Which PV arrays charge the battery? | A battery charges before the output of a device with PV, but no array belongs to its system (after the update: its former settings did not name its array). Choose its system in those arrays, or change the system to *Battery at the house grid*. Until then it computes as before |
+| The plan of a battery cannot be read | The attribute `plan` of its plan entity is not a list of windows as described under [Batteries](#5-batteries-optional-needs-the-house-load-or-a-fixed-base-load); the notice names the place, e.g. `plan[2].mode`. The plan is left out until it can be read |
+| Batteries with different plans | Batteries of one system are simulated as one storage and follow one plan, but have different plan entities. Select the same one for each, or none |
 | Power seems to be limited | Every power sensor of a PV array without a *Power limit* stayed flat at or near its maximum on at least 3 days of the last 60, at times when the sun would have changed the power, and never went above it. Noxcast suggests that maximum as the limit: *Set limit*, *Other value* (both write it into the array's settings) or *There is no limit* (no more notice until the level moves by more than 5 %). Nothing changes until you answer |
 | System: output seems to be limited | The PV arrays of a system without battery and without *Output limit* stayed flat together at or near their highest sum on at least 3 days of the last 60, in the 5-minute values, at times when the learned clear sky would have changed that sum and lay clearly above it (east and west on one inverter, where no sensor is flat alone). Not for a system that covers the house load or delivers a fixed power. Noxcast suggests that maximum as the system's output limit, as the sensors measure it: *Set output limit*, *Other value* (both write it into the system's settings) or *There is no limit*, as above |
 
@@ -917,7 +973,12 @@ correction, plus the consumers that run now.
   peaks above it do not count as curtailed.
 - The same simulation also runs for the next 48 hours, past the charge start, as far as the PV forecast reaches:
   *Battery lowest level (48 h)*, for tariff and charge planners.
-- The first simulation after 06:00 is kept per day and compared with the measured SOC.
+- With a battery plan the same simulations run once more with its windows: in a discharge pause the battery delivers
+  nothing, in a grid charge window it charges at the window's power, PV first, up to the target or the upper limit,
+  with the round trip as from PV. They give the entities with plan, the card's line and the review; everything else,
+  also the planning of flexible consumers, stays without.
+- The first simulation after 06:00 is kept per day and compared with the measured SOC; with a plan the one with it,
+  and the plan along with it.
 - **Flexible consumers:** without a battery, a run's PV share is the part the surplus (PV above the load) covers.
   With a battery, surplus is not free: what a run takes would otherwise charge the battery, which then runs empty
   earlier. There the battery simulation runs with and without the run over the 48-hour outlook: the PV share is

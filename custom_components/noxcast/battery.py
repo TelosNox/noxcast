@@ -31,10 +31,12 @@ they cannot take it back.
 """
 from __future__ import annotations
 
+import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from statistics import median
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from .const import Series
 
@@ -66,6 +68,139 @@ class Battery:
     unit: str | None = None
     fixed_w: float | None = None      # the system delivers this power regardless of the load (regulation fixed)
     from_house: bool = False          # charges from the household's surplus (a battery at the house grid)
+    plan: tuple[Window, ...] = ()     # what the user's automation will do with it (see Plan below)
+
+
+# Plan: the user's automation tells Noxcast what it will do with a battery, as windows. Noxcast only reads it.
+#   hold: the battery delivers nothing; PV still covers the load, the rest comes from the grid, PV surplus still
+#         charges up to the upper limit.
+#   charge: the battery charges at a fixed power until the window ends or it reaches the target (default: the upper
+#         limit). PV surplus counts first, the grid fills up to the power; the battery delivers nothing in the
+#         window, so what PV does not cover of the load comes from the grid. Charging never discharges.
+# The forecast without plan stays as it was: an automation that decides on the forecast must not see its own
+# decision in it, or it would cancel the charge the forecast with plan shows as enough.
+HOLD, CHARGE = "hold", "charge"
+
+
+@dataclass(frozen=True)
+class Window:
+    start: float
+    end: float
+    mode: str                         # HOLD or CHARGE
+    power_w: float | None = None      # CHARGE: PV and grid together; None = the storage's charge power
+    target: float | None = None       # CHARGE: 0..1, where the grid stops; None = the upper limit
+
+
+class PlanError(ValueError):
+    """A plan that cannot be read; `where` names the place, e.g. plan[2].mode (1-based)."""
+
+    def __init__(self, where: str) -> None:
+        super().__init__(where)
+        self.where = where
+
+
+def _plan_time(value, where: str) -> float:
+    """A point in time with time zone: an ISO string or a datetime."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.strip())
+        except ValueError as err:
+            raise PlanError(where) from err
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        raise PlanError(where)
+    return value.timestamp()
+
+
+def _plan_number(value, where: str, low: float, high: float) -> float:
+    if isinstance(value, bool):
+        raise PlanError(where)
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as err:
+        raise PlanError(where) from err
+    if not low <= number <= high:
+        raise PlanError(where)
+    return number
+
+
+def parse_plan(raw, now: float, horizon: float = AHEAD_HOURS * H, charge_w: float | None = None) -> tuple[Window, ...]:
+    """The windows of a plan attribute that matter from now on, sorted; PlanError for anything it cannot read.
+
+    raw: a list of mappings with start, end, mode and, for charge, the optional power_w and target_soc (percent);
+    a string holding such a list (JSON) is read as well. Past windows and those that start after the horizon are
+    left out; every entry is checked all the same, so a mistake shows before its window comes near. Overlapping
+    windows are an error: which one would hold is a guess. So is a charge window without power_w for a battery
+    without a charge power (charge_w): it would fill the battery at once.
+    """
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError as err:
+            raise PlanError("plan") from err
+    if not isinstance(raw, (list, tuple)):
+        raise PlanError("plan")
+    windows = []
+    for i, entry in enumerate(raw, 1):
+        at = f"plan[{i}]"
+        if not isinstance(entry, Mapping):
+            raise PlanError(at)
+        start, end = _plan_time(entry.get("start"), f"{at}.start"), _plan_time(entry.get("end"), f"{at}.end")
+        if end <= start:
+            raise PlanError(f"{at}.end")
+        mode = entry.get("mode")
+        if mode not in (HOLD, CHARGE):
+            raise PlanError(f"{at}.mode")
+        power = target = None
+        if mode == CHARGE:
+            if entry.get("power_w") is not None:
+                power = _plan_number(entry["power_w"], f"{at}.power_w", 1.0, 1e6)
+            elif not charge_w:
+                raise PlanError(f"{at}.power_w")
+            if entry.get("target_soc") is not None:
+                target = _plan_number(entry["target_soc"], f"{at}.target_soc", 0.0, 100.0) / 100
+        windows.append((i, Window(start, end, mode, power, target)))
+    windows.sort(key=lambda w: w[1].start)
+    for (_, a), (i, b) in zip(windows, windows[1:]):
+        if b.start < a.end:
+            raise PlanError(f"plan[{i}].start")
+    return tuple(w for _, w in windows if w.end > now and w.start < now + horizon)
+
+
+def _in_plan(plan: tuple[Window, ...], a: float, b: float) -> tuple[float, list[tuple[float, Window]]]:
+    """For the period [a, b): the share of it in which the battery may not discharge (any window), and the charge
+    windows with the hours (fraction of an hour) they cover of it."""
+    blocked, charges = 0.0, []
+    for w in plan:
+        lo, hi = max(a, w.start), min(b, w.end)
+        if hi > lo:
+            blocked += (hi - lo) / (b - a)
+            if w.mode == CHARGE:
+                charges.append(((hi - lo) / H, w))
+    return min(blocked, 1.0), charges
+
+
+def _unblocked(limit: float, blocked: float) -> float:
+    """A discharge limit for the part of the period outside the windows (inf times 0 would be nan)."""
+    return 0.0 if blocked >= 1.0 else limit * (1.0 - blocked)
+
+
+def _grid_charge(charges: list[tuple[float, Window]], e: float, e_max: float, cap: float, eta: float,
+                 max_charge_w: float | None, per: float, took: float, span: float) -> float:
+    """Wh from the grid into the battery (before losses) in a period with charge windows.
+
+    took: what PV already charged in the period, which counts against each window's power for the part of the
+    period the window covers; span: the period's length in hours. Each window stops at its target, all of them
+    at the upper limit and at the charge power the battery has left after PV.
+    """
+    left = max_charge_w * per - took if max_charge_w else math.inf
+    grid = 0.0
+    for hours, w in charges:
+        power = w.power_w or max_charge_w
+        allowed = power * hours - took * hours / span if power else math.inf
+        top = min(w.target * cap, e_max) if w.target is not None else e_max
+        room = max(top - e - grid * eta, 0.0) / eta
+        grid += max(min(allowed, room, left - grid), 0.0)
+    return grid
 
 
 @dataclass(frozen=True)
@@ -188,8 +323,14 @@ def combine(batteries: list[Battery]) -> Battery | None:
         values = [getattr(b, attr) for b in known]
         return None if any(v is None for v in values) else sum(values)
 
+    # one storage follows one plan: batteries with different plans (mixed_plans) are simulated without
+    plans = {b.plan for b in known}
     return Battery(cap, weighted("soc"), weighted("max_soc"), weighted("min_soc"), weighted("efficiency"),
-                   power("max_charge_w"), power("max_discharge_w"))
+                   power("max_charge_w"), power("max_discharge_w"), plan=plans.pop() if len(plans) == 1 else ())
+
+
+def without_plan(batteries: list[Battery]) -> list[Battery]:
+    return [replace(b, plan=()) for b in batteries]
 
 
 @dataclass
@@ -204,6 +345,8 @@ class Simulation:
     curtailed_wh: float = 0.0             # of that, curtailed: above the feed-in limit, zero export or an output cap
     charged_wh: float = 0.0               # surplus taken by the battery (before losses)
     grid_wh: float = 0.0                  # load not covered by PV or battery
+    grid_charge_wh: float = 0.0           # charged from the grid in the plan's charge windows (before losses)
+    grid_charges: dict[float, float] = field(default_factory=dict)      # of that per period start (stays per quarter)
     surplus_wh: float = 0.0               # PV above load
     max_soc: float = 0.0
     max_soc_at: float | None = None
@@ -254,6 +397,11 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
         net = (pv.get(t, 0.0) - load.get(t, 0.0)) * share - capped
         surplus = max(net, 0.0) + capped
         hour = {"surplus": round(surplus, 1), "battery": 0.0, "lost": 0.0, "grid": 0.0, "fed_in": 0.0, "curtailed": 0.0}
+        stop = min(t + step, end)
+        blocked, charges = _in_plan(battery.plan, start, stop) if battery.plan else (0.0, [])
+        if battery.plan:
+            hour["grid_charge"] = 0.0
+        take = 0.0
         if surplus > 0:
             sim.surplus_wh += surplus
             room = max(e_max - e, 0.0) / eta                       # surplus the battery can still take
@@ -276,15 +424,25 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
             need = -net
             avail = max(e - e_min, 0.0) * eta                      # load the battery can still cover
             power = caps.discharge.get(t - t % H, battery.max_discharge_w) if caps.discharge else battery.max_discharge_w
-            limit = power * per if power is not None else math.inf
-            give = min(need, avail, limit)
+            limit = _unblocked(power * per if power is not None else math.inf, blocked)
+            # in the plan's windows the battery delivers nothing: only the load of the rest of the period counts
+            give = min(need * (1.0 - blocked), avail, limit)
             e -= give / eta
-            if give < need and avail <= limit:
+            if give < need * (1.0 - blocked) and avail <= limit:
                 sim.empties.append(start + (give / need) * (min(t + step, end) - start))
                 if sim.empty_at is None:
                     sim.empty_at = sim.empties[-1]
             sim.grid_wh += need - give
             hour.update(battery=round(hour["battery"] - give, 1), grid=round(need - give, 1))
+        if charges:
+            grid_in = _grid_charge(charges, e, e_max, cap, eta, battery.max_charge_w, per, take, (stop - start) / H)
+            e += grid_in * eta
+            sim.grid_charge_wh += grid_in
+            if grid_in > 0:
+                sim.grid_charges[t] = grid_in
+            hour.update(battery=round(hour["battery"] + grid_in, 1), grid_charge=round(grid_in, 1))
+            if grid_in > 0 and e >= e_max - 1e-6 and sim.full_at is None:
+                sim.full_at = stop
         point = min(t + step, end)
         sim.points.append((point, e / cap))
         if e / cap > sim.max_soc + 1e-9:
@@ -448,9 +606,12 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         deliverable = [o - c for o, c in zip(own, capped)]
         free = max(pv.get(t, 0.0) * share - sum(own), 0.0)              # PV of systems without a battery
         power, avail = [], []
+        plans = [_in_plan(u.storage.plan, start, stop) if u.storage.plan else (0.0, []) for u in units]
         for i, u in enumerate(units):
             w = u.caps.discharge.get(t - t % H, u.storage.max_discharge_w) if u.caps.discharge else u.storage.max_discharge_w
-            power.append(w * per if w is not None else math.inf)
+            # a window of the plan: the battery delivers nothing, the others share the load as when it is empty
+            power.append(_unblocked(w * per if w is not None else load.get(t, 0.0) * share if plans[i][0] else math.inf,
+                                    plans[i][0]))
             avail.append(max(e[i] - e_min[i], 0.0) * eta[i])
         give_max = [min(a, p) for a, p in zip(avail, power)]
         need = load.get(t, 0.0) * share - free
@@ -477,12 +638,14 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         for i, g in zip(follow, _fill(need, [give_max[i] for i in follow])):
             give[i] = g
         grid_wh = max(need - sum(give[i] for i in follow), 0.0)
-        hours, lost, gone = [], [0.0] * n, [0.0] * n
+        hours, lost, gone, taken = [], [0.0] * n, [0.0] * n, []
         for i, u in enumerate(units):
             sim = sims[u.key]
             surplus = deliverable[i] - from_pv[i] + capped[i]
             hour = {"surplus": round(surplus, 1), "battery": 0.0, "lost": 0.0, "grid": 0.0, "fed_in": 0.0,
                     "curtailed": 0.0}
+            if u.storage.plan:
+                hour["grid_charge"] = 0.0
             took = 0.0
             if surplus > 0:
                 sim.surplus_wh += surplus
@@ -500,6 +663,7 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
                 if sim.empty_at is None:
                     sim.empty_at = stop
             hours.append(hour)
+            taken.append(took)
         out += sum(gone)
         to_house = 0.0                                                  # taken by batteries at the house grid
         left = [0.0] * n                                                # what a full one at the house grid lets go
@@ -511,6 +675,7 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
                     e[i] += w * eta[i]
                     sims[units[i].key].charged_wh += w
                     hours[i]["battery"] = round(hours[i]["battery"] + w, 1)
+                    taken[i] += w
                     to_house += w
             out -= to_house
             # full: its room, not its charge power, ended what it took while surplus still leaves the house
@@ -523,6 +688,20 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
                     left[i] = out / len(full)
         fed = grid.fed_in(t - t % H, out, per) if out > 0 else 0.0
         lost_sum = sum(lost)
+        # the plan's charge windows: the grid fills up after PV, which counts first
+        grid_in = [0.0] * n
+        for i, u in enumerate(units):
+            if plans[i][1]:
+                grid_in[i] = _grid_charge(plans[i][1], e[i], e_max[i], caps_wh[i], eta[i], u.storage.max_charge_w, per,
+                                          taken[i], (stop - start) / H)
+                e[i] += grid_in[i] * eta[i]
+                sim = sims[u.key]
+                sim.grid_charge_wh += grid_in[i]
+                if grid_in[i] > 0:
+                    sim.grid_charges[t] = grid_in[i]
+                hours[i].update(battery=round(hours[i]["battery"] + grid_in[i], 1), grid_charge=round(grid_in[i], 1))
+                if grid_in[i] > 0 and e[i] >= e_max[i] - 1e-6 and sim.full_at is None:
+                    sim.full_at = stop
         sent = [g + x for g, x in zip(gone, left)]
         for i, u in enumerate(units):
             sim, hour = sims[u.key], hours[i]
@@ -551,17 +730,22 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         leaves = out + curtailed_capped
         surplus = sum(max(deliverable[i] - from_pv[i], 0.0) + capped[i] for i in range(n)) + max(free - load.get(t, 0.0) * share, 0.0)
         whole.surplus_wh += surplus
-        whole.charged_wh += sum(max(h["battery"], 0.0) for h in hours)
+        whole.charged_wh += sum(max(h["battery"] - h.get("grid_charge", 0.0), 0.0) for h in hours)
         whole.lost_wh += leaves
         whole.fed_in_wh += fed
         whole.curtailed_wh += leaves - fed
         whole.grid_wh += grid_wh
+        whole.grid_charge_wh += sum(grid_in)
+        if sum(grid_in) > 0:
+            whole.grid_charges[t] = sum(grid_in)
         if leaves > 0.5 and whole.lost_from is None:
             whole.lost_from = start
         whole.hours[t] = {"surplus": round(surplus, 1), "battery": round(sum(h["battery"] for h in hours), 1),
                           "lost": round(leaves, 1), "grid": round(grid_wh, 1), "fed_in": round(fed, 1),
                           "curtailed": round(leaves - fed, 1),
                           "soc": round(sum(x for x in e) / sum(caps_wh), 4)}
+        if any(u.storage.plan for u in units):
+            whole.hours[t]["grid_charge"] = round(sum(grid_in), 1)
         t += step
     for sim in sims.values():
         if sim.full_at is not None and sim.max_soc_at is not None and sim.full_at < sim.max_soc_at:
@@ -686,9 +870,12 @@ def day_simulation(batteries: list[Battery], pv: Series, load: Series | None,
     shape: how the PV of each hour spreads over its quarters (shape_of the quarter-hour forecast). The simulation runs
     in quarter hours: a battery that gets full at 11:40 is full then, and the morning's first surplus starts within
     the hour. Results stay per hour, the levels (points) per quarter.
+    With a plan on any battery, "plan" holds the same simulation with it: {"sim", "systems", "ahead"} (see Plan above);
+    everything else is without, also "storage" and "units", which the what-if and the consumer planning replay.
     """
     if not batteries or load is None:
         return None
+    planned, batteries = batteries, without_plan(batteries)
     storage = combine(batteries)
     if storage is None:
         return None
@@ -706,13 +893,14 @@ def day_simulation(batteries: list[Battery], pv: Series, load: Series | None,
     # independent systems are simulated each on its own; one system (or all batteries without one) stays one storage
     several = len({b.unit for b in batteries if b.capacity_wh > 0 and b.soc is not None}) > 1
 
-    def run(pv_: Series, arrays: dict[str, Series], load_: Series, until: float,
-            caps_: Limits) -> tuple[Simulation, dict[str, Simulation] | None, dict[float, float]]:
+    def run(pv_: Series, arrays: dict[str, Series], load_: Series, until: float, caps_: Limits,
+            bats: list[Battery] = batteries) -> tuple[Simulation, dict[str, Simulation] | None, dict[float, float]]:
         """The simulation, each system's (None for one storage) and the surplus lost per hour with a full battery."""
         if not several:
-            one = simulate_quarters(storage, pv_, load_, now, until, shape, caps_, held, grid)
+            one = simulate_quarters(storage if bats is batteries else combine(bats), pv_, load_, now, until, shape,
+                                    caps_, held, grid)
             return one, None, lost_when_full(one, storage.max_soc)
-        units = units_of(batteries, arrays, hours, charging)
+        units = units_of(bats, arrays, hours, charging)
         per, whole = simulate_units_quarters(units, pv_, load_, now, until, shape, grid)
         # full per system: one full system loses its surplus even while the average level is below its limit; what
         # is lost then is what leaves the house, since a battery at the house grid may still take a full one's surplus
@@ -726,8 +914,19 @@ def day_simulation(batteries: list[Battery], pv: Series, load: Series | None,
     if systems is not None:
         out["systems"] = systems
         out["units"] = units_of(batteries, pv_arrays, hours, charging)     # for what-if runs (views.battery_entry)
-    if ahead and (until := min(now + AHEAD_HOURS * H, ahead[1])) > now:
+    until = min(now + AHEAD_HOURS * H, ahead[1]) if ahead else now
+    if ahead and until > now:
         out["ahead"] = run(pv, pv_arrays, ahead[0], until, caps)[0]
+    # the plan each storage follows: "" for one storage, else per system; batteries of one storage with different
+    # plans follow none (combine), so only the windows a storage follows count
+    plans = ({u.key: u.storage.plan for u in units_of(planned, pv_arrays, hours, charging)} if several
+             else {"": (combine(planned) or storage).plan})
+    if any(plans.values()):
+        p_sim, p_systems, _ = run(pv, pv_arrays, load, start, caps, planned)
+        windows = sorted({w for p in plans.values() for w in p}, key=lambda w: (w.start, w.end, w.mode))
+        out["plan"] = {"sim": p_sim, "systems": p_systems, "windows": windows, "plans": plans}
+        if ahead and until > now:
+            out["plan"]["ahead"] = run(pv, pv_arrays, ahead[0], until, caps, planned)[0]
     if band_hours:
         # the same simulation with PV at P10 and at P90: how much surplus is lost, and when full, in a weak and a strong case
         sims = []
@@ -930,12 +1129,31 @@ def prediction(sim: Simulation, storage: Battery, made: float, day_end: float, u
             "max": storage.max_soc, "min": storage.min_soc}
 
 
+def window_charges(sim: Simulation, windows: list[Window]) -> list[tuple[Window, float, float | None]]:
+    """Per window of the plan: Wh charged from the grid in it (before losses) and the level at its end."""
+    return [(w, sum(wh for t, wh in sim.grid_charges.items() if w.start - QUARTER < t < w.end), sim.soc_at(w.end)
+             if sim.points and sim.points[0][0] <= w.end <= sim.points[-1][0] else None) for w in windows]
+
+
+def window_dict(w: Window) -> dict:
+    return {"start": w.start, "end": w.end, "mode": w.mode, "power_w": w.power_w,
+            "target_soc": round(w.target * 100, 1) if w.target is not None else None}
+
+
 def remember(log: dict[str, dict], day: date, battery: dict, now: float) -> dict[str, dict] | None:
-    """The log with the day's first prediction (see day_simulation) added and old days dropped; None if it has one."""
+    """The log with the day's first prediction (see day_simulation) added and old days dropped; None if it has one.
+
+    With a plan the prediction is the one with it, which is what Noxcast expects; the plan is kept with it, so a
+    battery that went otherwise shows whether the plan was carried out differently."""
     key = day.isoformat()
     if key in log:
         return None
-    log = {**log, key: prediction(battery["sim"], battery["storage"], now, battery["day_end"], battery["charge_start"])}
+    planned = battery.get("plan")
+    pred = prediction(planned["sim"] if planned else battery["sim"], battery["storage"], now, battery["day_end"],
+                      battery["charge_start"])
+    if planned:
+        pred["plan"] = [window_dict(w) for w in planned["windows"]]
+    log = {**log, key: pred}
     oldest = (day - timedelta(days=PREDICTION_DAYS)).isoformat()
     return {k: v for k, v in log.items() if k >= oldest}
 

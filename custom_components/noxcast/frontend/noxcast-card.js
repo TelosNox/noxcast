@@ -30,14 +30,20 @@ const TEXT = {
     full: "voll", load: "Hauslast", soc: "Akku-Ladestand", lost: "Schattenverlust",
     noData: "Noch keine Noxcast-Daten", kwh: "kWh", actual: "Ist", expected: "erwartet", morning: "Prognose",
     import: "Bezug", export: "Einspeisung",
-    lg: { actual: "Ist", expected: "Erwartung", forecast: "Prognose", load: "Hauslast", deficit: "Last über PV", band: "Spanne P10–P90",
+    plan: { from: "Plan aus", charge: "Netzladen", hold: "Entladepause", to: "auf", gridIn: "Netz → Akku", bare: "ohne Plan",
+      off: { unavailable: "Plan nicht verfügbar: Prognose ohne Plan", invalid: "Plan nicht lesbar (siehe Reparaturen): Prognose ohne Plan",
+        mixed: "Verschiedene Pläne in einem Speicher (siehe Reparaturen): Prognose ohne Plan" } },
+    lg: { plan: "Plan", actual: "Ist", expected: "Erwartung", forecast: "Prognose", load: "Hauslast", deficit: "Last über PV", band: "Spanne P10–P90",
       loss: "Schattenverlust", bat: "Akku", lost: "voll, Überschuss verfällt",
       risk: "voll bei mehr Sonne" } },
   en: { pv: "PV", home: "Home", grid: "Grid", battery: "Battery", tomorrow: "tomorrow", shade: "shade",
     full: "full", load: "House load", soc: "Battery level", lost: "Lost to shade",
     noData: "No Noxcast data yet", kwh: "kWh", actual: "Actual", expected: "expected", morning: "forecast",
     import: "Import", export: "Export",
-    lg: { actual: "actual", expected: "expected", forecast: "forecast", load: "house load", deficit: "load above PV", band: "range P10–P90",
+    plan: { from: "Plan from", charge: "Grid charging", hold: "Discharge pause", to: "to", gridIn: "Grid → battery", bare: "without plan",
+      off: { unavailable: "Plan unavailable: forecast without plan", invalid: "Plan cannot be read (see Repairs): forecast without plan",
+        mixed: "Different plans in one storage (see Repairs): forecast without plan" } },
+    lg: { plan: "Plan", actual: "actual", expected: "expected", forecast: "forecast", load: "house load", deficit: "load above PV", band: "range P10–P90",
       loss: "lost to shade", bat: "battery", lost: "full, surplus lost",
       risk: "full with more sun" } },
 };
@@ -445,6 +451,9 @@ class NoxcastCard extends HTMLElement {
       svg { display: block; width: 100%; height: auto; overflow: visible; }
       .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--secondary-text-color); }
       .legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+      .plan { display: flex; flex-wrap: wrap; gap: 4px 6px; padding-top: 6px; font-size: 11px; }
+      .plan span { padding: 2px 8px; border-radius: 10px; background: var(--secondary-background-color, rgba(0,0,0,0.05)); white-space: nowrap; }
+      .plan b { font-weight: 500; }
       .legend svg { width: 16px; height: 10px; display: inline-block; }
       .legend rect { rx: 4px; }
       .ax { font-size: calc(8px * min(var(--nx-scale, 1), 1.2)); fill: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
@@ -931,15 +940,19 @@ class NoxcastCard extends HTMLElement {
     // battery: measured level so far, simulated with expected PV and load until the end of the chart
     const S0 = Ly + 4, Sh = 44, ys = (f) => S0 + Sh - Math.max(0, Math.min(1, f)) * Sh;
     const bat = this._show("battery") ? m.battery : null;
-    let batSvg = "", sim = null;
+    let batSvg = "", sim = null, planned = null, bare = null;
+    const shown = { charge: false, hold: false };          // the plan's bands in view, for the legend
     const warned = { lost: false, risk: false };
     if (bat) {
       const srv = this._data.today && this._data.today.battery;
       if (srv) {                                   // Noxcast's simulation (batteries configured in the integration)
         bat.max = srv.max; bat.min = srv.min;
-        const pts = tsRows(srv.points, "soc");
+        // with a plan the line is the course Noxcast expects, the one without it is drawn beside where it differs
+        planned = srv.plan && srv.plan.points ? srv.plan : null;
+        const pts = tsRows(planned ? planned.points : srv.points, "soc");
+        if (planned) bare = tsRows(srv.points, "soc");
         const lostRows = srv.lost ? tsRows(srv.lost, "wh", "p90") : [];
-        sim = { points: pts, full: srv.full, lost: new Map(lostRows.map(([t, wh, p90]) => [t, [wh, p90]])), at: (ts) => {
+        sim = { points: pts, full: planned ? planned.full : srv.full, lost: new Map(lostRows.map(([t, wh, p90]) => [t, [wh, p90]])), at: (ts) => {
           if (!pts.length) return null;
           if (ts <= pts[0][0]) return pts[0][1];
           for (let i = 1; i < pts.length; i++) if (pts[i][0] >= ts) return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * (ts - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0] || 1);
@@ -969,7 +982,28 @@ class NoxcastCard extends HTMLElement {
       const lostClip = fut.length > 1 ? spans(lostWh) : "", riskClip = fut.length > 1 ? spans(riskWh) : "";
       const futArea = fut.length > 1 ? `${line(fut)} L${fut[fut.length - 1][0].toFixed(1)},${S0 + Sh} L${fut[0][0].toFixed(1)},${S0 + Sh} Z` : "";
       warned.lost = !!lostClip; warned.risk = !!riskClip;
-      batSvg = `<rect x="${X0}" y="${S0}" width="${X1 - X0}" height="${Sh}" rx="8" fill="${P.rail}"></rect>
+      // the plan's windows as bands in the strip, the level without plan dotted where it differs
+      let planSvg = "";
+      if (planned) {
+        const t = this._t.plan;
+        for (const w of planned.windows || []) {
+          const a = Math.max(w.start, t0, now), b = Math.min(w.end, t1);
+          if (b <= a) continue;
+          shown[w.mode] = true;
+          const xa = x(a), xb = x(b), label = w.mode === "charge" ? `${t.charge}${w.target_soc !== null ? ` → ${Math.round(w.target_soc)} %` : ""}` : t.hold;
+          planSvg += `<rect x="${xa.toFixed(1)}" y="${S0}" width="${(xb - xa).toFixed(1)}" height="${Sh}" fill="${w.mode === "charge" ? P.grid : "url(#nx-hold)"}" fill-opacity="${w.mode === "charge" ? 0.18 : 1}"></rect>
+            ${xb - xa > 46 ? `<text x="${((xa + xb) / 2).toFixed(1)}" y="${S0 + 9}" text-anchor="middle" font-size="9" fill="${w.mode === "charge" ? P.grid : "var(--secondary-text-color)"}">${esc(label)}</text>` : ""}`;
+        }
+        const runs = [];
+        let run = [];
+        for (const [ts, f] of bare.filter(([ts]) => ts >= Math.max(now, t0) && ts <= t1)) {
+          if (Math.abs(f - sim.at(ts)) > 0.005) run.push([x(ts), ys(f)]);
+          else if (run.length) { runs.push(run); run = []; }
+        }
+        if (run.length) runs.push(run);
+        planSvg += runs.filter((r) => r.length > 1).map((r) => `<path d="${line(r)}" fill="none" stroke="var(--secondary-text-color)" stroke-width="1.4" stroke-dasharray="1 2.5" stroke-linecap="round"></path>`).join("");
+      }
+      batSvg = `<rect x="${X0}" y="${S0}" width="${X1 - X0}" height="${Sh}" rx="8" fill="${P.rail}"></rect>${planSvg}
         ${past.length > 1 ? `<path d="${line(past)} L${past[past.length - 1][0].toFixed(1)},${S0 + Sh} L${past[0][0].toFixed(1)},${S0 + Sh} Z" fill="url(#nx-bat)"></path><path d="${line(past)}" fill="none" stroke="${P.bat}" stroke-width="1.4"></path>` : ""}
         ${lostClip || riskClip ? `<linearGradient id="nx-fade-g" gradientUnits="userSpaceOnUse" x1="0" y1="${S0}" x2="0" y2="${S0 + Sh}">
           <stop offset="0" stop-color="#fff"></stop><stop offset=".75" stop-color="#fff" stop-opacity="0"></stop></linearGradient>
@@ -997,6 +1031,14 @@ class NoxcastCard extends HTMLElement {
 
     // values per hour for the tooltip: hovering or tapping an hour shows what the chart draws there
     const socAt = (ts) => (!bat ? null : ts <= now ? m.socAt(ts) : sim.at(ts));
+    // the level without plan, and the grid charging per hour (W), for the tooltip
+    const bareAt = (ts) => {
+      if (!bare || !bare.length) return null;
+      if (ts <= bare[0][0]) return bare[0][1];
+      for (let i = 1; i < bare.length; i++) if (bare[i][0] >= ts) return bare[i - 1][1] + (bare[i][1] - bare[i - 1][1]) * (ts - bare[i - 1][0]) / (bare[i][0] - bare[i - 1][0] || 1);
+      return bare[bare.length - 1][1];
+    };
+    if (planned) planned.gridIn = new Map(planned.grid_charge ? tsRows(planned.grid_charge, "wh").map(([t, wh]) => [t, wh]) : []);
     this._tipRows = dayH.map((h) => {
       // an ended hour without a measurement shows the value the chart draws there, as expected
       const done = act(h) !== null, rows = [[done ? t.actual : t.expected, done ? act(h) : exp(h), P.pvText]];
@@ -1006,8 +1048,18 @@ class NoxcastCard extends HTMLElement {
       const [lostW, riskW] = (sim && h + H > now && sim.lost.get(h)) || [0, 0];
       if (lostW > 1) rows.push([t.lg.lost, lostW, P.lost]);
       if (riskW > lostW + 1) rows.push([t.lg.risk, riskW, P.lost]);
-      const soc = socAt(Math.min(h + H, Math.max(h, now)));
-      return { label: `${this._hm(h)}–${this._hm(h + H)}`, rows, soc, x: x(h + H / 2) };
+      const at = Math.min(h + H, Math.max(h, now)), soc = socAt(at);
+      const out = { label: `${this._hm(h)}–${this._hm(h + H)}`, rows, soc, x: x(h + H / 2) };
+      if (planned && h + H > now) {
+        const w = (planned.windows || []).find((v) => v.start < h + H && v.end > h);
+        const pt = this._t.plan;
+        if (w) out.plan = w.mode === "charge" ? `${pt.charge}${w.target_soc !== null ? ` ${pt.to} ${Math.round(w.target_soc)} %` : ""}` : pt.hold;
+        const gridIn = planned.gridIn.get(h);
+        if (gridIn) out.gridIn = gridIn;
+        const f = bareAt(at);
+        if (f !== null && soc !== null && Math.abs(f - soc) > 0.005) out.bare = f;
+      }
+      return out;
     });
     const hits = dayH.map((h, i) => `<rect data-tip="${i}" x="${x(h).toFixed(1)}" y="0" width="${(x(h + H) - x(h)).toFixed(1)}" height="${bottom - 14}" fill="transparent"></rect>`).join("");
     const svg = `<svg viewBox="0 0 ${W} ${bottom}" role="img" aria-label="${t.pv}, ${t.load}, ${t.soc}">
@@ -1015,6 +1067,7 @@ class NoxcastCard extends HTMLElement {
         <linearGradient id="nx-pv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.pvHot}"></stop><stop offset=".55" stop-color="${P.pv}"></stop><stop offset="1" stop-color="${P.pv}" stop-opacity=".8"></stop></linearGradient>
         <linearGradient id="nx-exp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.pvHot}" stop-opacity="${P.expOp[0]}"></stop><stop offset="1" stop-color="${P.pv}" stop-opacity="${P.expOp[1]}"></stop></linearGradient>
         <linearGradient id="nx-bat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.bat}" stop-opacity=".85"></stop><stop offset="1" stop-color="${P.bat}" stop-opacity=".25"></stop></linearGradient>
+        <pattern id="nx-hold" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--secondary-text-color)" stroke-width="1.2" stroke-opacity=".45"></line></pattern>
         <pattern id="nx-risk" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="5" stroke="${P.lost}" stroke-width="1.3" stroke-opacity=".75"></line></pattern>
         <clipPath id="nx-past"><rect x="0" y="0" width="${(nowX ?? (now >= t1 ? W : 0)).toFixed(1)}" height="${Hp}"></rect></clipPath>
         <pattern id="nx-shade" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="${P.shade}" fill-opacity=".15"></rect><line x1="0" y1="0" x2="0" y2="5" stroke="${P.shade}" stroke-width="1.6" stroke-opacity=".7"></line></pattern>
@@ -1046,7 +1099,7 @@ class NoxcastCard extends HTMLElement {
       fig(t.tomorrow, this._kwh(tomorrow))];
     el.innerHTML = `${this._weatherStrip(t0, t1, x, X0, X1, W)}<div class="chart">${svg}<div id="nx-tip" class="tip" hidden></div></div>${this._config.legend === false ? "" : this._legend({
         actual: now > prodStart, loss: lossTotal > 1, band: !!bandPath, load: hasLoad, deficit: hasLoad && dayH.some((h) => lv(h) > exp(h) + 1),
-        bat: !!bat, lost: warned.lost, risk: warned.risk })}
+        bat: !!bat, lost: warned.lost, risk: warned.risk, charge: shown.charge, hold: shown.hold, bare: !!(planned && bare) })}${this._planLine(planned, now)}
       <div class="figs" style="grid-template-columns:1.25fr repeat(${figs.length - 1}, 1fr)">${figs.join("")}</div>`;
     const chart = el.querySelector(".chart");
     chart.addEventListener("pointermove", (ev) => this._tip(ev));
@@ -1065,8 +1118,11 @@ class NoxcastCard extends HTMLElement {
       return;
     }
     const w = (v) => `${Math.round(v).toLocaleString(this._lang)} W`;
+    const pt = this._t.plan, pct = (f) => `${Math.round(f * 100)} %`;
     tip.innerHTML = `<b>${hit.label}</b>${hit.rows.map(([k, v, c]) => `<span><i style="background:${c}"></i>${k}</span><span class="v">${w(v)}</span>`).join("")}
-      ${hit.soc === null || hit.soc === undefined ? "" : `<span><i style="background:${this._p.bat}"></i>${this._t.lg.bat}</span><span class="v">${Math.round(hit.soc * 100)} %</span>`}`;
+      ${hit.plan ? `<span><i style="background:var(--secondary-text-color)"></i>${this._t.lg.plan}</span><span class="v">${esc(hit.plan)}</span>` : ""}
+      ${hit.gridIn ? `<span><i style="background:${this._p.grid}"></i>${pt.gridIn}</span><span class="v">${w(hit.gridIn)}</span>` : ""}
+      ${hit.soc === null || hit.soc === undefined ? "" : `<span><i style="background:${this._p.bat}"></i>${this._t.lg.bat}</span><span class="v">${pct(hit.soc)}${hit.bare !== undefined ? ` <small>(${pt.bare} ${pct(hit.bare)})</small>` : ""}</span>`}`;
     tip.hidden = false;
     cursor.setAttribute("x1", hit.x.toFixed(1)); cursor.setAttribute("x2", hit.x.toFixed(1)); cursor.setAttribute("visibility", "visible");
     const box = tip.parentElement.getBoundingClientRect(), svgBox = tip.parentElement.querySelector("svg").getBoundingClientRect();
@@ -1088,8 +1144,26 @@ class NoxcastCard extends HTMLElement {
       [on.load, sw(`<line x1="0" y1="5" x2="16" y2="5" stroke="${P.home}" stroke-width="1.3" stroke-opacity=".7"></line>`), l.load], [on.deficit, box(P.home, 0.1), l.deficit],
       [on.bat, box(P.bat, 0.7), l.bat], [on.lost, sw(`<rect x="1" y="1" width="14" height="8" rx="2" fill="${P.lost}" fill-opacity=".22"></rect><line x1="1" y1="2" x2="15" y2="2" stroke="${P.lost}" stroke-width="2.5"></line>`), l.lost],
       [on.risk, sw(`<rect x="1" y="1" width="14" height="8" rx="2" fill="url(#nx-risk)"></rect>`), l.risk],
+      [on.bare, sw(`<line x1="1" y1="5" x2="15" y2="5" stroke="var(--secondary-text-color)" stroke-width="1.6" stroke-dasharray="1 2.5" stroke-linecap="round"></line>`), this._t.plan.bare],
+      [on.charge, box(P.grid, 0.25), this._t.plan.charge],
+      [on.hold, sw(`<rect x="1" y="1" width="14" height="8" rx="2" fill="url(#nx-hold)"></rect>`), this._t.plan.hold],
     ];
     return `<div class="legend">${items.filter(([show]) => show).map(([, icon, text]) => `<span>${icon}${text}</span>`).join("")}</div>`;
+  }
+
+  // below the chart: where the plan comes from and its windows still ahead (those after the chart marked as
+  // tomorrow, so a night charge planned in the evening shows that Noxcast counts with it), or why it is left out
+  _planLine(planned, now) {
+    const srv = this._data.today && this._data.today.battery, status = srv && srv.plan;
+    if (!status || !this._show("battery")) return "";
+    const t = this._t.plan;
+    if (status.state !== "ok") return `<div class="plan"><span>${esc(t.off[status.state] || t.off.unavailable)}</span></div>`;
+    const windows = ((planned && planned.windows) || []).filter((w) => w.end > now);
+    const dayEnd = this._localMidnight(new Date(Date.now() + 86400000)) / 1000;
+    if (!windows.length) return "";
+    const name = status.names.map((n) => `„${esc(n)}“`).join(", ");
+    return `<div class="plan"><span><b>${t.from}</b> ${name}</span>${windows.map((w) => `<span>${w.start >= dayEnd ? `${this._t.tomorrow} ` : ""}${this._hm(w.start)}–${this._hm(w.end)} ${w.mode === "charge"
+      ? `${t.charge}${w.target_soc !== null ? ` ${t.to} ${Math.round(w.target_soc)} %` : ""}` : t.hold}</span>`).join("")}</div>`;
   }
 
   // arrays of today in the Noxcast order

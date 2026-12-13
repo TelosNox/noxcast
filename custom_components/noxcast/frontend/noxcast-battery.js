@@ -27,6 +27,9 @@ const BAT_TEXT = {
     horizon: "(bis morgen 24 Uhr)", kwh: "kWh", h: "h", today: "heute", tomorrow: "morgen",
     pred: "Vorhersage und Wirklichkeit", predFull: "Voll: Abweichung", predEmpty: "Leer für die Nacht: Abweichung", predHit: "Voll ja/nein getroffen",
     predHitEmpty: "Nacht getroffen", notCharged: "nicht geladen", holds: "hält",
+    withPlan: (n) => `Mit Plan aus ${n}: geplante Netzladungen und Entladepausen sind in allen Zahlen hier eingerechnet, auch im Was-wäre-wenn.`,
+    planCharge: "Netzladen", planHold: "Entladepause",
+    predPlan: "Blaue Bänder: geplantes Netzladen, schraffierte: Entladepause, aus dem Plan, mit dem die Vorhersage an dem Tag gerechnet hat. Weicht der Ladestand dort ab, wurde der Plan vielleicht anders ausgeführt.",
     predicted: "Vorhersage", happened: "Ist", notReached: "nicht erreicht", open: "offen", maxSoc: "Höchster Ladestand",
     later: "später", earlier: "früher", min: "min",
     predHelp: "Morgens, wenn die Tagesprognose festgeschrieben wird, merkt sich Noxcast, wann der Akku laut Simulation voll und wann er leer sein wird. Das Ist kommt aus den 5-Minuten-Statistiken der Ladestand-Sensoren (Home Assistant hält sie etwa zehn Tage). Hohle Punkte: Vorhersage, gefüllte: Ist. Leer heißt leer für die Nacht: ab wann der Akku an der unteren Grenze bleibt, bis er am nächsten Morgen wieder lädt; kurze Leerphasen davor zählen nicht. „Nacht getroffen“ zählt die Tage, an denen Vorhersage und Ist dasselbe sagen: leer, hält die Nacht oder gar nicht geladen.",
@@ -53,6 +56,9 @@ const BAT_TEXT = {
     horizon: "(until tomorrow midnight)", kwh: "kWh", h: "h", today: "today", tomorrow: "tomorrow",
     pred: "Prediction and reality", predFull: "Full: deviation", predEmpty: "Empty for the night: deviation", predHit: "Full yes/no right",
     predHitEmpty: "Night right", notCharged: "not charged", holds: "lasts",
+    withPlan: (n) => `With the plan from ${n}: planned grid charging and discharge pauses are in every figure here, also in the what-if.`,
+    planCharge: "Grid charging", planHold: "Discharge pause",
+    predPlan: "Blue bands: planned grid charging, hatched: discharge pause, from the plan the prediction of that day counted with. Where the level deviates there, the plan may have been carried out otherwise.",
     predicted: "Prediction", happened: "Actual", notReached: "not reached", open: "open", maxSoc: "Highest state of charge",
     later: "later", earlier: "earlier", min: "min",
     predHelp: "In the morning, when the day's forecast is fixed, Noxcast records when the simulation expects the battery to be full and when empty. The actual times come from the 5-minute statistics of the state of charge sensors (Home Assistant keeps them for about ten days). Hollow dots: prediction, filled: actual. Empty means empty for the night: from when the battery stays at its lower limit until it charges again the next morning; short empty phases before do not count. \"Night right\" counts the days on which prediction and actual say the same: empty, lasts the night, or not charged at all.",
@@ -80,21 +86,53 @@ function fedIn(feed, t, wh, per) {
   return free + Math.min(rule, Math.max(room - free, 0));
 }
 
+// the plan's windows in a period, as battery._in_plan: the share without discharge, the charge windows with the
+// hours they cover of it; plan entries as views (battery.window_dict): target_soc in percent
+function inPlan(plan, a, b) {
+  let blocked = 0;
+  const charges = [];
+  for (const w of plan || []) {
+    const lo = Math.max(a, w.start), hi = Math.min(b, w.end);
+    if (hi <= lo) continue;
+    blocked += (hi - lo) / (b - a);
+    if (w.mode === "charge") charges.push([(hi - lo) / H, w]);
+  }
+  return [Math.min(blocked, 1), charges];
+}
+const unblocked = (limit, blocked) => (blocked >= 1 ? 0 : limit * (1 - blocked));
+
+// Wh from the grid in the plan's charge windows, as battery._grid_charge: PV first, then up to the window's power,
+// its target and the upper limit
+function gridCharge(charges, e, eMax, cap, eta, maxCharge, per, took, span) {
+  const left = maxCharge ? maxCharge * per - took : Infinity;
+  let grid = 0;
+  for (const [hours, w] of charges) {
+    const power = w.power_w || maxCharge;
+    const allowed = power ? power * hours - took * hours / span : Infinity;
+    const top = w.target_soc !== null && w.target_soc !== undefined ? Math.min(w.target_soc / 100 * cap, eMax) : eMax;
+    const room = Math.max(top - e - grid * eta, 0) / eta;
+    grid += Math.max(Math.min(allowed, room, left - grid), 0);
+  }
+  return grid;
+}
+
 // state of charge simulation, same rules as battery.simulate; rows per step (Wh per step start), powers in W
 function simulate(st, hours, now, end, feed, step = H) {
   const cap = st.capacity_wh, eta = Math.sqrt(Math.max(0.01, Math.min(1, st.efficiency)));
   let e = (st.soc ?? st.min) * cap;
   // held_wh: room of batteries that stopped just below their limit (battery.held_back); an added battery keeps its own
   const eMax = Math.max(st.max * cap - (st.held_wh || 0), 0), eMin = st.min * cap;
-  const r = { points: [[now, e / cap]], full: null, empty: null, lost: 0, fed: 0, grid: 0 };
+  const r = { points: [[now, e / cap]], full: null, empty: null, lost: 0, fed: 0, grid: 0, gridCharge: 0 };
   // capped: PV above an inverter's output limit, only the battery can take it; discharge: limit of the hour (null = none)
   for (const [t, pv, load, capped, discharge] of hours) {
     if (t + step <= now || t >= end) continue;
     const start = Math.max(t, now), stop = Math.min(t + step, end), share = (stop - start) / step, per = (stop - start) / H;
     const over = (capped || 0) * share, net = (pv - load) * share - over, surplus = Math.max(net, 0) + over;
+    const [blocked, charges] = inPlan(st.plan, start, stop);
+    let take = 0;
     if (surplus > 0) {
       const room = Math.max(eMax - e, 0) / eta, limit = st.max_charge_w ? st.max_charge_w * per : Infinity;
-      const take = Math.min(surplus, room, limit);
+      take = Math.min(surplus, room, limit);
       e += take * eta;
       if (take < surplus && room <= limit && r.full === null) r.full = start + (take / surplus) * (stop - start);
       r.lost += surplus - take;
@@ -103,11 +141,18 @@ function simulate(st, hours, now, end, feed, step = H) {
     }
     if (net < 0) {
       const power = discharge === undefined ? st.max_discharge_w : discharge;
-      const need = -net, avail = Math.max(e - eMin, 0) * eta, limit = power !== null && power !== undefined ? power * per : Infinity;
-      const give = Math.min(need, avail, limit);
+      const need = -net, avail = Math.max(e - eMin, 0) * eta;
+      const limit = unblocked(power !== null && power !== undefined ? power * per : Infinity, blocked);
+      const give = Math.min(need * (1 - blocked), avail, limit);
       e -= give / eta;
-      if (give < need && avail <= limit && r.empty === null) r.empty = start + (give / need) * (stop - start);
+      if (give < need * (1 - blocked) && avail <= limit && r.empty === null) r.empty = start + (give / need) * (stop - start);
       r.grid += need - give;
+    }
+    if (charges.length) {
+      const g = gridCharge(charges, e, eMax, cap, eta, st.max_charge_w, per, take, (stop - start) / H);
+      e += g * eta;
+      r.gridCharge += g;
+      if (g > 0 && e >= eMax - 1e-6 && r.full === null) r.full = stop;
     }
     r.points.push([stop, e / cap]);
   }
@@ -138,7 +183,7 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
   const follow = units.map((u, i) => i).filter((i) => !units[i].fixed_w), takers = units.map((u, i) => i).filter((i) => units[i].from_house);
   const own = units.map((u) => u.own || new Map(tsRows(u.hours, "pv", "capped", "discharge").map(([t, ...v]) => [t, v])));
   const total = caps.reduce((a, b) => a + b, 0), level = () => e.reduce((a, b) => a + b, 0) / total;
-  const r = { points: [[now, level()]], full: null, empty: null, lost: 0, fed: 0, grid: 0, units: units.map(() => ({ full: null, empty: null })) };
+  const r = { points: [[now, level()]], full: null, empty: null, lost: 0, fed: 0, grid: 0, gridCharge: 0, units: units.map(() => ({ full: null, empty: null })) };
   for (const [t, pvAll, load] of rows) {
     if (t + step <= now || t >= end) continue;
     const start = Math.max(t, now), stop = Math.min(t + step, end), share = (stop - start) / step, per = (stop - start) / H;
@@ -146,7 +191,9 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
     const ownPv = hour.map(([pv]) => pv * share), capped = hour.map(([, c], i) => Math.min(c * share, ownPv[i]));
     const deliverable = ownPv.map((o, i) => o - capped[i]);
     const free = Math.max(pvAll * share - ownPv.reduce((a, b) => a + b, 0), 0);
-    const power = hour.map(([, , w]) => (w === null || w === undefined ? Infinity : w * per));
+    const plans = st.map((s) => inPlan(s.plan, start, stop));
+    // a window of the plan: the battery delivers nothing, the others share the load as when it is empty
+    const power = hour.map(([, , w], i) => unblocked(w === null || w === undefined ? (plans[i][0] ? load * share : Infinity) : w * per, plans[i][0]));
     const avail = e.map((x, i) => Math.max(x - eMin[i], 0) * eta[i]), giveMax = avail.map((a, i) => Math.min(a, power[i]));
     let need = load * share - free, out = Math.max(-need, 0);
     need = Math.max(need, 0);
@@ -169,7 +216,7 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
     }
     fill(need, follow.map((i) => giveMax[i])).forEach((g, k) => { give[follow[k]] = g; });
     const grid = Math.max(need - follow.reduce((a, i) => a + give[i], 0), 0);
-    const lost = units.map(() => 0), gone = units.map(() => 0);
+    const lost = units.map(() => 0), gone = units.map(() => 0), taken = units.map(() => 0);
     units.forEach((u, i) => {
       const surplus = deliverable[i] - fromPv[i] + capped[i];
       let took = 0;
@@ -180,6 +227,7 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
         if (took < surplus && room <= limit && r.units[i].full === null) r.units[i].full = start + (took / surplus) * (stop - start);
         lost[i] = surplus - took;
       }
+      taken[i] = took;
       gone[i] = u.fixed_w ? 0 : Math.max(lost[i] - Math.max(capped[i] - took, 0), 0);   // a fixed power holds the output
       if (give[i] > 0) e[i] -= give[i] / eta[i];
       if (avail[i] <= power[i] && give[i] >= avail[i] - 1e-9 && (short[i] || (follow.includes(i) && grid > 0.5)) && r.units[i].empty === null) r.units[i].empty = stop;
@@ -191,6 +239,7 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
       fill(out, rooms).forEach((w, k) => {
         if (w <= 0) return;
         e[takers[k]] += w * eta[takers[k]];
+        taken[takers[k]] += w;
         out -= w;
       });
       takers.forEach((i, k) => {
@@ -198,6 +247,13 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
       });
     }
     const fed = out > 0 ? fedIn(feed, t, out, per) : 0;
+    units.forEach((u, i) => {
+      if (!plans[i][1].length) return;
+      const g = gridCharge(plans[i][1], e[i], eMax[i], caps[i], eta[i], st[i].max_charge_w, per, taken[i], (stop - start) / H);
+      e[i] += g * eta[i];
+      r.gridCharge += g;
+      if (g > 0 && e[i] >= eMax[i] - 1e-6 && r.units[i].full === null) r.units[i].full = stop;
+    });
     const leaves = out + lost.reduce((a, b) => a + b, 0) - gone.reduce((a, b) => a + b, 0);
     r.lost += leaves; r.fed += fed; r.grid += grid;
     r.points.push([stop, level()]);
@@ -352,7 +408,7 @@ class NoxcastBattery extends HTMLElement {
     const slider = (k, label, min, max, step, out) => `<label class="ctl"><span>${label}</span>
       <input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v[k]}"><output id="o-${k.replace(":", "-")}"${k.startsWith("cap") ? ` data-cap="${k}"` : ""}>${out}</output></label>`;
     return `
-      <section class="card pad"><div class="figs">${figs}</div>${systems}<p class="help">${t.until}: ${this._when(e.charge_start)}. ${t.help}</p></section>
+      <section class="card pad"><div class="figs">${figs}</div>${systems}<p class="help">${t.until}: ${this._when(e.charge_start)}. ${t.help}${(e.plan_names || []).length ? ` ${esc(t.withPlan(e.plan_names.map((n) => `„${n}“`).join(", ")))}` : ""}</p></section>
       ${this._learned(e)}
       <section class="card pad"><div class="head"><h3>${t.whatIf} <span class="muted small">${t.horizon}</span></h3><button id="reset">${t.reset}</button></div>
         <div class="ctls">
@@ -471,9 +527,17 @@ class NoxcastBattery extends HTMLElement {
       else if (p) g += `<text x="${(x(rel(p, key)) + 9).toFixed(1)}" y="${y + 3}" class="ax">${done ? none || t.notReached : t.open}</text>`;
       return g;
     };
+    let planned = false;
     rows.forEach((r, i) => {
       const y = top + i * rh + rh / 2, p = r.predicted, a = r.actual;
       svg += `<text x="${X0 - 10}" y="${y + 4}" text-anchor="end" class="ax strong">${this._date(r.date)}</text>`;
+      // the plan the prediction counted with, as bands behind the row
+      for (const w of p.plan || []) {
+        const xa = x(rel(w.start, r.date)), xb = x(rel(w.end, r.date));
+        if (xb - xa < 0.5) continue;
+        planned = true;
+        svg += `<rect x="${xa.toFixed(1)}" y="${y - rh / 2 + 2}" width="${(xb - xa).toFixed(1)}" height="${rh - 4}" rx="3" class="${w.mode === "charge" ? "pcharge" : "phold"}"><title>${this._hm(w.start)}–${this._hm(w.end)} ${w.mode === "charge" ? t.planCharge : t.planHold}</title></rect>`;
+      }
       svg += pair(p.full_at, a.full_at, r.date, "pfull", y - 4, a.day_complete);
       // an older prediction holds the first time empty after the morning, which is not comparable: no empty row
       if (p.night) {
@@ -487,10 +551,10 @@ class NoxcastBattery extends HTMLElement {
     });
     const H = top + rows.length * rh + 6;
     return `<section class="card pad"><h3>${t.pred}</h3><div class="figs">${figs}</div>
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t.pred}">${svg}</svg>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t.pred}"><defs><pattern id="nx-phold" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--secondary-text-color)" stroke-width="1.2" stroke-opacity=".4"></line></pattern></defs>${svg}</svg>
       <div class="legend"><span><i class="dotp pfull"></i>${t.fullAt}</span><span><i class="dotp pempty"></i>${t.emptyAt}</span>
         <span>○ ${t.predicted} · ● ${t.happened}</span><span>${t.maxSoc} ${t.predicted} / ${t.happened}</span></div>
-      <p class="help">${t.predHelp}</p></section>`;
+      <p class="help">${t.predHelp}${planned ? ` ${t.predPlan}` : ""}</p></section>`;
   }
 
   _review(e) {
@@ -574,6 +638,7 @@ class NoxcastBattery extends HTMLElement {
       .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .good { color: var(--nx-good); font-weight: 500; } .bad { color: var(--nx-bad); font-weight: 500; } .chg { font-weight: 500; }
           .pfull { --c: #F5A524; } .pempty { --c: #8B5CF6; }
+      .pcharge { fill: #0A9BC0; fill-opacity: .16; } .phold { fill: url(#nx-phold); }
       circle.hollow { fill: var(--card-background-color); stroke: var(--c); stroke-width: 2; }
       circle.solid { fill: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
       line.link { stroke: var(--c); stroke-width: 3; stroke-opacity: .35; stroke-linecap: round; }

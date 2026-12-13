@@ -7,7 +7,96 @@ breaking changes.
 
 ## Unreleased
 
+## [0.10.0] - 2026-12-13
+
+All changes since 0.9.0: the pre-releases 0.9.1b1 and 0.10.0b1 to 0.10.0b5 (their single steps are listed in
+[CHANGELOG.md](https://github.com/TelosNox/noxcast/blob/main/CHANGELOG.md)). Learning tells PV that a system held
+back or a full battery cut better apart from shade: a full battery, a system that follows the house load or a feed-in
+limit, a battery limit that changed over time and gaps in the grid sensor are judged hour by hour. The satellite
+filter is on for every installation, clear 5-minute periods prove cells of the shading map free, and the day view's
+groups get real charts. Where the satellite filter was off, every array learns once more from its history right
+after the update; elsewhere what was learned stays.
+
+### Breaking
+- The satellite filter is on by default, and the update switches it on for every existing installation, also where
+  it was switched off on purpose. Without it, learning estimates the efficiency from all hours, where bright cloud
+  edges lift it: on the installation Noxcast is developed on, the daily error of the forecast more than doubled
+  without it. With it, Noxcast also learns sky view, direction factor and temperature coefficient, and splits the
+  forecast error into weather and model. Where it was off, every array learns once more from its history right
+  after the update, as when the option is switched by hand; this takes a few minutes, and the forecast uses typical
+  values until then. Learning now also needs the satellite archive (satellite-api.open-meteo.com): when it cannot be
+  reached, the nightly learning run is skipped for up to three nights, then goes on without it. **What to do:** if
+  you had switched the filter off because the satellite archive cannot be reached from your installation, or because
+  satellite and installation agree poorly, switch it off again in the options. *Learned* now points out when the
+  satellite agreement is below 0.8, the one case where switching it off is worth a try. Without the filter, the
+  efficiency stays provisional and is not reported as a configuration error.
+
+### Added
+- A repair asks for the grid power sensor where a system may hold PV back without it being visible otherwise: it
+  follows the house load or zero export without a battery, or follows the feed-in limit. Without the sensor, the hours
+  in which it held PV back may be learned as shade.
+- A repair says when the grid power sensor has given no long-term statistics for days (no state class, excluded from
+  the recorder, or stopped): learning then cannot tell when a system held PV back or a full battery cut it, and
+  those hours count only as "at least this much" or stay out.
+
+### Changed
+- A full battery no longer takes hours out of learning where the rest of the PV could go out. With *Full power*,
+  free feed-in and no output limit, a hybrid inverter keeps feeding in when its battery is full, so these hours, often
+  the brightest ones, now count again. Under zero export, *Never feeds in* or *Self-consumption* an hour stays out
+  only when the household stopped importing, under a feed-in limit only when the export reached it (both need the
+  grid sensor), and at an output limit it counts as "at least this much" (this needs the power sensor of every
+  battery below it). Without these sensors every hour with a full battery stays out as before. The *Installation*
+  tab shows "exact" for a battery with nothing after it.
+- The description of the feed-in rule says where a limit belongs: the household's rule holds at the grid
+  connection, so the house's own use does not count against it; a limit set fixed in the inverter (for example 60 %
+  of the modules) goes in as the output limit of its system.
+- The groups in the panel's day view get real charts instead of thin lines: hour axis and scale, the reference
+  forecast dashed, a click on an hour chooses it as in the main chart. *All* shows all groups on one scale; choosing
+  a group shows it large with its own scale and its shade and reflection times. The choice also sets the waterfall
+  below, which now spans the full width.
+- The forecast archive also keeps the forecast low cloud cover of each hour, for a later check of the dull days that
+  come out far darker than forecast. Forecasts and learning do not change.
+
 ### Fixed
+- A system with *Full power* that follows the household's zero export, without the deviation *Feeds the rest in
+  anyway*, holds its output at the house load. Learning now treats it like *Self-consumption*: without a battery,
+  hours in which the household stopped importing count as "at least this much" (with the grid sensor); with one,
+  hours in which the battery charged at its maximum power count so, and full hours are judged by the grid import.
+  Before, such held-back hours could be learned as shade.
+- With the grid sensor, an hour without a grid value (a gap in its statistics, or before it was recorded) now counts
+  as "at least this much" for a system that follows the load without a battery. Under a feed-in limit it counts so
+  in learning only where the PV of the arrays could have reached the limit; below that the export cannot have, and
+  the hour stays exact (a battery that discharges into the grid is not counted). Before, such hours were learned as
+  exact, and PV held back in them could be learned as shade. The hour table names them *no grid value*.
+- A battery whose upper limit comes from an entity (for example a charge limit an automation lowers to 80 % in
+  summer) was judged full by today's limit for the whole history. Hours in which it was full at an earlier, lower
+  limit and curtailed PV could be learned as shade. Noxcast now records each change of that limit, starting from the
+  states the recorder still holds, and judges each past hour by the limit that held then, also today's hours in the
+  correction during the day. Hours before the oldest known value go by that value. The diagnostics list the
+  recorded limits.
+- The shading map could show shade where the panels measured full sun: cells that the sun crosses just before a
+  shadow edge were darkened from their neighbours, because hours with a shadow edge are not used for learning. Clear
+  5-minute periods now prove such cells free: where a clear period measured more direct light than the map lets
+  through, learning raises the cell to what was measured. It needs a quarter of the cell's clear periods, at least
+  two, to agree, and never darkens a cell this way. Where recent periods or hours show a cell darker than before (a
+  grown tree, a new awning), only the light of the last two months counts. The shadows the measurements confirm stay.
+  It uses the 5-minute values Noxcast has kept since its installation, so it takes effect as clear periods come in.
+- An efficiency above 105 % is reported as a configuration error, with a repair issue and the *Check* badge, only
+  once learning has at least 14 days, 100 hours and 50 clear hours checked against the satellite. Before that, few
+  and cloudy days can lift the learned efficiency above 100 % although peak power and orientation are right: the
+  panel now marks such an efficiency as provisional and explains the value without asking to check the
+  configuration. The learning status names the clear hours as part of what makes the efficiency reliable.
+- A weather archive that cannot be fetched no longer stops learning for good. The history of the temperature and
+  satellite archives is fetched in pieces of 120 days and what arrived is kept, so a slow connection that timed out
+  on two years in one request now fills the copy over a few nights. If an archive gives nothing for three nights in
+  a row (learning again by hand in between does not count), learning goes on with what the local copy holds, or
+  without the archive if it holds nothing yet, instead of keeping the old learned values forever. The diagnostics
+  show the archive's error and up to which day learning used it.
+- With a battery, flexible consumers showed a PV share in the evening without any PV: a run started at 19:44 showed
+  10 to 17 % as *PV share now* and *Best window today*, and the best window always began at the next quarter hour.
+  Both now count the run in the quarter hours it really runs, so without PV the share is 0 %.
+- Between midnight and the nightly learning run (01:30), the previous day showed 0 kWh measured in the day view.
+  It now keeps the values measured during the day until the nightly run replaces them.
 - The data quality view warned that statistics were only partly there for sensors added in the last 30 days, for
   example "only 41 %" for a sensor running since 12 days. Their share now counts from the sensor's first hour, so a
   new sensor with all its hours shows 100 %.

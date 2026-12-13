@@ -15,13 +15,13 @@ from custom_components.noxcast.const import DOMAIN
 
 
 def _entry(arrays=None, learned=None, ok=True, soc=None, grid=None, batteries=None, limits=None, sensor_limits=None,
-           systems=None, data=None, no_stats=False):
+           systems=None, data=None, no_stats=False, plan_status=None):
     arrays = arrays or {}
     systems = systems or {}
     batteries = {**(batteries or {}), **{f"soc{i}": {"soc_sensor": s} for i, s in enumerate(soc or [])}}
     c = SimpleNamespace(arrays=arrays, learned=learned or {}, last_update_success=ok, house_load=None,
                         consumers={}, batteries=batteries or {}, grid=grid, systems=systems,
-                        grid_without_statistics=no_stats,
+                        grid_without_statistics=no_stats, plan_status=plan_status or {},
                         installation=installation.build({sid: a.sensors for sid, a in arrays.items()}, sensor_limits,
                                                         systems=systems),
                         limits=limits or {"detected": {}, "dismissed": {}})
@@ -290,3 +290,15 @@ async def test_the_system_fix_flow_writes_the_output_limit_or_remembers_the_answ
 
     f = await flow()
     assert (await f.async_step_no_limit())["type"] == "create_entry" and rejected == [("inv", 10240.0)]
+
+
+async def test_a_plan_that_cannot_be_read_or_differs_within_one_storage_is_a_repair(hass: HomeAssistant):
+    status = {"b1": {"entity": "sensor.akku_plan", "state": "invalid", "where": "plan[2].mode"},
+              "b2": {"entity": "sensor.a", "state": "mixed", "unit": "s1"},
+              "b3": {"entity": "sensor.b", "state": "unavailable"}}
+    wanted = issues.wanted_issues(hass, _entry(arrays={"r": ROOF}, plan_status=status))
+    assert wanted["battery_plan_invalid_b1"][1] == {"name": "", "entity": "sensor.akku_plan", "where": "plan[2].mode"}
+    assert "battery_plan_mixed_s1" in wanted
+    # unavailable for now: the card says so, no repair
+    assert not any("b3" in k for k in wanted)
+    assert issues._translation_key("battery_plan_invalid_b1") == "battery_plan_invalid"

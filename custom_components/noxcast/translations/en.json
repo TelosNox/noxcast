@@ -308,6 +308,16 @@
                 "efficiency": "Empty = default: 95 % before the output of a device with PV, 90 % at the house grid. Inverter losses are already in the measured values.",
                 "max_charge_w": "Empty = no limit. Above it, surplus is fed in although the battery still has room."
               }
+            },
+            "plan": {
+              "name": "Plan (grid charging, discharge pause)",
+              "description": "Optional: what your automation will do with the battery. Noxcast controls nothing; it shows the state of charge to expect with the plan beside the forecast without it.",
+              "data": {
+                "plan_entity": "Plan"
+              },
+              "data_description": {
+                "plan_entity": "Entity with the attribute plan: a list of windows, each with start and end (point in time with time zone) and mode hold (the battery delivers nothing) or charge (charging from the grid; optional power_w in W, default the max. charge power, and target_soc in %, default the upper limit). See the README."
+              }
             }
           }
         },
@@ -585,6 +595,15 @@
       },
       "flex_best_tomorrow": {
         "name": "{name} best window tomorrow"
+      },
+      "battery_lowest_soc_48h_plan": {
+        "name": "Battery lowest level with plan (48 h)"
+      },
+      "battery_grid_charge_48h_plan": {
+        "name": "Planned grid charging (48 h)"
+      },
+      "battery_empty_at_plan": {
+        "name": "Battery empty at (with plan)"
       }
     },
     "image": {
@@ -748,6 +767,14 @@
     "unentered_soc": {
       "title": "Enter the battery of these state-of-charge sensors",
       "description": "Noxcast no longer has a list of battery state-of-charge sensors of its own. A battery now belongs to its system, and while it is full only the PV arrays it can curtail are left out of learning. After the update, these sensors belong to no battery that can curtail a PV array: **{sensors}**.\n\nUnder Settings → Devices & services → Noxcast, add the battery to the system it sits in, with this sensor as its state of charge, and make sure the PV arrays it charges belong to that system. This notice then goes away by itself. Until then, hours in which this battery was full count in learning as if the PV had not been curtailed. If the sensor belongs to no battery that can curtail PV, ignore this notice."
+    },
+    "battery_plan_invalid": {
+      "title": "The plan of the battery {name} cannot be read",
+      "description": "Noxcast cannot read the attribute *plan* of {entity} at **{where}**. It leaves the whole plan out and shows the forecast without it rather than guessing.\n\nEach entry needs start and end as a point in time with time zone (e.g. 2026-12-15T02:00:00+01:00), end after start, and mode hold or charge. For charge, power_w (W, above 0) and target_soc (0–100) are optional; without power_w the battery needs a max. charge power in its settings. Windows must not overlap. This notice goes away as soon as the plan can be read."
+    },
+    "battery_plan_mixed": {
+      "title": "The batteries of {name} have different plans",
+      "description": "Noxcast simulates the batteries **{batteries}** as one storage, so they follow one plan. Select the same plan entity for each of them, or for none. Until then the forecast with plan leaves their plan out."
     }
   }
 }

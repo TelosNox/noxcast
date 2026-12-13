@@ -384,12 +384,57 @@ Ausgangsgrenze.
 | Gehört zu | Das System, in dem der Akku steckt, ein Akku je System. Leer: das System, aus dessen Menü er geöffnet wurde |
 | Wirkungsgrad | Im Zyklus; Standard 95 % vor dem Ausgang eines Geräts mit PV, 90 % am Hausnetz |
 | Max. Lade- / Entladeleistung | Optionale Grenzen; darüber geht Überschuss ins Netz oder das Netz liefert. Mit dem Sensor *Lade-/Entladeleistung* zählen Stunden, in denen er mit der größten Leistung lädt, beim Lernen als „mindestens so viel“, wo PV zurückgehalten sein kann (siehe unten) |
+| Plan | Optional: eine Entität, deren Attribut `plan` auflistet, was deine Automation mit dem Akku vorhat, Netzladen und Entladepausen (siehe unten) |
 
 Mit dem Sensor *Lade-/Entladeleistung* lernt Noxcast jede Nacht aus den letzten 120 Tagen, welche Kapazität und
 welchen Wirkungsgrad im Zyklus der Akku zeigt (drei Lade- und drei Entladeläufe über mindestens 15 Prozentpunkte seit
 der letzten Änderung von Kapazität oder Sensoren). Die gelernte Kapazität ersetzt in der Prognose die eingetragene,
 weil ein gealterter Akku weniger fasst, als auf dem Schild steht; ein eingetragener Wirkungsgrad bleibt. Der Reiter
 *Akku & Überschuss* zeigt beides.
+
+**Plan (Netzladen, Entladepause).** Noxcast steuert nichts. Lädt deine Automation den Akku nachts aus dem Netz oder
+hält sie ihn in günstigen Stunden vom Entladen ab, kann sie Noxcast das sagen, und die Prognose zeigt den Ladestand,
+der damit zu erwarten ist. Wähle unter *Plan* eine Entität; ihr Attribut `plan` enthält eine Liste von Fenstern:
+
+- `start`, `end`: Zeitpunkte mit Zeitzone.
+- `mode`: `hold` (Entladepause: Der Akku gibt nichts ab; PV deckt die Hauslast weiter, der Rest kommt aus dem Netz,
+  und PV-Überschuss lädt weiter) oder `charge` (Netzladen: Der Akku lädt mit fester Leistung, bis das Fenster endet
+  oder das Ziel erreicht ist; PV-Überschuss zählt zuerst, das Netz füllt auf; im Fenster gibt der Akku nichts ab).
+- `power_w` (nur `charge`, optional): die Leistung in W; ohne Angabe die *Max. Ladeleistung*, die dann eingetragen sein muss.
+- `target_soc` (nur `charge`, optional): das Ziel in %; ohne Angabe die Ladegrenze oben. Ein Ziel unter dem Ladestand
+  lädt nichts und entlädt nichts.
+
+Beispiel: eine Nachtladung für eine feste Dauer mit voller Leistung, gehalten in zwei Helfern, die auch die
+Lade-Automation liest (`input_datetime` mit Datum und Uhrzeit), und eine Entladepause am Mittag:
+
+```yaml
+template:
+  - sensor:
+      - name: "Akku-Plan"
+        state: "{{ states('input_datetime.netzladen_start') }}"
+        attributes:
+          plan: >
+            {% set d = today_at('00:00') %}
+            {{ [
+              {'start': (states('input_datetime.netzladen_start') | as_datetime | as_local).isoformat(),
+               'end': (states('input_datetime.netzladen_ende') | as_datetime | as_local).isoformat(),
+               'mode': 'charge'},
+              {'start': (d + timedelta(hours=11)).isoformat(),
+               'end': (d + timedelta(hours=15)).isoformat(),
+               'mode': 'hold'}
+            ] }}
+```
+
+Vergangene Fenster und solche nach 48 Stunden werden ignoriert. Ein Plan, der sich nicht lesen lässt (überlappende
+Fenster, ein unbekannter `mode`, eine Zeit ohne Zeitzone), wird ganz weggelassen und unter Reparaturen gemeldet, statt
+zu raten. Ein geänderter Plan wird binnen Sekunden neu gerechnet, ohne das Wetter neu abzurufen.
+
+Noxcast führt zwei Prognosen: Die Akku-Entitäten oben bleiben **ohne** Plan, neue zeigen ihn **mit** Plan.
+Entscheiden mit „ohne“, anschauen mit „mit“: Eine Automation, die ihre Ladung nach *Akku tiefster Stand (48 h)*
+festlegt, sähe sonst ihre eigene Ladung in der Zahl und striche sie wieder. Die Karte zeichnet die Fenster als Bänder
+und den Ladestand mit Plan, den ohne Plan gepunktet, wo er abweicht; der Reiter *Akku & Überschuss* rechnet mit dem
+Plan, und sein Rückblick behält den Plan jedes Tages, sodass ein abweichender Ladestand zeigt, ob der Plan anders
+ausgeführt wurde.
 
 Mit Ausgangsgrenze am System liefern PV und Akku zusammen höchstens die Grenze; PV darüber kann nur den Akku laden. Die
 Akkus eines Systems werden als ein Speicher simuliert. Getrennte Systeme werden je für sich simuliert: Jedes lädt aus
@@ -474,6 +519,10 @@ Darstellung.
   (P90) passiert), P10–P90-Band,
   je PV-Gruppe eine Spur mit Schatten- und Reflexionszeiten, oben Wettersymbole je Stunde. Das Diagramm nutzt die
   ganze Kartenbreite, die Skala steht darin. Überfahren oder Antippen einer Stunde zeigt ihre Werte.
+- **Akku-Plan** (siehe [Akkus](#5-akkus-optional-braucht-den-hausverbrauch-oder-eine-feste-grundlast)): seine Fenster
+  als Bänder im Akku-Streifen (Netzladen blau, Entladepause schraffiert), der Ladestand mit Plan als Linie und der ohne
+  Plan gepunktet, wo er abweicht, im Tooltip das Fenster, die Netzladung und beide Ladestände. Unter dem Diagramm:
+  woher der Plan kommt und seine noch kommenden Fenster, oder warum die Prognose ohne ihn rechnet.
 - **Zahlen des Tages** unter dem Diagramm: Ist, Erwartung, die Prognose vom Morgen, Schattenverlust und die Prognose
   für morgen.
 
@@ -547,7 +596,12 @@ nicht deckt, bis die PV wieder übernimmt; Attribut `missing_soc`: die Prozentpu
 zum Planen einer günstigen Ladung aus dem Netz), **Akku tiefster Stand (48 h)**
 (Attribute `hourly`: der erwartete Stand zu jeder vollen Stunde der nächsten 48 Stunden in %, `grid_hourly` und
 `fed_in_hourly`: je Stunde die erwartete Energie aus dem und ins Netz in kWh, `lowest_at`, `until`: früher, wenn die
-*Prognosetage* vorher enden). Je flexiblem
+*Prognosetage* vorher enden). Mit einem Akku-Plan außerdem: **Akku tiefster Stand mit Plan (48 h)** (Attribute
+`levels`: der Ladestand jede Viertelstunde in %, `grid_charge_hourly`: Netzladung je Stunde in kWh, `lowest_at`,
+`until`), **Netzladung geplant (48 h)** (kWh; Attribut `charges`: je Ladefenster `grid_kwh` und `soc_end`, der
+Ladestand an seinem Ende, um die Dauer gegenzuprüfen) und **Akku leer um (mit Plan)** (innerhalb von 48 Stunden;
+Attribut `without_plan`). Alle drei tragen `plan_state` (`ok`, `unavailable`, `invalid`, `mixed`; ohne lesbaren Plan
+zeigen sie die Prognose ohne ihn) und `windows`. Je flexiblem
 Verbraucher: **PV-Anteil jetzt**, **bestes Fenster heute** und **bestes Fenster morgen** (Startzeit; Attribute `end`,
 `pv_share`, `lost_share`; unbekannt, wenn kein Lauf passt oder keiner
 mindestens 5 % aus Überschuss bekommt) und der Binärsensor **jetzt starten**: an, solange ein
@@ -705,6 +759,8 @@ Noxcast meldet Probleme unter Einstellungen → System → Reparaturen und entfe
 | Konfiguration passt nicht | Eine PV-Gruppe liefert mehr, als die eingetragenen Module können, oder ihr Sensor zeigte in den letzten 60 Tagen Leistung, während die Sonne untergegangen war (dann misst der Sensor mehr als die PV, etwa einen Akku hinter dem Wechselrichter). Sonst stimmen Spitzenleistung, Sensor, Neigung oder Azimut wahrscheinlich nicht (das Badge *Prüfen* unter *Gelerntes*) |
 | Sensor der Netzleistung fehlt | Keine *Netzleistung* eingetragen, aber ein System kann PV zurückhalten: Es richtet sich ohne Akku, der den Rest aufnimmt, nach dem Hausverbrauch oder der Nulleinspeisung, oder nach der Einspeisegrenze. Wann es das tat, zeigt nur die Netzleistung; ohne sie wird zurückgehaltene PV womöglich als Schatten gelernt. Ein solches Gerät regelt nach einem Zähler am Netzanschluss, also diesen Wert als *Netzleistung* wählen. Speist der Haushalt tatsächlich frei ein, stattdessen seine Einspeisevorgabe auf *Frei* stellen |
 | Der Sensor der Netzleistung liefert keine Statistik | Der Sensor der *Netzleistung* liefert seit Tagen keine Langzeitstatistik, also zählen die Stunden, die er beurteilen soll, nur als „mindestens so viel“ oder bleiben draußen, und Schatten wird dort kaum gelernt. Gib ihm eine Zustandsklasse (measurement) und schließe ihn nicht vom Recorder aus |
+| Der Plan eines Akkus lässt sich nicht lesen | Das Attribut `plan` seiner Plan-Entität ist keine Liste von Fenstern wie unter [Akkus](#5-akkus-optional-braucht-den-hausverbrauch-oder-eine-feste-grundlast) beschrieben; der Hinweis nennt die Stelle, z. B. `plan[2].mode`. Bis sich der Plan lesen lässt, bleibt er weg |
+| Akkus mit verschiedenen Plänen | Akkus eines Systems werden als ein Speicher simuliert und folgen einem Plan, haben aber verschiedene Plan-Entitäten. Bei allen dieselbe wählen oder bei keinem |
 | Welche PV-Gruppen laden den Akku? | Ein Akku lädt vor dem Ausgang eines Geräts mit PV, aber zu seinem System gehört keine PV-Gruppe (nach dem Update: seine bisherigen Einstellungen nannten keine PV-Gruppe). In diesen PV-Gruppen sein System wählen, oder das System auf *Akku am Hausnetz* umstellen. Bis dahin rechnet es wie bisher |
 | Leistung scheint begrenzt | Jeder Leistungssensor einer PV-Gruppe ohne *Leistungsgrenze* blieb an mindestens 3 der letzten 60 Tage flach auf oder nahe seinem Höchstwert, zu Zeiten, in denen die Sonne die Leistung verändert hätte, und ging nie darüber. Noxcast schlägt diesen Höchstwert als Grenze vor: *Grenze setzen*, *Anderer Wert* (beide tragen sie in die Einstellungen der PV-Gruppe ein) oder *Es gibt keine Grenze* (keine Meldung mehr, bis sich der Wert um mehr als 5 % ändert). Bis du antwortest, ändert sich nichts |
 | System: Leistung scheint begrenzt | Die PV-Gruppen eines Systems ohne Akku und ohne *Ausgangsgrenze* blieben zusammen an mindestens 3 der letzten 60 Tage flach auf oder nahe ihrer höchsten Summe, in den 5-Minuten-Werten, zu Zeiten, in denen der gelernte klare Himmel diese Summe verändert hätte und deutlich darüber lag (Ost und West an einem Wechselrichter, wo kein Sensor allein flach bleibt). Nicht für ein System, das den Hausverbrauch deckt oder eine feste Leistung abgibt. Noxcast schlägt diesen Höchstwert als Ausgangsgrenze des Systems vor, so wie die Sensoren messen: *Ausgangsgrenze setzen*, *Anderer Wert* (beide tragen sie in die Einstellungen des Systems ein) oder *Es gibt keine Grenze*, wie oben |
@@ -935,7 +991,12 @@ ohne Korrektur, dazu die Verbraucher, die gerade laufen.
   der Stunde: Kurze Spitzen darüber zählen nicht als abgeregelt.
 - Dieselbe Simulation läuft auch für die nächsten 48 Stunden, über den Ladebeginn hinaus, so weit die PV-Prognose
   reicht: *Akku tiefster Stand (48 h)*, für Tarif- und Ladeplaner.
-- Die erste Simulation nach 06:00 wird je Tag behalten und mit dem gemessenen Ladestand verglichen.
+- Mit einem Akku-Plan laufen dieselben Simulationen ein zweites Mal mit seinen Fenstern: In einer Entladepause gibt
+  der Akku nichts ab, in einem Netzladefenster lädt er mit der Leistung des Fensters, PV zuerst, bis zum Ziel oder zur
+  Ladegrenze oben, mit dem Wirkungsgrad wie aus PV. Daraus kommen die Entitäten mit Plan, die Linie der Karte und der
+  Rückblick; alles andere, auch die Planung flexibler Verbraucher, bleibt ohne.
+- Die erste Simulation nach 06:00 wird je Tag behalten und mit dem gemessenen Ladestand verglichen; mit Plan die mit
+  ihm, und der Plan dazu.
 - **Flexible Verbraucher:** Ohne Akku ist der PV-Anteil eines Laufs der Teil, den der Überschuss (PV über der Last)
   deckt. Mit Akku ist Überschuss nicht umsonst: Was ein Lauf nimmt, würde sonst den Akku laden, der dann früher leer
   ist. Dort läuft die Akkusimulation mit und ohne den Lauf über die 48-Stunden-Vorschau: Der PV-Anteil ist der Teil,

@@ -1274,6 +1274,26 @@ loss are the earliest system's: one full system already loses its surplus, howev
 level is all batteries weighted by capacity. With one system (or batteries without a system) the single storage runs
 as before, so its results do not change.
 
+**Battery plan.** Noxcast does not control a battery, but an automation that does (night charging on a dynamic
+tariff, a discharge pause in cheap hours) can tell it what it will do: an entity per battery whose attribute `plan`
+lists windows (`battery.parse_plan`; start and end with time zone, `hold` or `charge`, for `charge` an optional power
+and target). In a `hold` window the battery delivers nothing: PV still covers the load, the rest comes from the grid,
+PV surplus still charges. In a `charge` window it charges at the window's power (default: its charge power), PV
+surplus first and the grid filling up, until the window ends, the target or the upper limit; it delivers nothing in
+the window, and a target below the level charges and discharges nothing. A window that covers part of a quarter
+counts for that part. Separate systems each follow their own plan; a paused battery's share of the load goes to the
+others, as when it is empty. Batteries of one storage follow one plan: different plan entities there leave it out
+(repair). A plan that cannot be read, overlapping windows included, is left out as a whole and reported, rather than
+guessed at. A changed plan is computed again within seconds on the last forecast, without fetching the weather.
+
+There are two forecasts. Everything that existed before stays without plan: an automation that decides on the forecast
+must not see its own decision in it (forecast: empty in the morning → it plans a charge → the forecast with the charge
+says enough → it cancels the charge). The plan runs the same simulations a second time (`day_simulation` "plan"),
+which give the entities with plan, the card's line and windows, the *Battery & surplus* tab (its what-if mirrors the
+windows) and the morning prediction kept for the review, with the plan stored beside it. Planning flexible consumers
+stays without plan. Grid charging counts with the battery's round trip as from PV; an AC-coupled path loses a few
+percent more, which is not modelled until it can be measured.
+
 ### Planning flexible consumers
 
 The forecast gives the surplus without flexible consumers. Each flexible consumer has a run

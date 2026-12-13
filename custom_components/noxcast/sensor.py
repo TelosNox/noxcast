@@ -17,7 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from . import battery as bt
 from . import load as lf
-from .const import ATTR_SCHEMA_VERSION, DOMAIN, MAX_FORECAST_DAYS, TOTAL, Series
+from .const import ATTR_SCHEMA_VERSION, CONF_PLAN_ENTITY, DOMAIN, MAX_FORECAST_DAYS, TOTAL, Series
 from .coordinator import NoxcastConfigEntry, NoxcastCoordinator
 from .shade import STEP_MIN, day_profile, shade_periods, shaded_minutes, unknown_periods
 
@@ -95,6 +95,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry,
         async_add_entities([LoadSensor(coordinator, total_device, 0), LoadSensor(coordinator, total_device, 1)])
         if coordinator.batteries:
             async_add_entities([BatterySensor(coordinator, total_device, d) for d in BATTERY_SENSORS])
+            if any(d.get(CONF_PLAN_ENTITY) for d in coordinator.batteries.values()):
+                async_add_entities([BatterySensor(coordinator, total_device, d) for d in PLAN_SENSORS])
         else:
             async_add_entities([SurplusSensor(coordinator, total_device, BATTERY_SENSORS[0])])
         flexible = [(sid, c.name) for sid, c in coordinator.consumers.items() if c.timing == "flexible"]
@@ -118,7 +120,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry,
 class NoxcastEntity(CoordinatorEntity[NoxcastCoordinator]):
     _attr_has_entity_name = True
     _unrecorded_attributes = frozenset({"hourly", "quarter_hourly", "hourly_p10", "hourly_p90", "grid_hourly",
-                                        "fed_in_hourly", "backtest"})      # keep the recorder database small
+                                        "fed_in_hourly", "backtest", "levels", "grid_charge_hourly"})  # keep the recorder database small
 
     def __init__(self, coordinator: NoxcastCoordinator, unique_id: str, device: DeviceInfo) -> None:
         super().__init__(coordinator)
@@ -426,6 +428,41 @@ def _missing_soc(b: dict) -> float:
     return round(b["sim"].grid_wh / per_point, 1) if per_point > 0 else 0.0
 
 
+def _planned(b: dict) -> dict:
+    """The 48-hour outlook with plan: without a plan that can be read it is the one without (the plan is left out)."""
+    return b.get("plan") or {"sim": b["sim"], "ahead": b.get("ahead"), "windows": []}
+
+
+def _plan_attrs(b: dict) -> dict:
+    """What every sensor with plan says about the plan: its state and the windows it counts with."""
+    return {"plan_state": (b.get("plan_status") or {}).get("state", "ok"),
+            "windows": [{**bt.window_dict(w), "start": _iso(w.start), "end": _iso(w.end)} for w in _planned(b)["windows"]]}
+
+
+def _planned_lowest(b: dict) -> tuple[float, float] | None:
+    sim = _planned(b)["ahead"]
+    return min(sim.points, key=lambda p: p[1]) if sim and sim.points else None
+
+
+def _planned_ahead(b: dict) -> dict:
+    """The outlook with plan: lowest level and when, the level per quarter hour in %, grid charging per hour (kWh)."""
+    sim, low = _planned(b)["ahead"], _planned_lowest(b)
+    if not sim or low is None:
+        return _plan_attrs(b)
+    return {"lowest_at": _iso(low[0]), "until": _iso(sim.points[-1][0]), **_plan_attrs(b),
+            "levels": {_iso(t): round(f * 100, 1) for t, f in sim.points},
+            "grid_charge_hourly": {_iso(t): round(h.get("grid_charge", 0.0) / 1000, 3) for t, h in sim.hours.items()}}
+
+
+def _planned_charges(b: dict) -> dict:
+    """Per charge window: what it charges from the grid and the level at its end, to check its length against."""
+    sim = _planned(b)["ahead"]
+    charges = bt.window_charges(sim, [w for w in _planned(b)["windows"] if w.mode == bt.CHARGE]) if sim else []
+    return {**_plan_attrs(b),
+            "charges": [{"start": _iso(w.start), "end": _iso(w.end), "grid_kwh": round(wh / 1000, 3),
+                         "soc_end": round(f * 100, 1) if f is not None else None} for w, wh, f in charges]}
+
+
 @dataclass(frozen=True, kw_only=True)
 class BatteryDescription(SensorEntityDescription):
     value: Callable[[dict], Any]
@@ -471,6 +508,25 @@ BATTERY_SENSORS = (
                        native_unit_of_measurement=PERCENTAGE, icon="mdi:battery-clock-outline",
                        value=lambda b: round(low[1] * 100) if (low := _lowest(b)) else None,
                        attrs=_ahead),
+)
+
+# with a plan (battery.Window): the same outlook with the user's grid charging and discharge pauses; the sensors
+# above stay without it, so an automation that decides on them does not see its own decision
+PLAN_SENSORS = (
+    BatteryDescription(key="battery_lowest_soc_48h_plan", translation_key="battery_lowest_soc_48h_plan",
+                       native_unit_of_measurement=PERCENTAGE, icon="mdi:battery-clock-outline",
+                       value=lambda b: round(low[1] * 100) if (low := _planned_lowest(b)) else None,
+                       attrs=_planned_ahead),
+    BatteryDescription(key="battery_grid_charge_48h_plan", translation_key="battery_grid_charge_48h_plan",
+                       device_class=SensorDeviceClass.ENERGY, native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+                       icon="mdi:battery-charging-high",
+                       value=lambda b: round(sim.grid_charge_wh / 1000, 3) if (sim := _planned(b)["ahead"]) else None,
+                       attrs=_planned_charges),
+    BatteryDescription(key="battery_empty_at_plan", translation_key="battery_empty_at_plan",
+                       device_class=SensorDeviceClass.TIMESTAMP, icon="mdi:battery-alert-variant-outline",
+                       value=lambda b: dt_util.utc_from_timestamp(sim.empty_at)
+                       if (sim := _planned(b)["ahead"]) and sim.empty_at else None,
+                       attrs=lambda b: {**_plan_attrs(b), "without_plan": _iso(b["ahead"].empty_at) if b.get("ahead") else None}),
 )
 
 

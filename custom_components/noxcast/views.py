@@ -163,6 +163,22 @@ def today_arrays(arrays: dict, data, tomorrow_start: float, tomorrow_end: float,
     return out
 
 
+def plan_payload(b: dict, status: dict) -> dict:
+    """The battery with plan for the card (battery.Window): its state, the entities it comes from and, with windows,
+    the level with plan, the grid charging per hour and the windows. Without one that can be read: only the state."""
+    out: dict[str, Any] = {"state": status["state"], "names": status["names"]}
+    planned = b.get("plan")
+    if planned:
+        sim = planned["sim"]
+        out.update(points=columns(((t, round(f, 4)) for t, f in sim.points), "soc"), full=sim.full_at,
+                   empty=sim.empty_at,
+                   grid_charge=columns(((t, h.get("grid_charge", 0.0)) for t, h in sim.hours.items()
+                                        if h.get("grid_charge")), "wh"),
+                   windows=[{**bt.window_dict(w), "grid_wh": round(wh, 1), "soc_end": round(f, 4) if f is not None else None}
+                            for w, wh, f in bt.window_charges(planned.get("ahead") or sim, planned["windows"])])
+    return out
+
+
 def today_totals(data, consumers: dict, days: int, today: date, day_start: Callable[[date], float]) -> dict:
     """What Noxcast computed for the whole site: days, load, band, battery, plan (in this key order)."""
     out: dict[str, Any] = {"days": day_totals(data, days, today, day_start)}
@@ -190,6 +206,8 @@ def today_totals(data, consumers: dict, days: int, today: date, day_start: Calla
         # several independent systems: each one's full, empty and highest level (battery.system_figures)
         if systems := bt.system_figures(b, b.get("system_names") or {}):
             out["battery"]["systems"] = systems
+        if status := b.get("plan_status"):
+            out["battery"]["plan"] = plan_payload(b, status)
     names = {sid: c.name for sid, c in consumers.items()}
     out["plan"] = [{"name": names.get(sid, sid), "now": round(p["now"].pv_share, 3),
                     "start": p["today"].start if p["today"] else None, "end": p["today"].end if p["today"] else None,
@@ -407,12 +425,14 @@ def soc_capacities(batteries: dict[str, dict]) -> dict[str, float]:
             for d in batteries.values() if d.get(CONF_SOC_SENSOR)}
 
 
-def unit_entry(u: bt.Unit, name: str, hours: list[float]) -> dict:
-    """One independent system for the what-if (battery.Unit): its storage, own PV, capped PV and discharge limit."""
+def unit_entry(u: bt.Unit, name: str, hours: list[float], plan: tuple = ()) -> dict:
+    """One independent system for the what-if (battery.Unit): its storage, own PV, capped PV and discharge limit.
+    plan: the windows it follows (battery.Window), as the forecast with plan counts them."""
     st = u.storage
     return {"key": u.key, "name": name, "held_wh": round(u.held_wh, 1), "fixed_w": u.fixed_w, "from_house": u.from_house,
             "storage": {"capacity_wh": st.capacity_wh, "soc": st.soc, "max": st.max_soc, "min": st.min_soc,
-                        "efficiency": st.efficiency, "max_charge_w": st.max_charge_w, "max_discharge_w": st.max_discharge_w},
+                        "efficiency": st.efficiency, "max_charge_w": st.max_charge_w, "max_discharge_w": st.max_discharge_w,
+                        "plan": [bt.window_dict(w) for w in plan]},
             # as battery.simulate_units: without a limit of the hour, the storage's own discharge power
             "hours": columns(((t, round(u.pv.get(t, 0.0), 1), round(u.caps.capped.get(t, 0.0), 1),
                                None if (w := u.caps.discharge.get(t, st.max_discharge_w) if u.caps.discharge
@@ -438,10 +458,14 @@ def battery_entry(batteries: dict[str, dict], names: dict[str, str], data, now: 
         caps = b.get("limits") or bt.Limits()       # output caps: PV that only the battery can take, discharge limit per hour
         grid = b.get("feed_in") or bt.FeedIn()
         shape = b.get("shape") or {}
+        # with a plan, the what-if counts with it as the card and the overview do (battery.Window)
+        plans = (b.get("plan") or {}).get("plans") or {}
+        shown = b["plan"]["sim"] if b.get("plan") else sim
         out.update({
             "storage": {"capacity_wh": st.capacity_wh, "soc": st.soc, "max": st.max_soc, "min": st.min_soc,
                         "efficiency": st.efficiency, "max_charge_w": st.max_charge_w,
-                        "max_discharge_w": st.max_discharge_w, "held_wh": round(b.get("held_wh", 0.0), 1)},
+                        "max_discharge_w": st.max_discharge_w, "held_wh": round(b.get("held_wh", 0.0), 1),
+                        "plan": [bt.window_dict(w) for w in plans.get("", ())]},
             "hours": columns(((t, round(pv.get(t, 0.0), 1), round(load[t], 1), round(caps.capped.get(t, 0.0), 1),
                                # as battery.day_simulation: without a cap of the hour, the storage's own discharge power
                                None if (w := caps.discharge.get(t, st.max_discharge_w)) is None else round(w, 1))
@@ -451,19 +475,25 @@ def battery_entry(batteries: dict[str, dict], names: dict[str, str], data, now: 
             # hours with it, as Noxcast does, so its "as planned" run is the one the card and the overview show
             "shape": columns(((t, *(round(q, 4) for q in shape[t])) for t in hours if t in shape), "q0", "q1", "q2", "q3"),
             "day_end": b["day_end"], "charge_start": b["charge_start"],
-            "sim": {"full": sim.full_at, "empty": sim.empty_at, "lost_wh": round(sim.lost_wh),
-                    "grid_wh": round(sim.grid_wh), "charged_wh": round(sim.charged_wh),
-                    "fed_in_wh": round(sim.fed_in_wh), "curtailed_wh": round(sim.curtailed_wh)},
+            # the course Noxcast expects: with a plan the one with it, as in the card
+            "sim": {"full": shown.full_at, "empty": shown.empty_at, "lost_wh": round(shown.lost_wh),
+                    "grid_wh": round(shown.grid_wh), "charged_wh": round(shown.charged_wh),
+                    "fed_in_wh": round(shown.fed_in_wh), "curtailed_wh": round(shown.curtailed_wh)},
             # what of the surplus without room goes into the grid (battery.FeedIn): the limit in W (None = free),
             # and per hour the PV shares of systems that always and that never feed in
             "feed_in": {"limit_w": grid.limit_w,
                         "hours": columns(((t, round(grid.free.get(t, 0.0), 4), round(grid.never.get(t, 0.0), 4))
                                           for t in hours if t in grid.free or t in grid.never), "free", "never")},
         })
-        # several independent systems, simulated each on its own (battery.simulate_units), the what-if the same way
-        if systems := bt.system_figures(b, b.get("system_names") or {}):
+        if b.get("plan"):
+            out["plan_names"] = (b.get("plan_status") or {}).get("names", [])
+            out["sim"]["grid_charge_wh"] = round(shown.grid_charge_wh)
+        # several independent systems, simulated each on its own (battery.simulate_units), the what-if the same way;
+        # with a plan their figures are those with it, as the ones above
+        if systems := bt.system_figures({"systems": b["plan"]["systems"]} if b.get("plan") else b,
+                                        b.get("system_names") or {}):
             out["systems"] = systems
-            out["units"] = [unit_entry(u, (b.get("system_names") or {}).get(u.key, u.key), hours)
+            out["units"] = [unit_entry(u, (b.get("system_names") or {}).get(u.key, u.key), hours, plans.get(u.key, ()))
                             for u in b.get("units") or ()]
     return out
 

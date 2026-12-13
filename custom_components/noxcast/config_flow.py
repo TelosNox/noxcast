@@ -26,7 +26,7 @@ from .const import (
     CONF_HOUSE_LOAD, CONF_BASE_LOAD, CONF_GRID, CONF_GRID_INVERT, CONF_FORECAST_DAYS, FORECAST_DAYS, MAX_FORECAST_DAYS, CONF_DAY_TYPE, CONF_POWER_SENSOR, CONF_TIMING, SUBENTRY_CONSUMER, TIMING_OPTIONS, CONF_KIND, KIND_OPTIONS,
     CONF_ELAPSED_TIME, CONF_ENERGY_SENSOR, CONF_REMAINING_TIME, ENERGY_UNIT_FACTORS, MINUTE_FACTORS,
     CONF_RUN_MINUTES, CONF_RUN_POWER, CONF_START_SHARE,
-    CONF_CAPACITY, CONF_EFFICIENCY, CONF_MAX_CHARGE, CONF_MAX_DISCHARGE, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
+    CONF_CAPACITY, CONF_EFFICIENCY, CONF_MAX_CHARGE, CONF_MAX_DISCHARGE, CONF_PLAN_ENTITY, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
     CONF_MIN_SOC, CONF_MIN_SOC_ENTITY, CONF_RESERVE, CONF_SOC_SENSOR, SUBENTRY_BATTERY, CONF_FULL_MARGIN,
     DEFAULT_FULL_MARGIN,
     MAX_FULL_MARGIN,
@@ -501,7 +501,7 @@ class NoxcastOptionsFlow(OptionsFlow):
 
 
 # the battery form: what is needed on top, the rest in sections that open when they hold a value
-BATTERY_SECTIONS = ("limits", "power")
+BATTERY_SECTIONS = ("limits", "power", "plan")
 BATTERY_DEFAULTS = {CONF_MAX_SOC: 100, CONF_FULL_MARGIN: DEFAULT_FULL_MARGIN, CONF_MIN_SOC: 0, CONF_RESERVE: 0}
 
 
@@ -527,10 +527,13 @@ def _battery_schema(d: dict[str, Any], choices: dict[str, str]) -> vol.Schema:
         _number(d, CONF_MAX_CHARGE, 10, 100000, 10, "W"),
         _number(d, CONF_MAX_DISCHARGE, 10, 100000, 10, "W"),
     ])
+    # what the user's automation will do with the battery (battery.parse_plan); Noxcast only reads it
+    plan = dict([_entity(d, CONF_PLAN_ENTITY, ["sensor", "binary_sensor"])])
     used = {
         "limits": d.get(CONF_MAX_SOC_ENTITY) or d.get(CONF_MIN_SOC_ENTITY)
         or any(d.get(k, v) != v for k, v in BATTERY_DEFAULTS.items()),
         "power": d.get(CONF_BATTERY_POWER) or any(d.get(k) for k in (CONF_EFFICIENCY, CONF_MAX_CHARGE, CONF_MAX_DISCHARGE)),
+        "plan": d.get(CONF_PLAN_ENTITY),
     }
     return vol.Schema(dict([
         (vol.Required(CONF_NAME, default=d.get(CONF_NAME, "")), selector.TextSelector()),
@@ -540,7 +543,7 @@ def _battery_schema(d: dict[str, Any], choices: dict[str, str]) -> vol.Schema:
          selector.NumberSelector(selector.NumberSelectorConfig(min=0.1, max=1000, step=0.1, unit_of_measurement="kWh", mode=box))),
         *_system_choice(d, choices).items(),
         *[(vol.Optional(name), section(vol.Schema(fields), {"collapsed": not used[name]}))
-          for name, fields in (("limits", limits), ("power", power))],
+          for name, fields in (("limits", limits), ("power", power), ("plan", plan))],
     ]))
 
 

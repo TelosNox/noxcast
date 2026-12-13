@@ -11,6 +11,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from custom_components.noxcast import diagnostics, model, plan, solar
@@ -806,9 +807,9 @@ async def test_learning_and_forecast_are_pinned(hass: HomeAssistant, hass_storag
         ("consumer", {"name": "Heat pump", "power_sensor": "sensor.hp", "timing": "fixed", "kind": "regulated"}),
         ("consumer", {"name": "TV", "power_sensor": "sensor.tv", "timing": "fixed", "kind": "session"}),
         ("battery", {"soc_sensor": "sensor.soc", "array": "S", "capacity": 5, "max_soc": 100, "min_soc": 10, "reserve": 5,
-                     "coupling": "dc", "max_charge_w": 2000, "max_discharge_w": 1500}),
+                     "coupling": "dc", "max_charge_w": 2000, "max_discharge_w": 1500, "plan_entity": "sensor.akku_plan"}),
         ("battery", {"soc_sensor": "sensor.soc2", "capacity": 2, "max_soc_entity": "sensor.max_soc", "min_soc": 20,
-                     "coupling": "ac", "efficiency": 88})))]
+                     "coupling": "ac", "efficiency": 88, "plan_entity": "sensor.akku_plan"})))]
     entry = MockConfigEntry(domain=DOMAIN, version=1, minor_version=3, unique_id=DOMAIN, title="Noxcast",
                             entry_id="pinned", data={"soc_sensors": ["sensor.soc"], "soc_full_pct": 95,
                                                      "house_load": "sensor.house"},
@@ -832,6 +833,11 @@ async def test_learning_and_forecast_are_pinned(hass: HomeAssistant, hass_storag
                              ("sensor.dw", "0.6", "kWh"), ("sensor.dw_elapsed", "30", "min"), ("sensor.tv", "130", "W"),
                              ("sensor.dryer", "0", "W")):
         hass.states.async_set(eid, value, {"unit_of_measurement": unit})
+    # the user's automation: a discharge pause in the evening, a night charge from the grid
+    hass.states.async_set("sensor.akku_plan", "on", {"plan": [
+        {"start": local(2026, 6, 10, 18, 0).isoformat(), "end": local(2026, 6, 10, 20, 0).isoformat(), "mode": "hold"},
+        {"start": local(2026, 6, 11, 2, 0).isoformat(), "end": local(2026, 6, 11, 4, 0).isoformat(), "mode": "charge",
+         "power_w": 1500, "target_soc": 80}]})
 
     states, answers = [], {}
     with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, alt)), \
@@ -892,6 +898,23 @@ async def test_learning_and_forecast_are_pinned(hass: HomeAssistant, hass_storag
     attrs = hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_battery_lowest_soc_48h")).attributes
     assert attrs["grid_hourly"] and set(attrs["grid_hourly"]) == set(attrs["fed_in_hourly"])
     assert len(attrs["grid_hourly"]) == len(data.battery["ahead"].hours)
+    # with plan: the outlook beside the one without; a changed plan is computed again without a refresh
+    plan_charge = reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_battery_grid_charge_48h_plan")
+    assert "plan" not in data.battery and float(hass.states.get(plan_charge).state) == 0     # its windows are over
+    assert answers["midday"]["today"]["battery"]["plan"]["windows"]                # at midday they were ahead
+    hass.states.async_set("sensor.akku_plan", "on", {"plan": [
+        {"start": local(2026, 6, 11, 20, 0).isoformat(), "end": local(2026, 6, 11, 22, 0).isoformat(), "mode": "charge",
+         "power_w": 1000}]})
+    async_fire_time_changed(hass, times[4] + timedelta(seconds=3))
+    await hass.async_block_till_done()
+    state = hass.states.get(plan_charge)
+    assert float(state.state) > 0 and [c["start"] for c in state.attributes["charges"]] == [
+        dt_util.as_local(local(2026, 6, 11, 20, 0)).isoformat()]
+    hass.states.async_set("sensor.akku_plan", "on", {"plan": [{"start": "20:00", "end": "22:00", "mode": "charge"}]})
+    async_fire_time_changed(hass, times[4] + timedelta(seconds=6))
+    await hass.async_block_till_done()
+    assert float(hass.states.get(plan_charge).state) == 0
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f"battery_plan_invalid_{next(iter(c.batteries))}")
     # grid energy until the charge start, and the state of charge that would cover it
     state = hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_grid_until_charge_start"))
     st = data.battery["storage"]

@@ -132,6 +132,8 @@ def parse_plan(raw, now: float, horizon: float = AHEAD_HOURS * H, charge_w: floa
     windows are an error: which one would hold is a guess. So is a charge window without power_w for a battery
     without a charge power (charge_w): it would fill the battery at once.
     """
+    if raw is None:                      # an automation that clears its plan: no windows
+        return ()
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -185,22 +187,29 @@ def _unblocked(limit: float, blocked: float) -> float:
 
 
 def _grid_charge(charges: list[tuple[float, Window]], e: float, e_max: float, cap: float, eta: float,
-                 max_charge_w: float | None, per: float, took: float, span: float) -> float:
-    """Wh from the grid into the battery (before losses) in a period with charge windows.
+                 max_charge_w: float | None, per: float, took: float, span: float) -> list[float]:
+    """Wh from the grid into the battery (before losses) in a period with charge windows, per window.
 
     took: what PV already charged in the period, which counts against each window's power for the part of the
     period the window covers; span: the period's length in hours. Each window stops at its target, all of them
     at the upper limit and at the charge power the battery has left after PV.
     """
     left = max_charge_w * per - took if max_charge_w else math.inf
-    grid = 0.0
+    grid, each = 0.0, []
     for hours, w in charges:
         power = w.power_w or max_charge_w
         allowed = power * hours - took * hours / span if power else math.inf
         top = min(w.target * cap, e_max) if w.target is not None else e_max
         room = max(top - e - grid * eta, 0.0) / eta
-        grid += max(min(allowed, room, left - grid), 0.0)
-    return grid
+        each.append(max(min(allowed, room, left - grid), 0.0))
+        grid += each[-1]
+    return each
+
+
+def _book_windows(sim: Simulation, charges: list[tuple[float, Window]], each: list[float]) -> None:
+    for (_, w), wh in zip(charges, each):
+        if wh > 0:
+            sim.window_grid[w] = sim.window_grid.get(w, 0.0) + wh
 
 
 @dataclass(frozen=True)
@@ -347,6 +356,8 @@ class Simulation:
     grid_wh: float = 0.0                  # load not covered by PV or battery
     grid_charge_wh: float = 0.0           # charged from the grid in the plan's charge windows (before losses)
     grid_charges: dict[float, float] = field(default_factory=dict)      # of that per period start (stays per quarter)
+    window_grid: dict = field(default_factory=dict)     # of that per charge window of the plan
+    window_soc: dict = field(default_factory=dict)      # per window of the plan: the level at its end (0..1)
     surplus_wh: float = 0.0               # PV above load
     max_soc: float = 0.0
     max_soc_at: float | None = None
@@ -435,7 +446,9 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
             sim.grid_wh += need - give
             hour.update(battery=round(hour["battery"] - give, 1), grid=round(need - give, 1))
         if charges:
-            grid_in = _grid_charge(charges, e, e_max, cap, eta, battery.max_charge_w, per, take, (stop - start) / H)
+            each = _grid_charge(charges, e, e_max, cap, eta, battery.max_charge_w, per, take, (stop - start) / H)
+            _book_windows(sim, charges, each)
+            grid_in = sum(each)
             e += grid_in * eta
             sim.grid_charge_wh += grid_in
             if grid_in > 0:
@@ -444,6 +457,9 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
             if grid_in > 0 and e >= e_max - 1e-6 and sim.full_at is None:
                 sim.full_at = stop
         point = min(t + step, end)
+        for w in battery.plan:
+            if start < w.end <= point:
+                sim.window_soc[w] = e / cap
         sim.points.append((point, e / cap))
         if e / cap > sim.max_soc + 1e-9:
             sim.max_soc, sim.max_soc_at = e / cap, point
@@ -610,8 +626,11 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         for i, u in enumerate(units):
             w = u.caps.discharge.get(t - t % H, u.storage.max_discharge_w) if u.caps.discharge else u.storage.max_discharge_w
             # a window of the plan: the battery delivers nothing, the others share the load as when it is empty
-            power.append(_unblocked(w * per if w is not None else load.get(t, 0.0) * share if plans[i][0] else math.inf,
-                                    plans[i][0]))
+            # in a window covering part of the period only the load of the rest counts, as in simulate
+            limit = w * per if w is not None else math.inf
+            if plans[i][0]:
+                limit = min(limit, load.get(t, 0.0) * share)
+            power.append(_unblocked(limit, plans[i][0]))
             avail.append(max(e[i] - e_min[i], 0.0) * eta[i])
         give_max = [min(a, p) for a, p in zip(avail, power)]
         need = load.get(t, 0.0) * share - free
@@ -692,10 +711,13 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         grid_in = [0.0] * n
         for i, u in enumerate(units):
             if plans[i][1]:
-                grid_in[i] = _grid_charge(plans[i][1], e[i], e_max[i], caps_wh[i], eta[i], u.storage.max_charge_w, per,
-                                          taken[i], (stop - start) / H)
+                each = _grid_charge(plans[i][1], e[i], e_max[i], caps_wh[i], eta[i], u.storage.max_charge_w, per,
+                                    taken[i], (stop - start) / H)
+                grid_in[i] = sum(each)
                 e[i] += grid_in[i] * eta[i]
                 sim = sims[u.key]
+                _book_windows(sim, plans[i][1], each)
+                _book_windows(whole, plans[i][1], each)
                 sim.grid_charge_wh += grid_in[i]
                 if grid_in[i] > 0:
                     sim.grid_charges[t] = grid_in[i]
@@ -736,6 +758,12 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         whole.curtailed_wh += leaves - fed
         whole.grid_wh += grid_wh
         whole.grid_charge_wh += sum(grid_in)
+        # a window's level at its end: the systems that follow it, weighted by capacity, not the whole
+        for w in {w for u in units for w in u.storage.plan if start < w.end <= stop}:
+            mine = [i for i, u in enumerate(units) if w in u.storage.plan]
+            for i in mine:
+                sims[units[i].key].window_soc[w] = e[i] / caps_wh[i]
+            whole.window_soc[w] = sum(e[i] for i in mine) / sum(caps_wh[i] for i in mine)
         if sum(grid_in) > 0:
             whole.grid_charges[t] = sum(grid_in)
         if leaves > 0.5 and whole.lost_from is None:
@@ -1130,9 +1158,9 @@ def prediction(sim: Simulation, storage: Battery, made: float, day_end: float, u
 
 
 def window_charges(sim: Simulation, windows: list[Window]) -> list[tuple[Window, float, float | None]]:
-    """Per window of the plan: Wh charged from the grid in it (before losses) and the level at its end."""
-    return [(w, sum(wh for t, wh in sim.grid_charges.items() if w.start - QUARTER < t < w.end), sim.soc_at(w.end)
-             if sim.points and sim.points[0][0] <= w.end <= sim.points[-1][0] else None) for w in windows]
+    """Per window of the plan: Wh charged from the grid in it (before losses) and the level at its end, of the
+    systems that follow it; None where the window ends outside the simulation."""
+    return [(w, sim.window_grid.get(w, 0.0), sim.window_soc.get(w)) for w in windows]
 
 
 def window_dict(w: Window) -> dict:

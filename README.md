@@ -410,17 +410,18 @@ template:
         attributes:
           plan: >
             {% set d = today_at('00:00') %}
-            {{ [
-              {'start': (states('input_datetime.grid_charge_start') | as_datetime | as_local).isoformat(),
-               'end': (states('input_datetime.grid_charge_end') | as_datetime | as_local).isoformat(),
-               'mode': 'charge'},
-              {'start': (d + timedelta(hours=11)).isoformat(),
-               'end': (d + timedelta(hours=15)).isoformat(),
-               'mode': 'hold'}
-            ] }}
+            {% set s = states('input_datetime.grid_charge_start') | as_datetime %}
+            {% set e = states('input_datetime.grid_charge_end') | as_datetime %}
+            {% set ns = namespace(plan=[{'start': (d + timedelta(hours=11)).isoformat(),
+                                         'end': (d + timedelta(hours=15)).isoformat(), 'mode': 'hold'}]) %}
+            {% if s and e %}
+              {% set ns.plan = ns.plan + [{'start': (s | as_local).isoformat(),
+                                           'end': (e | as_local).isoformat(), 'mode': 'charge'}] %}
+            {% endif %}
+            {{ ns.plan }}
 ```
 
-Past windows and those beyond 48 hours are ignored. A plan that cannot be read (overlapping windows, an unknown
+Past windows and those beyond 48 hours are ignored; an empty list or `null` means no plan. A plan that cannot be read (overlapping windows, an unknown
 `mode`, a time without time zone) is left out as a whole and reported under Repairs, rather than guessed at. A changed
 plan is computed again within seconds, without fetching the weather.
 

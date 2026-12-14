@@ -415,17 +415,18 @@ template:
         attributes:
           plan: >
             {% set d = today_at('00:00') %}
-            {{ [
-              {'start': (states('input_datetime.netzladen_start') | as_datetime | as_local).isoformat(),
-               'end': (states('input_datetime.netzladen_ende') | as_datetime | as_local).isoformat(),
-               'mode': 'charge'},
-              {'start': (d + timedelta(hours=11)).isoformat(),
-               'end': (d + timedelta(hours=15)).isoformat(),
-               'mode': 'hold'}
-            ] }}
+            {% set s = states('input_datetime.netzladen_start') | as_datetime %}
+            {% set e = states('input_datetime.netzladen_ende') | as_datetime %}
+            {% set ns = namespace(plan=[{'start': (d + timedelta(hours=11)).isoformat(),
+                                         'end': (d + timedelta(hours=15)).isoformat(), 'mode': 'hold'}]) %}
+            {% if s and e %}
+              {% set ns.plan = ns.plan + [{'start': (s | as_local).isoformat(),
+                                           'end': (e | as_local).isoformat(), 'mode': 'charge'}] %}
+            {% endif %}
+            {{ ns.plan }}
 ```
 
-Vergangene Fenster und solche nach 48 Stunden werden ignoriert. Ein Plan, der sich nicht lesen lässt (überlappende
+Vergangene Fenster und solche nach 48 Stunden werden ignoriert; eine leere Liste oder `null` heißt: kein Plan. Ein Plan, der sich nicht lesen lässt (überlappende
 Fenster, ein unbekannter `mode`, eine Zeit ohne Zeitzone), wird ganz weggelassen und unter Reparaturen gemeldet, statt
 zu raten. Ein geänderter Plan wird binnen Sekunden neu gerechnet, ohne das Wetter neu abzurufen.
 
@@ -759,9 +760,9 @@ Noxcast meldet Probleme unter Einstellungen → System → Reparaturen und entfe
 | Konfiguration passt nicht | Eine PV-Gruppe liefert mehr, als die eingetragenen Module können, oder ihr Sensor zeigte in den letzten 60 Tagen Leistung, während die Sonne untergegangen war (dann misst der Sensor mehr als die PV, etwa einen Akku hinter dem Wechselrichter). Sonst stimmen Spitzenleistung, Sensor, Neigung oder Azimut wahrscheinlich nicht (das Badge *Prüfen* unter *Gelerntes*) |
 | Sensor der Netzleistung fehlt | Keine *Netzleistung* eingetragen, aber ein System kann PV zurückhalten: Es richtet sich ohne Akku, der den Rest aufnimmt, nach dem Hausverbrauch oder der Nulleinspeisung, oder nach der Einspeisegrenze. Wann es das tat, zeigt nur die Netzleistung; ohne sie wird zurückgehaltene PV womöglich als Schatten gelernt. Ein solches Gerät regelt nach einem Zähler am Netzanschluss, also diesen Wert als *Netzleistung* wählen. Speist der Haushalt tatsächlich frei ein, stattdessen seine Einspeisevorgabe auf *Frei* stellen |
 | Der Sensor der Netzleistung liefert keine Statistik | Der Sensor der *Netzleistung* liefert seit Tagen keine Langzeitstatistik, also zählen die Stunden, die er beurteilen soll, nur als „mindestens so viel“ oder bleiben draußen, und Schatten wird dort kaum gelernt. Gib ihm eine Zustandsklasse (measurement) und schließe ihn nicht vom Recorder aus |
+| Welche PV-Gruppen laden den Akku? | Ein Akku lädt vor dem Ausgang eines Geräts mit PV, aber zu seinem System gehört keine PV-Gruppe (nach dem Update: seine bisherigen Einstellungen nannten keine PV-Gruppe). In diesen PV-Gruppen sein System wählen, oder das System auf *Akku am Hausnetz* umstellen. Bis dahin rechnet es wie bisher |
 | Der Plan eines Akkus lässt sich nicht lesen | Das Attribut `plan` seiner Plan-Entität ist keine Liste von Fenstern wie unter [Akkus](#5-akkus-optional-braucht-den-hausverbrauch-oder-eine-feste-grundlast) beschrieben; der Hinweis nennt die Stelle, z. B. `plan[2].mode`. Bis sich der Plan lesen lässt, bleibt er weg |
 | Akkus mit verschiedenen Plänen | Akkus eines Systems werden als ein Speicher simuliert und folgen einem Plan, haben aber verschiedene Plan-Entitäten. Bei allen dieselbe wählen oder bei keinem |
-| Welche PV-Gruppen laden den Akku? | Ein Akku lädt vor dem Ausgang eines Geräts mit PV, aber zu seinem System gehört keine PV-Gruppe (nach dem Update: seine bisherigen Einstellungen nannten keine PV-Gruppe). In diesen PV-Gruppen sein System wählen, oder das System auf *Akku am Hausnetz* umstellen. Bis dahin rechnet es wie bisher |
 | Leistung scheint begrenzt | Jeder Leistungssensor einer PV-Gruppe ohne *Leistungsgrenze* blieb an mindestens 3 der letzten 60 Tage flach auf oder nahe seinem Höchstwert, zu Zeiten, in denen die Sonne die Leistung verändert hätte, und ging nie darüber. Noxcast schlägt diesen Höchstwert als Grenze vor: *Grenze setzen*, *Anderer Wert* (beide tragen sie in die Einstellungen der PV-Gruppe ein) oder *Es gibt keine Grenze* (keine Meldung mehr, bis sich der Wert um mehr als 5 % ändert). Bis du antwortest, ändert sich nichts |
 | System: Leistung scheint begrenzt | Die PV-Gruppen eines Systems ohne Akku und ohne *Ausgangsgrenze* blieben zusammen an mindestens 3 der letzten 60 Tage flach auf oder nahe ihrer höchsten Summe, in den 5-Minuten-Werten, zu Zeiten, in denen der gelernte klare Himmel diese Summe verändert hätte und deutlich darüber lag (Ost und West an einem Wechselrichter, wo kein Sensor allein flach bleibt). Nicht für ein System, das den Hausverbrauch deckt oder eine feste Leistung abgibt. Noxcast schlägt diesen Höchstwert als Ausgangsgrenze des Systems vor, so wie die Sensoren messen: *Ausgangsgrenze setzen*, *Anderer Wert* (beide tragen sie in die Einstellungen des Systems ein) oder *Es gibt keine Grenze*, wie oben |
 

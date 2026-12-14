@@ -440,13 +440,13 @@ def _plan_attrs(b: dict) -> dict:
 
 
 def _planned_lowest(b: dict) -> tuple[float, float] | None:
-    sim = _planned(b)["ahead"]
+    sim = _planned(b).get("ahead")
     return min(sim.points, key=lambda p: p[1]) if sim and sim.points else None
 
 
 def _planned_ahead(b: dict) -> dict:
     """The outlook with plan: lowest level and when, the level per quarter hour in %, grid charging per hour (kWh)."""
-    sim, low = _planned(b)["ahead"], _planned_lowest(b)
+    sim, low = _planned(b).get("ahead"), _planned_lowest(b)
     if not sim or low is None:
         return _plan_attrs(b)
     return {"lowest_at": _iso(low[0]), "until": _iso(sim.points[-1][0]), **_plan_attrs(b),
@@ -456,7 +456,7 @@ def _planned_ahead(b: dict) -> dict:
 
 def _planned_charges(b: dict) -> dict:
     """Per charge window: what it charges from the grid and the level at its end, to check its length against."""
-    sim = _planned(b)["ahead"]
+    sim = _planned(b).get("ahead")
     charges = bt.window_charges(sim, [w for w in _planned(b)["windows"] if w.mode == bt.CHARGE]) if sim else []
     return {**_plan_attrs(b),
             "charges": [{"start": _iso(w.start), "end": _iso(w.end), "grid_kwh": round(wh / 1000, 3),
@@ -520,12 +520,12 @@ PLAN_SENSORS = (
     BatteryDescription(key="battery_grid_charge_48h_plan", translation_key="battery_grid_charge_48h_plan",
                        device_class=SensorDeviceClass.ENERGY, native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
                        icon="mdi:battery-charging-high",
-                       value=lambda b: round(sim.grid_charge_wh / 1000, 3) if (sim := _planned(b)["ahead"]) else None,
+                       value=lambda b: round(sim.grid_charge_wh / 1000, 3) if (sim := _planned(b).get("ahead")) else None,
                        attrs=_planned_charges),
     BatteryDescription(key="battery_empty_at_plan", translation_key="battery_empty_at_plan",
                        device_class=SensorDeviceClass.TIMESTAMP, icon="mdi:battery-alert-variant-outline",
                        value=lambda b: dt_util.utc_from_timestamp(sim.empty_at)
-                       if (sim := _planned(b)["ahead"]) and sim.empty_at else None,
+                       if (sim := _planned(b).get("ahead")) and sim.empty_at else None,
                        attrs=lambda b: {**_plan_attrs(b), "without_plan": _iso(b["ahead"].empty_at) if b.get("ahead") else None}),
 )
 

@@ -693,7 +693,9 @@ segment might better count only for sky view, reflection and facade.
   pvlib (`snow.coverage_nrel`), NREL's SAM and Solcast: snow covers the modules fully, and in every hour in which
   the air is warmer than the light on the module divided by -80 W/(m²·°C) (at 0 °C always, at -5 °C from
   400 W/m²) a share of the slant height slides off, the slide coefficient times sin(tilt); the array delivers the
-  uncovered share. The light on the module is the forecast itself (its power over the peak power, in W/m²), so
+  uncovered share. Marion has no melting, so 24 degree hours above 0 °C after the last snow melt what is left, the
+  thaw rule of the snow windows (a flat module, which nothing slides off, would else stay covered through any
+  thaw). The light on the module is the forecast itself (its power over the peak power, in W/m²), so
   shade that keeps the light off keeps the snow on too. Marion's start, 1 cm of snow in one hour, hardly ever
   fires where snow falls slowly (on the north roof below: never in a whole winter), so a solar day of at least
   1 cm at up to 3 °C covers the modules from each such hour, the rule of the snow windows above. Where the
@@ -703,7 +705,8 @@ segment might better count only for sky view, reflection and facade.
   modules. Per window the array itself ended (an hour of free modules, not the 7 days; a thaw-ended window when
   the first bright hour within 24 hours after it, before new snow, shows free modules) with satellite values in
   all its covered hours, the coefficient that brings the cover from full to the 0.5 at which the window sees the
-  array free in the hours of sliding weather between the last snow and that hour, with the light on the module
+  array free in the hours of sliding weather after the last snow up to and including that hour (snow_cover lets
+  an hour slide before its share counts), with the light on the module
   from the learned model under the satellite's sky, within 0.02-0.4; after two such snowfalls their median
   weighted by what the learned model gives in each window is the array's `snow`. Snowfalls differ: on the north roof
   below a wet snowfall at up to 5 °C slid off within three hours (0.4), a week of snow under frost held until a
@@ -717,8 +720,9 @@ segment might better count only for sky view, reflection and facade.
   sums under snow missed by 38 kWh as free modules, by 7 kWh with Marion's coefficient and by 2-3 kWh with
   0.03-0.05: a week of snow under steady frost stayed on the roof, where Marion's coefficient let it slide on the
   bright days. A mild wet snowfall slid off faster than the model.
-  The forecast sees snow back to the start of yesterday (the weather source's past day): an older snowfall's cover
-  is not seen. In the day view's deviation the model on measured weather carries the forecast's cover, so a cover
+  The forecast sees snow back over the weather source's past seven days (`sources.SNOW_LEAD_DAYS`): with a slow
+  slide under frost a cover lasts days. The panel shows the learned coefficient, the diagnostics each snowfall's
+  (`each`). In the day view's deviation the model on measured weather carries the forecast's cover, so a cover
   that came as forecast is no weather part; snow that was forecast but did not fall shows as *model* there.
 - Outages of a sensor: hours without statistics (a sensor unavailable the whole hour, or one of the array's
   sensors missing) are left out. A sensor unavailable for part of an hour still enters with the recorder's mean.

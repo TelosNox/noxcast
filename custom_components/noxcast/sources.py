@@ -145,6 +145,10 @@ async def async_power_factors(hass: HomeAssistant, statistic_ids: list[str],
     return factors
 
 
+# the past days the forecast scans for snow that may still lie (model.snow_cover): a slow slide under frost keeps it
+# for days, and a thaw of the last days melts it; snow older than this is not seen, even under steady frost
+SNOW_LEAD_DAYS = 7
+
 HOURLY = ("shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation", "temperature_2m", "cloud_cover",
           "sunshine_duration", "wind_speed_10m", "wind_direction_10m", "precipitation", "weather_code",
           "relative_humidity_2m", "snowfall", "cloud_cover_low", "snow_depth")
@@ -160,7 +164,7 @@ async def async_open_meteo(hass: HomeAssistant, latitude: float, longitude: floa
     """
     models = list(models) or list(DEFAULT_WEATHER_MODELS)
     params = {
-        "latitude": latitude, "longitude": longitude, "timezone": "UTC", "past_days": 1,
+        "latitude": latitude, "longitude": longitude, "timezone": "UTC", "past_days": SNOW_LEAD_DAYS,
         "forecast_days": days, "hourly": ",".join(HOURLY), "models": ",".join(models), "wind_speed_unit": "ms",
     }
     data = (await _async_get_json(hass, OPEN_METEO_URL, params, 30))["hourly"]

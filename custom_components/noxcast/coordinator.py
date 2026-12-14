@@ -1876,7 +1876,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         day_end = dt_util.start_of_local_day(local_now.date() + timedelta(days=1)).timestamp()
         horizon = dt_util.start_of_local_day(local_now.date() + timedelta(days=self.forecast_days)).timestamp()
         outlook = [w for w in weather if w.start >= day_start]
-        lead = [w for w in weather if w.start < day_start]    # yesterday (past_days): its snow may still lie today
+        lead = [w for w in weather if w.start < day_start]    # the past days: their snow may still lie today
         weather = [w for w in outlook if w.start < horizon]
         if not weather:
             raise UpdateFailed("Weather source returned no hours for the forecast horizon")

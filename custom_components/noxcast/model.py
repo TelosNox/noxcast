@@ -238,7 +238,7 @@ class LearnedArray:
     # days with hours left out because snow may have covered the array (snow_hours), the same way
     snow_days: list[str] = field(default_factory=list)
     # how fast snow slides off the array, from the snowfalls it cleared from (learn_snow): {"slide": share of the
-    # slant height per hour of sliding weather, "windows": snowfalls}; None or only {"windows"} (fewer than
+    # slant height per hour of sliding weather, "windows": snowfalls, "each": the slide of each}; None or only {"windows"} (fewer than
     # SNOW_LEARN_WINDOWS): not learned, and the forecast assumes SNOW_SLIDE (snow_cover)
     snow: dict | None = None
     # what learning saw (databasis.summary): shares per category and anomalies, for the panel; never read by the
@@ -781,7 +781,8 @@ def learn_snow(site: Site, geo: ArrayGeometry, learned: LearnedArray, cleared: l
     lo, hi = SNOW_SLIDE_RANGE
     slides, weights = [], []
     for last, free in cleared:
-        span = [last + k * HOUR for k in range(1, int((free - last) // HOUR))]
+        # the free hour too: snow_cover lets an hour slide before its share counts
+        span = [last + k * HOUR for k in range(1, int((free - last) // HOUR) + 1)]
         sky = [WeatherHour(t, max((satellite_ghi or {}).get(t, 0.0), 0.0), temp=(air_temp or {}).get(t)) for t in span]
         fc = forecast(site, geo, learned, sky)
         n = sum(_slides((air_temp or {}).get(t), fc.get(t, 0.0) / geo.peak_w * 1000) for t in span)
@@ -789,7 +790,8 @@ def learn_snow(site: Site, geo: ArrayGeometry, learned: LearnedArray, cleared: l
         weights.append(sum(fc.values()) + 1.0)  # + 1 Wh: windows in the dark still count, alike
     if len(slides) < SNOW_LEARN_WINDOWS:
         return {"windows": len(slides)}
-    return {"slide": round(weighted_quantile(slides, weights, 0.5), 3), "windows": len(slides)}
+    return {"slide": round(weighted_quantile(slides, weights, 0.5), 3), "windows": len(slides),
+            "each": [round(s, 3) for s in slides]}
 
 
 def snow_starts(site: Site, weather: list[WeatherHour]) -> set[float]:
@@ -808,20 +810,26 @@ def snow_cover(site: Site, geo: ArrayGeometry, learned: LearnedArray, weather: l
 
     Marion's model: a solar day with at least SNOW_START_CM of snow in hours up to SNOW_MAX_AIR_C covers the modules
     fully from each such hour; in every later hour of sliding weather (_slides, with the light on the module from
-    fc) the cover shrinks by the slide times sin(tilt), the array's learned one or SNOW_SLIDE. Where the weather has
-    a snow depth below SNOW_DEPTH_MIN, nothing lies. The array delivers the free share, 1 − cover."""
+    fc) the cover shrinks by the slide times sin(tilt), the array's learned one or SNOW_SLIDE. SNOW_THAW_KH degree
+    hours above 0 °C after the last snow melt what is left (Marion has no melting: a flat module would else stay
+    covered through any thaw). Where the weather has a snow depth below SNOW_DEPTH_MIN, nothing lies. The array
+    delivers the free share, 1 − cover."""
     starts = snow_starts(site, weather)
     if not starts:
         return {}
     step = ((learned.snow or {}).get("slide") or SNOW_SLIDE) * math.sin(math.radians(geo.tilt))
     out: dict[float, float] = {}
-    cover = 0.0
+    cover, warmth = 0.0, 0.0
     for w in sorted(weather, key=lambda w: w.start):
         f = fc.get(w.start, 0.0)
         if w.start in starts:
-            cover = 1.0
-        elif cover and _slides(w.temp, f / geo.peak_w * 1000 if geo.peak_w > 0 else 0.0):
-            cover = max(cover - step, 0.0)
+            cover, warmth = 1.0, 0.0
+        elif cover:
+            warmth += max(w.temp or 0.0, 0.0)
+            if warmth >= SNOW_THAW_KH:
+                cover = 0.0
+            elif _slides(w.temp, f / geo.peak_w * 1000 if geo.peak_w > 0 else 0.0):
+                cover = max(cover - step, 0.0)
         if w.depth is not None and w.depth < SNOW_DEPTH_MIN:
             cover = 0.0
         if cover and f > 0:

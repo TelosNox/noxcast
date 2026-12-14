@@ -10,7 +10,8 @@ breaking changes.
 ### Changed
 - The forecast takes snow on the modules into account from the first snowfall on, no longer only on arrays that
   have learned it: after a day with at least 1 cm of snow the modules count as covered, and the snow slides off
-  hour by hour once it is warm enough, by the model of Marion et al. that pvlib and other forecasts use. Where the
+  hour by hour once it is warm enough, by the model of Marion et al. that pvlib and other forecasts use; a thaw
+  melts what is left. Snow of the past seven days counts, not only of yesterday. Where the
   weather has no snow lying on the ground, the modules count as free. What an array learns from snowfalls it
   cleared from is now how fast snow slides off it; until then the standard value for glass modules applies. The
   learned state is relearned once at the first start.

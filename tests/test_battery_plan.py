@@ -205,3 +205,21 @@ def test_windows_that_meet_within_a_period_each_count_their_part():
     sim = bt.simulate(b, {}, hours(0, 0, 3), at(0), at(3))
     (_, g1, _), (_, g2, _) = bt.window_charges(sim, [w1, w2])
     assert abs(g1 + g2 - sim.grid_charge_wh) < 1e-6 and abs(g1 - 4000 / 3) < 1e-6
+
+
+def test_a_window_within_a_period_counts_the_load_after_pv():
+    # half the hour in the window, 400 Wh load, 300 Wh PV: the battery covers half of the 100 Wh left, as one storage
+    plan = (bt.Window(at(1.5), at(3), "hold"),)
+    one = bt.simulate(bt.Battery(5000, 0.5, efficiency=1.0, plan=plan), hours(300, 0, 3), hours(400, 0, 3), at(0), at(3))
+    a = bt.Battery(5000, 0.5, efficiency=1.0, max_discharge_w=800, unit="a", arrays=("x",), plan=plan)
+    b = bt.Battery(5000, 0.0, min_soc=0.0, efficiency=1.0, unit="b")
+    pv = hours(300, 0, 3)
+    out = bt.day_simulation([a, b], pv, hours(400, 0, 3), None, at(0), at(3), pv_arrays={"x": pv})
+    assert one.hours[at(1)]["grid"] == 50 and out["plan"]["sim"].hours[at(1)]["grid"] == 50
+
+
+def test_the_level_at_a_window_end_within_a_period_is_interpolated():
+    w = bt.Window(at(0), at(1.5), "charge")
+    sim = bt.simulate(bt.Battery(10000, 0.2, efficiency=1.0, max_charge_w=1000, plan=(w,)), {}, hours(0, 0, 3), at(0), at(3))
+    # between the period's ends (0.30 at 1 h, 0.35 at 2 h), not the level at the end of the period
+    assert abs(bt.window_charges(sim, [w])[0][2] - 0.325) < 1e-9

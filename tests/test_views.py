@@ -541,3 +541,7 @@ def test_day_view_says_where_forecast_snow_is_not_learned():
     assert view["arrays"][1]["snow_unlearned"] is True
     view = views.day_view(SITE, arrays(), learned, None, data(), A, A + 86400, A + 12.5 * H)
     assert "snow_unlearned" not in view["arrays"][1]
+    # melted: a thaw after the snow ends the note as it would end a learned cover
+    warm = [model.WeatherHour(w.start, w.ghi, temp=8.0 if w.start >= A + 12 * H else -2.0, snow=w.snow) for w in weather]
+    view = views.day_view(SITE, arrays(), learned, None, data(weather=warm), A + 86400, A + 2 * 86400, A + 12.5 * H)
+    assert "snow_unlearned" not in view["arrays"][1]

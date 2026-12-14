@@ -9,9 +9,9 @@ breaking changes.
 
 ### Added
 - An array that has seen snow but not yet learned how snow lies on it says so on its page: the forecast takes snow
-  into account only after two snowfalls from which the array visibly cleared, and until then leaves it out. The
-  breakdown of a day with snow forecast or fallen recently names the arrays whose forecast leaves snow out for this
-  reason. An installation without snow sees neither note.
+  into account only after two snowfalls with satellite values from which the array visibly cleared, and until then
+  leaves it out. The breakdown of a day with snow forecast or still lying names the arrays whose forecast leaves
+  snow out for this reason. An installation without snow sees neither note.
 
 ### Changed
 - Snow is learned also from a snowfall that a thaw ended, often overnight, when the array delivers as free modules

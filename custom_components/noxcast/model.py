@@ -654,7 +654,7 @@ def snow_scan(site: Site, geo: ArrayGeometry, power: Series, snowfall: Series | 
     hours from the last snow to that hour with the array's mean power in each (learn_snow). A window that thaw ended
     counts too if the first bright hour within SNOW_THAW_LOOK_H after it shows free modules, before new snow: thaw
     often ends a window overnight, and an array that rarely has a bright hour (one facing north) would else never
-    learn. The daylight hours between the thaw and that hour count as covered here, though learning uses them. Only
+    learn. The hours between the thaw and that hour only judge: snow may have slid off any time after the thaw. Only
     windows whose covered hours all have a satellite value count, since under the clear sky a dull day would read as
     snow.
     """
@@ -714,7 +714,6 @@ def snow_scan(site: Site, geo: ArrayGeometry, power: Series, snowfall: Series | 
             else:
                 warmth += max((air_temp or {}).get(t, 0.0), 0.0)
             if t > last_snow and warmth >= SNOW_THAW_KH:
-                look = [*covered]
                 for u in (t + k * HOUR for k in range(SNOW_THAW_LOOK_H)):
                     if snowfall.get(u) and daily[solar_day(site, u)] >= SNOW_START_CM:
                         break                    # new snow: whatever follows belongs to it
@@ -722,11 +721,9 @@ def snow_scan(site: Site, geo: ArrayGeometry, power: Series, snowfall: Series | 
                         continue
                     bright, clear = judged(u)
                     if bright:
-                        if clear and learnable(look):
-                            cleared.append({h: max(sum(hourly[h]) / len(hourly[h]), 0.0) for h in look})
+                        if clear and learnable(covered):
+                            cleared.append({h: max(sum(hourly[h]) / len(hourly[h]), 0.0) for h in covered})
                         break
-                    if free.get(u, 0.0) > 0:
-                        look.append(u)
                 break
             if t in free:
                 bright, clear = judged(t)

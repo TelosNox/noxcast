@@ -110,3 +110,31 @@ def test_snow_starts_follow_the_cover_rule():
     assert model.snow_starts(SITE, _weather(-2.0)) == {START}
     assert model.snow_starts(SITE, _weather(5.0)) == set()                 # rain or slush
     assert model.snow_starts(SITE, _weather(-2.0, cm=0.5)) == set()       # a dusting
+
+
+def _thaw_overnight(days=6):
+    """-3 °C, but +6 °C in the night from day 2 to day 3: thaw ends the window before day 3's light."""
+    temp = _cold(days)
+    for h in range(2 * 24 + 18, 3 * 24 + 6):
+        temp[START + h * H] = 6.0
+    return temp
+
+
+def test_a_thaw_at_night_still_teaches_snow_when_the_next_bright_hour_shows_free_modules():
+    snowfall = {START + 86400: 3.0}
+    power = _snow_power(6, {1: 0.3, 2: 0.3})
+    out, _, cleared = model.snow_scan(SITE, GEO, power, snowfall, _thaw_overnight(), _sky(6))
+    assert len(cleared) == 1
+    day3 = [t for t in cleared[0] if t >= START + 3 * 86400]
+    assert {int((t - START) // 86400) for t in cleared[0]} == {1, 2, 3}
+    # of day 3 only the dawn before the first bright hour, which showed the modules free
+    assert 0 < len(day3) <= 3 and max(day3) < START + 3 * 86400 + 9 * H
+    assert not any(START + 3 * 86400 <= t for t in out)      # the hours after the thaw are learned from as before
+    # still dim in the first bright hour after the thaw: when the snow went is unknown, nothing is learned
+    dim = _snow_power(6, {1: 0.3, 2: 0.3, 3: 0.3})
+    assert model.snow_scan(SITE, GEO, dim, snowfall, _thaw_overnight(), _sky(6))[2] == []
+    # new snow before the next bright hour belongs to its own window
+    again = {**snowfall, START + 3 * 86400 + 2 * H: 2.0}
+    temp = {**_thaw_overnight(), START + 3 * 86400 + 2 * H: -1.0}
+    _, _, cleared = model.snow_scan(SITE, GEO, power, again, temp, _sky(6))
+    assert all(min(c) >= START + 3 * 86400 for c in cleared)

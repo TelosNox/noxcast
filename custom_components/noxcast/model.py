@@ -607,6 +607,8 @@ SNOW_RECOVER_SHARE = 0.5         # an hour at this share of what free modules gi
 SNOW_RECOVER_KT = 0.5            # ... in an hour this clear (satellite clearness), else the share says nothing
 SNOW_THAW_KH = 24.0              # degree hours above 0 °C after the last snowfall that melt it off a tilted module
 SNOW_MAX_DAYS = 7.0              # longest window; a longer full cover delivers nothing and counts as a dead day
+SNOW_THAW_LOOK_H = 24            # after a thaw ended a window: hours in which the first bright one may still show
+                                 # the array free, so the snowfall is learned (a thaw often ends it overnight)
 SNOW_MAX_AIR_C = 3.0             # snowfall of an hour warmer than this at 2 m reaches the modules as rain or slush:
                                  # a reanalysis books a shower's precipitation as snow at 7-8 °C
 
@@ -649,8 +651,12 @@ def snow_scan(site: Site, geo: ArrayGeometry, power: Series, snowfall: Series | 
     is left out.
 
     Third: per window that the array itself ended (an hour of free modules, not thaw or SNOW_MAX_DAYS) the daylight
-    hours from the last snow to that hour with the array's mean power in each (learn_snow). Only windows whose
-    covered hours all have a satellite value count, since under the clear sky a dull day would read as snow.
+    hours from the last snow to that hour with the array's mean power in each (learn_snow). A window that thaw ended
+    counts too if the first bright hour within SNOW_THAW_LOOK_H after it shows free modules, before new snow: thaw
+    often ends a window overnight, and an array that rarely has a bright hour (one facing north) would else never
+    learn. The daylight hours between the thaw and that hour count as covered here, though learning uses them. Only
+    windows whose covered hours all have a satellite value count, since under the clear sky a dull day would read as
+    snow.
     """
     start = first_use(power, valid_since)
     if snowfall and air_temp:
@@ -669,7 +675,7 @@ def snow_scan(site: Site, geo: ArrayGeometry, power: Series, snowfall: Series | 
         if p is not None:
             hourly.setdefault(t - t % HOUR, []).append(p)
     # the model only for hours a window can reach (each new snow extends it by at most SNOW_MAX_DAYS)
-    reach = SNOW_MAX_DAYS * 86400
+    reach = SNOW_MAX_DAYS * 86400 + SNOW_THAW_LOOK_H * HOUR
     snowy = starts
     begin = max(starts[0], start - start % HOUR)
     hours = [t for t in sorted(hourly) if t >= begin and (k := bisect.bisect_right(snowy, t))
@@ -678,6 +684,19 @@ def snow_scan(site: Site, geo: ArrayGeometry, power: Series, snowfall: Series | 
     sky = [WeatherHour(t, satellite_ghi[t] if satellite_ghi and t in satellite_ghi else clear_sky[t], None, None,
                        (air_temp or {}).get(t)) for t in hours]
     free = forecast(site, geo, LearnedArray(), sky)
+
+    def judged(t: float) -> tuple[bool, bool]:
+        """(bright: free modules could show in hour t, free: the array delivered as free modules)."""
+        kt = 1.0
+        if satellite_ghi and t in satellite_ghi:
+            kt = satellite_ghi[t] / clear_sky[t] if clear_sky[t] > 0 else 0.0
+        expected = free.get(t, 0.0)
+        bright = kt >= SNOW_RECOVER_KT and expected > 0.05 * geo.peak_w
+        return bright, bright and sum(hourly[t]) / len(hourly[t]) >= SNOW_RECOVER_SHARE * expected
+
+    def learnable(covered: list[float]) -> bool:
+        return bool(covered) and bool(satellite_ghi) and all(h in satellite_ghi for h in covered)
+
     out: set[float] = set()
     capped: list[float] = []
     cleared: list[dict[float, float]] = []
@@ -695,19 +714,28 @@ def snow_scan(site: Site, geo: ArrayGeometry, power: Series, snowfall: Series | 
             else:
                 warmth += max((air_temp or {}).get(t, 0.0), 0.0)
             if t > last_snow and warmth >= SNOW_THAW_KH:
+                look = [*covered]
+                for u in (t + k * HOUR for k in range(SNOW_THAW_LOOK_H)):
+                    if snowfall.get(u) and daily[solar_day(site, u)] >= SNOW_START_CM:
+                        break                    # new snow: whatever follows belongs to it
+                    if u not in free:
+                        continue
+                    bright, clear = judged(u)
+                    if bright:
+                        if clear and learnable(look):
+                            cleared.append({h: max(sum(hourly[h]) / len(hourly[h]), 0.0) for h in look})
+                        break
+                    if free.get(u, 0.0) > 0:
+                        look.append(u)
                 break
             if t in free:
-                kt = 1.0
-                if satellite_ghi and t in satellite_ghi:
-                    kt = satellite_ghi[t] / clear_sky[t] if clear_sky[t] > 0 else 0.0
-                expected = free.get(t, 0.0)
-                bright = kt >= SNOW_RECOVER_KT and expected > 0.05 * geo.peak_w
-                if bright and sum(hourly[t]) / len(hourly[t]) >= SNOW_RECOVER_SHARE * expected:
-                    if covered and satellite_ghi and all(h in satellite_ghi for h in covered):
+                bright, clear = judged(t)
+                if clear:
+                    if learnable(covered):
                         cleared.append({h: max(sum(hourly[h]) / len(hourly[h]), 0.0) for h in covered})
                     break
                 chance = chance or bright
-                if expected > 0:
+                if free.get(t, 0.0) > 0:
                     out.add(t)
                     covered.append(t)
             t += HOUR

@@ -13,6 +13,11 @@ breaking changes.
   breakdown of a day with snow forecast or fallen recently names the arrays whose forecast leaves snow out for this
   reason. An installation without snow sees neither note.
 
+### Changed
+- Snow is learned also from a snowfall that a thaw ended, often overnight, when the array delivers as free modules
+  in the first bright hour after it. Arrays with few bright hours, such as roofs facing north, could hardly learn
+  snow before.
+
 ## [0.11.0b1] - 2026-12-14
 
 ### Added

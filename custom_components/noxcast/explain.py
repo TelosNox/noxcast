@@ -6,7 +6,7 @@ one after the other; each step is the difference to the previous run:
   clear sky (with the learned efficiency) → clouds (the weather source's irradiance) → shade →
   reflection → direction factor → heat (temperature) → snow = forecast
 
-Snow is a step only in hours that learned snow covers (model.snow_cover); a stored hour without it has six values.
+Snow is a step only in hours that snow covers (model.snow_cover); a stored hour without it has six values.
 
 The order is fixed, so the steps always add up to the forecast. Shade before reflection, since
 reflection is learned where the module itself gets little direct light.
@@ -44,9 +44,9 @@ def hour_steps(site: Site, geo: ArrayGeometry, learned: LearnedArray, weather: l
         forecast(site, geo, learned, weather),
     ]
     cover = {}
-    if learned.snow and any(w.snow for w in (*before, *weather)):
+    if any(w.snow for w in (*before, *weather)):
         lead = [w for w in before if w.start < weather[0].start]
-        cover = snow_cover(site, learned, [*lead, *weather], {**forecast(site, geo, learned, lead), **runs[-1]})
+        cover = snow_cover(site, geo, learned, [*lead, *weather], {**forecast(site, geo, learned, lead), **runs[-1]})
     out = {}
     for w in weather:
         values = [r.get(w.start, 0.0) for r in runs]

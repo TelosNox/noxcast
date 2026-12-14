@@ -413,7 +413,7 @@ class LeftOut:
     snow: set[float]             # hour starts that snow may have covered (model.snow_windows)
     hours: frozenset[float]      # the hour starts of both
     snow_capped: tuple[float, ...] = ()  # ends of the snow windows that closed only at model.SNOW_MAX_DAYS
-    snow_cleared: tuple[dict[float, float], ...] = ()  # how snow lay where the array cleared (model.snow_scan)
+    snow_cleared: tuple[tuple[float, float], ...] = ()  # last snow and first free hour where the array cleared (model.snow_scan)
 
 
 def left_out(site: Site, arr: ArrayConfig, history: PvHistory, period: float = HOUR) -> LeftOut:

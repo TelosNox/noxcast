@@ -278,13 +278,13 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
 
 def snowed(site: Site, geo: ArrayGeometry, learned: LearnedArray, weather: list[WeatherHour], fc: Series,
            before: list[WeatherHour] = ()) -> Series:
-    """The forecast with the learned snow cover (model.snow_cover); unchanged without learned snow or snowfall.
+    """The forecast with the snow cover (model.snow_cover); unchanged without snowfall.
 
     before: earlier hours, scanned for snow that still lies (their daylight hours use up the cover too)."""
-    if not learned.snow or not any(w.snow for w in (*before, *weather)):
+    if not any(w.snow for w in (*before, *weather)):
         return fc
     lead = [w for w in before if not weather or w.start < weather[0].start]
-    cover = snow_cover(site, learned, [*lead, *weather], {**forecast(site, geo, learned, lead), **fc})
+    cover = snow_cover(site, geo, learned, [*lead, *weather], {**forecast(site, geo, learned, lead), **fc})
     return {t: v * cover.get(t, 1.0) for t, v in fc.items()} if cover else fc
 
 

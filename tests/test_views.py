@@ -531,7 +531,7 @@ def test_a_unit_for_the_what_if_carries_its_own_pv_caps_and_discharge_limit():
 
 def test_day_view_says_where_forecast_snow_is_not_learned():
     weather = [model.WeatherHour(A + h * H, 100.0, temp=-2.0, snow=3.0 if h == 7 else None) for h in range(48)]
-    learned = {"roof": model.LearnedArray(snow={"hours": 5, "share": 0.2, "windows": 2}),
+    learned = {"roof": model.LearnedArray(snow={"slide": 0.1, "windows": 2}),
                "wall": model.LearnedArray(snow={"windows": 1})}
     view = views.day_view(SITE, arrays(), learned, None, data(weather=weather), A, A + 86400, A + 12.5 * H)
     roof, wall = view["arrays"]
@@ -541,7 +541,7 @@ def test_day_view_says_where_forecast_snow_is_not_learned():
     assert view["arrays"][1]["snow_unlearned"] is True
     view = views.day_view(SITE, arrays(), learned, None, data(), A, A + 86400, A + 12.5 * H)
     assert "snow_unlearned" not in view["arrays"][1]
-    # melted: a thaw after the snow ends the note as it would end a learned cover
+    # slid off: once warm enough the cover ends, and with it the note
     warm = [model.WeatherHour(w.start, w.ghi, temp=8.0 if w.start >= A + 12 * H else -2.0, snow=w.snow) for w in weather]
     view = views.day_view(SITE, arrays(), learned, None, data(weather=warm), A + 86400, A + 2 * 86400, A + 12.5 * H)
     assert "snow_unlearned" not in view["arrays"][1]

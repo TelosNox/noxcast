@@ -689,21 +689,37 @@ segment might better count only for sky view, reflection and facade.
   reanalysis books the precipitation of a shower as snow at 7-8 °C (on the maintainer's history a false window
   after such a shower took the next morning's hours). In the backtest the balcony array got 19 hours back, the
   errors stayed within ±0.02 points.
-  Snow in the forecast (`model.learn_snow`, `model.snow_cover`), only where learned: a window the array itself
-  ended (an hour of free modules, not the 7 days) with satellite values in all its covered hours gives the
-  daylight hours from the last snow to that hour and what the array delivered over what its learned model gives
-  under the satellite's sky (the share scales that model, so shade and efficiency do not count twice). A window
-  that thaw ended counts as well when the first bright hour within 24 hours after it, before new snow, shows free
-  modules; the daylight hours up to it count as covered. Thaw often ends a window overnight, and an array facing
-  north has few bright hours: on a user's north roof (12/2025–12/2026) a week of snow that a night of thaw ended,
-  with the roof free the next morning, was otherwise never learned. After
-  two such snowfalls the medians are the array's `snow`; the forecast weather's `snowfall` then covers the array by
-  the same rules (a solar day of at least 1 cm at up to 3 °C, thaw after 24 degree hours) for that many daylight
-  hours at that share, shown as the step *snow*. Without learned snow the forecast ignores it: the thresholds are
-  unfitted, and an assumed cover would be a made-up value. The forecast sees snow back to the start of yesterday
-  (the weather source's past day): a cover learned longer than that ends early after an older snowfall. In the day
-  view's deviation the model on measured weather carries the forecast's cover, so a cover that came as forecast is
-  no weather part; snow that was forecast but did not fall shows as *model* there.
+  Snow in the forecast (`model.snow_cover`) follows the model of Marion et al. (2013, Solar Energy 97), as in
+  pvlib (`snow.coverage_nrel`), NREL's SAM and Solcast: snow covers the modules fully, and in every hour in which
+  the air is warmer than the light on the module divided by -80 W/(m²·°C) (at 0 °C always, at -5 °C from
+  400 W/m²) a share of the slant height slides off, the slide coefficient times sin(tilt); the array delivers the
+  uncovered share. The light on the module is the forecast itself (its power over the peak power, in W/m²), so
+  shade that keeps the light off keeps the snow on too. Marion's start, 1 cm of snow in one hour, hardly ever
+  fires where snow falls slowly (on the north roof below: never in a whole winter), so a solar day of at least
+  1 cm at up to 3 °C covers the modules from each such hour, the rule of the snow windows above. Where the
+  weather source gives a snow depth below 1 cm (Open-Meteo `snow_depth`), nothing lies: forecast snow that does
+  not stay covers nothing, the risk of a too low forecast where snow is rare. The cover shows as the step *snow*.
+  The slide coefficient is the array's own once learned (`model.learn_snow`), else Marion's 0.197 for glass
+  modules. Per window the array itself ended (an hour of free modules, not the 7 days; a thaw-ended window when
+  the first bright hour within 24 hours after it, before new snow, shows free modules) with satellite values in
+  all its covered hours, the coefficient that brings the cover from full to the 0.5 at which the window sees the
+  array free in the hours of sliding weather between the last snow and that hour, with the light on the module
+  from the learned model under the satellite's sky, within 0.02-0.4; after two such snowfalls their median
+  weighted by what the learned model gives in each window is the array's `snow`. Snowfalls differ: on the north roof
+  below a wet snowfall at up to 5 °C slid off within three hours (0.4), a week of snow under frost held until a
+  night of thaw (0.04); the plain median of the two, 0.22, would forecast that week worse than Marion's value, the
+  weighted one takes the week, which held back 38 kWh against well under 1. Since the free hour is the first bright one, snow may have slid off earlier: the learned
+  coefficient errs to the slow side. A coefficient is one number per array in fixed bounds, so two snowfalls give a
+  usable value, where the earlier learning of covered hours and share needed the reference of free modules in a
+  single transitional hour (#435). The sliding threshold is not learned: with a handful of snowfalls it cannot be
+  told apart from the coefficient, both move the same end.
+  Replayed on a user's north roof (35°, 12/2025-12/2026, archive temperature and snowfall at city level), the day
+  sums under snow missed by 38 kWh as free modules, by 7 kWh with Marion's coefficient and by 2-3 kWh with
+  0.03-0.05: a week of snow under steady frost stayed on the roof, where Marion's coefficient let it slide on the
+  bright days. A mild wet snowfall slid off faster than the model.
+  The forecast sees snow back to the start of yesterday (the weather source's past day): an older snowfall's cover
+  is not seen. In the day view's deviation the model on measured weather carries the forecast's cover, so a cover
+  that came as forecast is no weather part; snow that was forecast but did not fall shows as *model* there.
 - Outages of a sensor: hours without statistics (a sensor unavailable the whole hour, or one of the array's
   sensors missing) are left out. A sensor unavailable for part of an hour still enters with the recorder's mean.
 - Unsteady hours: hourly minimum or maximum of every power sensor of an array more than 15 % from
@@ -812,7 +828,7 @@ segment might better count only for sky view, reflection and facade.
     or for all; today it goes on over newer weather and the correction of the hours ahead, the rest up to the
     expectation is what the measured hours brought, and the measured and expected parts are named below.
     For a chosen hour a waterfall shows how its forecast comes about (`explain.py`): clear sky with
-    the learned efficiency, then clouds, shade, reflection, direction factor, heat and, in hours that learned snow
+    the learned efficiency, then clouds, shade, reflection, direction factor, heat and, in hours that snow
     covers, snow (stored as a seventh value only there), the steps adding up to the forecast, in Wh of that hour. The steps explain the reference the day is
     measured against, not a recomputation: they are stored with it, at the 6 o'clock fix for today
     and with the day-ahead forecast in the archive (`steps`), so a newer weather report or a model

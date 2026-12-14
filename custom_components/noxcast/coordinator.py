@@ -1941,7 +1941,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         return bool(data and data.updated and dt_util.utcnow() - data.updated < STALE_AFTER)
 
 
-_WEATHER_FIELDS = ("start", "ghi", "dni", "dhi", "temp", "cloud", "sun", "wind", "wind_dir", "precip", "code", "humidity", "snow", "low")
+_WEATHER_FIELDS = ("start", "ghi", "dni", "dhi", "temp", "cloud", "sun", "wind", "wind_dir", "precip", "code", "humidity", "snow", "low", "depth")
 
 
 def _weather_row(w: WeatherHour) -> list:

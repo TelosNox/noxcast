@@ -987,8 +987,8 @@ async def test_nightly_backtest_runs_on_its_own(hass: HomeAssistant, hass_ws_cli
         again = hass.config_entries.async_get_entry(entry.entry_id).runtime_data
         assert again.pv_backtest == json.loads(json.dumps(res)) and again.last_learning_seconds == c.last_learning_seconds
 
-        # learned state in another format is relearned; a store from before the version stays valid
-        for version, kept in ((model.LEARNED_VERSION + 1, False), (None, True)):
+        # learned state in another format is relearned; a store from before the version counts as version 1
+        for version, kept in ((model.LEARNED_VERSION + 1, False), (None, model.LEARNED_VERSION == 1)):
             stored = again._store_data()
             stored["learned_version"] = version
             if version is None:

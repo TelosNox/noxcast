@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.11.0b1] - 2026-12-14
+
 ### Added
 - Battery plan: an automation that charges the battery from the grid (e.g. at night on a dynamic tariff) or holds it
   from discharging in cheap hours can tell Noxcast so. Select an entity under the battery's *Plan* whose attribute

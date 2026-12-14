@@ -34,7 +34,7 @@ from . import explain
 from . import plan as pl
 from .const import (TOTAL, Series, CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_CAPACITY, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
                     CONF_MIN_SOC, CONF_MIN_SOC_ENTITY, CONF_RESERVE, CONF_SOC_SENSOR, START_SHARE_DEFAULT)
-from .model import MIN_CLEAR_HOURS, LearnedArray, clearsky_weather, facade_cells
+from .model import MIN_CLEAR_HOURS, LearnedArray, clearsky_weather, facade_cells, snow_starts
 from .model import certainty as model_certainty
 from .solar import Site
 
@@ -601,6 +601,9 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
         entry = {"id": sid, "name": arr.name, "peak_w": arr.geometry.peak_w,
                  "steps": {str(int(t)): s for t, s in sorted(steps.items()) if a <= t < b}, "steps_from": source,
                  "efficiency": (learned.get(sid) or LearnedArray()).efficiency}
+        if not ((learned.get(sid) or LearnedArray()).snow or {}).get("hours") and snow_starts(site, [*before, *hours]):
+            # snow is forecast, but this array has not learned how it lies: the forecast leaves it out (snow_cover)
+            entry["snow_unlearned"] = True
         if not current and any(sid in (h.actual or {}) for h in arch):
             # why the actual value differs from the forecast the steps add up to (explain.deviation)
             parts = explain.deviation(arch, sid, {t: s["result"] for t, s in steps.items()})

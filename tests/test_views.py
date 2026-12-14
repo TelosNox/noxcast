@@ -527,3 +527,17 @@ def test_a_unit_for_the_what_if_carries_its_own_pv_caps_and_discharge_limit():
     assert out["key"] == "roof" and out["name"] == "Roof" and out["storage"]["capacity_wh"] == 5000
     # 1000 W of PV behind an 800 W cap: 200 W only for the battery, which may give nothing then; 600 W an hour later
     assert out["hours"] == {"t": [A, A + H], "pv": [1000.0, 200.0], "capped": [200.0, 0.0], "discharge": [0.0, 600.0]}
+
+
+def test_day_view_says_where_forecast_snow_is_not_learned():
+    weather = [model.WeatherHour(A + h * H, 100.0, temp=-2.0, snow=3.0 if h == 7 else None) for h in range(48)]
+    learned = {"roof": model.LearnedArray(snow={"hours": 5, "share": 0.2, "windows": 2}),
+               "wall": model.LearnedArray(snow={"windows": 1})}
+    view = views.day_view(SITE, arrays(), learned, None, data(weather=weather), A, A + 86400, A + 12.5 * H)
+    roof, wall = view["arrays"]
+    assert "snow_unlearned" not in roof and wall["snow_unlearned"] is True
+    # snow of the day before still counts; none at all leaves the flag out
+    view = views.day_view(SITE, arrays(), learned, None, data(weather=weather), A + 86400, A + 2 * 86400, A + 12.5 * H)
+    assert view["arrays"][1]["snow_unlearned"] is True
+    view = views.day_view(SITE, arrays(), learned, None, data(), A, A + 86400, A + 12.5 * H)
+    assert "snow_unlearned" not in view["arrays"][1]

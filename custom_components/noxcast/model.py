@@ -238,7 +238,7 @@ class LearnedArray:
     snow_days: list[str] = field(default_factory=list)
     # how snow lay on the array after the snowfalls it cleared from (learn_snow): {"hours": daylight hours covered
     # after the last snow, "share": what it delivered meanwhile of what free modules would, "windows": snowfalls};
-    # None: not learned, and the forecast ignores snow (snow_cover)
+    # None or only {"windows"} (fewer than SNOW_LEARN_WINDOWS): not learned, and the forecast ignores snow (snow_cover)
     snow: dict | None = None
     # what learning saw (databasis.summary): shares per category and anomalies, for the panel; never read by the
     # forecast. Set by the nightly run, not by learn_array (the hold-out learns many times)
@@ -728,17 +728,31 @@ def learn_snow(site: Site, geo: ArrayGeometry, learned: LearnedArray, cleared: l
     stayed covered after the last snow and the median share it delivered meanwhile, of what the learned model gives
     under the satellite's sky. The learned model, since snow_cover applies the share to it: against free modules
     without shade and with the default efficiency, shade and efficiency would count twice. None with fewer than
-    SNOW_LEARN_WINDOWS: then nothing is known, and the forecast ignores snow rather than assume a cover."""
+    SNOW_LEARN_WINDOWS: then nothing is known, and the forecast ignores snow rather than assume a cover; only
+    {"windows": n} with 0 < n < SNOW_LEARN_WINDOWS, so the panel can say how far learning got (snow_cover needs
+    "hours")."""
     windows = []
     for hours in cleared:
         sky = [WeatherHour(t, max((satellite_ghi or {}).get(t, 0.0), 0.0), temp=(air_temp or {}).get(t)) for t in sorted(hours)]
         model_wh = sum(forecast(site, geo, learned, sky).values())
         if model_wh > 0:
             windows.append((len(hours), min(sum(hours.values()) / model_wh, 1.0)))
-    if len(windows) < SNOW_LEARN_WINDOWS:
+    if not windows:
         return None
+    if len(windows) < SNOW_LEARN_WINDOWS:
+        return {"windows": len(windows)}
     return {"hours": round(median(h for h, _ in windows)), "share": round(median(s for _, s in windows), 3),
             "windows": len(windows)}
+
+
+def snow_starts(site: Site, weather: list[WeatherHour]) -> set[float]:
+    """Hour starts of the weather whose snow may cover modules (snow_cover's rule): snow at up to SNOW_MAX_AIR_C on a
+    solar day with at least SNOW_START_CM of such snow."""
+    falls = {w.start: w.snow for w in weather if w.snow and (w.temp is None or w.temp <= SNOW_MAX_AIR_C)}
+    daily: dict[int, float] = {}
+    for t, cm in falls.items():
+        daily[solar_day(site, t)] = daily.get(solar_day(site, t), 0.0) + cm
+    return {t for t in falls if daily[solar_day(site, t)] >= SNOW_START_CM}
 
 
 def snow_cover(site: Site, learned: LearnedArray, weather: list[WeatherHour], fc: Series) -> dict[float, float]:
@@ -751,17 +765,14 @@ def snow_cover(site: Site, learned: LearnedArray, weather: list[WeatherHour], fc
     snow = learned.snow
     if not snow or not snow.get("hours"):
         return {}
-    falls = {w.start: w.snow for w in weather if w.snow and (w.temp is None or w.temp <= SNOW_MAX_AIR_C)}
-    if not falls:
+    starts = snow_starts(site, weather)
+    if not starts:
         return {}
-    daily: dict[int, float] = {}
-    for t, cm in falls.items():
-        daily[solar_day(site, t)] = daily.get(solar_day(site, t), 0.0) + cm
     out: dict[float, float] = {}
     left, warmth = 0, 0.0
     for w in sorted(weather, key=lambda w: w.start):
         t = w.start
-        if t in falls and daily[solar_day(site, t)] >= SNOW_START_CM:
+        if t in starts:
             left, warmth = snow["hours"], 0.0
         elif left:
             warmth += max(w.temp or 0.0, 0.0)

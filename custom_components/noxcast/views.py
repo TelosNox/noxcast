@@ -34,7 +34,7 @@ from . import explain
 from . import plan as pl
 from .const import (TOTAL, Series, CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_CAPACITY, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
                     CONF_MIN_SOC, CONF_MIN_SOC_ENTITY, CONF_RESERVE, CONF_SOC_SENSOR, START_SHARE_DEFAULT)
-from .model import MIN_CLEAR_HOURS, SNOW_MAX_DAYS, LearnedArray, clearsky_weather, facade_cells, snow_cover
+from .model import MIN_CLEAR_HOURS, LearnedArray, clearsky_weather, facade_cells
 from .model import certainty as model_certainty
 from .solar import Site
 
@@ -575,11 +575,6 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
     # snow of the hours before may still lie on the modules (model.snow_cover)
     before = [w for w in (*data.lead, *data.weather) if w.start < a] if current else []
     live = explain.replay(site, {sid: arr.geometry for sid, arr in arrays.items()}, learned, hours, before)
-    # snow that may lie on the modules in [a, b) by the forecast's rules (thaw, SNOW_MAX_DAYS), whatever an array
-    # would learn: an unlearned array's forecast leaves it out, which the day view says (snow_unlearned)
-    span = [*before, *hours]
-    unknown = LearnedArray(snow={"hours": int(SNOW_MAX_DAYS * 24), "share": 0.0})
-    snowy = any(a <= t < b for t in snow_cover(site, unknown, span, {w.start: 1.0 for w in span}))
     out = []
     for sid, arr in arrays.items():
         stored = {h.ts: explain.unpacked(h.steps[sid]) for h in arch if len(h.steps.get(sid) or ()) in (len(explain.STEPS), len(explain.STEPS) + 1)}
@@ -606,8 +601,9 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
         entry = {"id": sid, "name": arr.name, "peak_w": arr.geometry.peak_w,
                  "steps": {str(int(t)): s for t, s in sorted(steps.items()) if a <= t < b}, "steps_from": source,
                  "efficiency": (learned.get(sid) or LearnedArray()).efficiency}
-        if snowy and not ((learned.get(sid) or LearnedArray()).snow or {}).get("hours"):
-            # snow is forecast, but this array has not learned how it lies: the forecast leaves it out (snow_cover)
+        if any("snow" in s for s in entry["steps"].values()) and not ((learned.get(sid) or LearnedArray()).snow or {}).get("slide"):
+            # snow covers the array, but it has not learned how fast snow slides off it: the cover assumes
+            # model.SNOW_SLIDE (snow_cover)
             entry["snow_unlearned"] = True
         if not current and any(sid in (h.actual or {}) for h in arch):
             # why the actual value differs from the forecast the steps add up to (explain.deviation)

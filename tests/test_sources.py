@@ -15,7 +15,7 @@ T = "2026-10-24T{:02d}:00:00+00:00"
 HOURLY = {"shortwave_radiation": [0, 300, 400], "direct_normal_irradiance": [0, 500, 600], "diffuse_radiation": [0, 100, 100],
           "temperature_2m": [10, 12, 14], "cloud_cover": [0, 50, 100], "sunshine_duration": [0, 1800, 3600],
           "wind_speed_10m": [2, 4, 6], "wind_direction_10m": [90, 90, 90], "precipitation": [0, 0.2, 1.0],
-          "weather_code": [0, 61, 95], "relative_humidity_2m": [80, 70, 60], "cloud_cover_low": [0, 80, 100]}
+          "weather_code": [0, 61, 95], "relative_humidity_2m": [80, 70, 60], "cloud_cover_low": [0, 80, 100], "snow_depth": [0.02, 0.04, 0.06]}
 
 
 def _failure(url: str) -> aiohttp.ClientResponseError:
@@ -68,6 +68,7 @@ async def test_open_meteo_details(hass: HomeAssistant, aioclient_mock) -> None:
     assert w.ghi == 400 and w.sun == 1.0 and w.cloud == 75 and w.wind == 5 and w.wind_dir == pytest.approx(90)
     assert hours[0].sun == 0.5 and hours[0].cloud == 25
     assert w.precip == 1.0 and w.code == 95 and w.humidity == 65 and w.low == 90
+    assert w.depth == pytest.approx(0.05)                   # snow depth at the middle of the hour
     assert list(per_model) == ["icon_seamless"]
 
 

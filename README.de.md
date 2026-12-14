@@ -793,12 +793,12 @@ Berechnet in sechs 10-Minuten-Schritten je Stunde (Sonnenstand in jedem Schritt)
 4. **Wirkungsgrad** (gelernt, bei 25 °C) × Spitzenleistung.
 5. **Temperatur:** Zelltemperatur aus Lufttemperatur und Einstrahlung (Erwärmung), Verlust mit dem gelernten oder
    dem Datenblatt-Koeffizienten.
-6. **Schnee** (nur wo gelernt): Eine PV-Gruppe, die in ihrer Geschichte nach mindestens zwei Schneefällen wieder frei
-   wurde (mit dem Satellitenarchiv), hat gezeigt, wie lange Schnee auf ihr liegt und was sie währenddessen noch
-   liefert. Sagt das Wetter einen Tag mit mindestens 1 cm Schnee bei bis zu 3 °C an, rechnet ihre Prognose für so
-   viele helle Stunden nach dem letzten Schnee mit diesem Anteil, außer 24 Gradstunden über 0 °C tauen ihn vorher
-   weg. Eine Gruppe ohne solche Geschichte rechnet, als gäbe es keinen Schnee; der Reiter *Gelerntes* zeigt, was
-   gelernt ist, der Wasserfall der Stunde den Schritt *Schnee*.
+6. **Schnee**: Sagt das Wetter einen Tag mit mindestens 1 cm Schnee bei bis zu 3 °C an, gelten die Module ab dem
+   Schnee als ganz bedeckt, und der Schnee rutscht Stunde für Stunde ab, sobald die Luft für das Licht auf dem Modul
+   warm genug ist (Modell von Marion et al., wie in pvlib); liegt laut Wetter kein Schnee am Boden, gelten sie als
+   frei. Wie schnell Schnee abrutscht, lernt jede PV-Gruppe aus mindestens zwei Schneefällen, nach denen sie wieder
+   frei wurde (mit dem Satellitenarchiv), bis dahin gilt der Standardwert für Glasmodule; der Reiter *Gelerntes*
+   zeigt ihn, der Wasserfall der Stunde den Schritt *Schnee*.
 
 </details>
 

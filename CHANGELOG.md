@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.11.0b3] - 2026-12-14
+
 ### Changed
 - The forecast takes snow on the modules into account from the first snowfall on, no longer only on arrays that
   have learned it: after a day with at least 1 cm of snow the modules count as covered, and the snow slides off

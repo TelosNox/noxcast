@@ -41,7 +41,7 @@ const DAY_TEXT = {
       snow: "Was Schnee auf den Modulen nach dem vorhergesagten Schneefall abhält, so lange und so stark, wie es bei dieser Gruppe nach früherem Schnee gemessen wurde.",
       limit: "Was über der eingestellten Leistungsgrenze der Gruppe liegt und deshalb nicht ankommt.",
       weather: "Was die seit 6 Uhr abgerufenen Wetterdaten an der Prognose dieser Stunde geändert haben.",
-      snowUnlearned: (names) => `Schnee ist angesagt oder kürzlich gefallen, doch ${names} hat noch nicht gelernt, wie Schnee auf den Modulen liegt (dafür braucht es 2 Schneefälle, nach denen die Gruppe sichtbar wieder frei lieferte; siehe Gruppenseite). Die Prognose rechnet dort ohne Schnee.`,
+      snowUnlearned: (names) => `Schnee ist angesagt oder kürzlich gefallen. Noch nicht gelernt, wie Schnee auf den Modulen liegt: ${names}. Dafür braucht es 2 Schneefälle mit Satellitenwerten, nach denen die Gruppe sichtbar wieder frei lieferte (siehe Gruppenseite). Bis dahin rechnet die Prognose dort ohne Schnee.`,
       corr: "Die Korrektur aus den gemessenen Stunden von heute (klarer oder trüber als vorhergesagt).",
       replay: "Dieser Tag wurde ohne Herleitung archiviert: nachgerechnet mit dem archivierten Wetter und dem heutigen Modell, daher kann der Wert von der Prognose im Diagramm abweichen.",
     },
@@ -91,7 +91,7 @@ const DAY_TEXT = {
       heat: "Loss or gain from the cell temperature at the forecast air temperature.",
       snow: "What snow on the modules holds back after the forecast snowfall, as long and as much as measured on this array after earlier snow.",
       limit: "What lies above the power limit set for the array and therefore does not arrive.",
-      snowUnlearned: (names) => `Snow is forecast or fell recently, but ${names} has not learned yet how snow lies on its modules (that takes 2 snowfalls after which the array visibly delivered as free modules again; see the array page). The forecast leaves snow out there.`,
+      snowUnlearned: (names) => `Snow is forecast or fell recently. Not learned yet how snow lies on the modules: ${names}. That takes 2 snowfalls with satellite values after which the array visibly delivered as free modules again (see the array page). Until then the forecast leaves snow out there.`,
       weather: "What the weather data fetched since 6 am changed in the forecast of this hour.",
       corr: "The correction from today's measured hours (clearer or duller than forecast).",
       replay: "This day was archived without its derivation: recomputed from the archived weather with today's model, so the value can differ from the forecast in the chart.",
@@ -725,7 +725,8 @@ class NoxcastDay extends HTMLElement {
     const help = (k) => (day && t.dayHelp[k]) || t.stepHelp[k] || t.devHelp[k];
     const notes = items.filter(([k, v, kind]) => (kind === "start" || (kind === "step" && Math.abs(v) >= minor) || k === "replay") && help(k))
       .map(([k]) => `<li><b>${t.steps[k]}</b> ${k === "clear" ? t.stepHelp.clear(eff) : help(k)}</li>`).join("")
-      + ((unlearned) => unlearned.length ? `<li><b>${t.steps.snow}</b> ${t.stepHelp.snowUnlearned(unlearned.map((a) => esc(a.name)).join(", "))}</li>` : "")(arrays.filter((a) => a.snow_unlearned));
+      // a note for the whole day: its snow need not touch the hour shown
+      + ((unlearned) => day && unlearned.length ? `<li><b>${t.steps.snow}</b> ${t.stepHelp.snowUnlearned(unlearned.map((a) => esc(a.name)).join(", "))}</li>` : "")(arrays.filter((a) => a.snow_unlearned));
     const parts = split ? `<div class="gfigs wsplit"><span class="gfig"><span class="muted">${t.measuredUntil(this._hm(split.until))}</span> ${this._kwh(split.done)} ${t.kwh}</span>
       <span class="gfig"><span class="muted">${t.restExpected}</span> ${this._kwh(split.rest)} ${t.kwh}</span></div>` : "";
     // full width: the explanations go beside the bars where there is room

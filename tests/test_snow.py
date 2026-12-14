@@ -125,10 +125,8 @@ def test_a_thaw_at_night_still_teaches_snow_when_the_next_bright_hour_shows_free
     power = _snow_power(6, {1: 0.3, 2: 0.3})
     out, _, cleared = model.snow_scan(SITE, GEO, power, snowfall, _thaw_overnight(), _sky(6))
     assert len(cleared) == 1
-    day3 = [t for t in cleared[0] if t >= START + 3 * 86400]
-    assert {int((t - START) // 86400) for t in cleared[0]} == {1, 2, 3}
-    # of day 3 only the dawn before the first bright hour, which showed the modules free
-    assert 0 < len(day3) <= 3 and max(day3) < START + 3 * 86400 + 9 * H
+    # the covered daylight up to the thaw; day 3's dawn only judges, the snow may have gone in the night
+    assert {int((t - START) // 86400) for t in cleared[0]} == {1, 2}
     assert not any(START + 3 * 86400 <= t for t in out)      # the hours after the thaw are learned from as before
     # still dim in the first bright hour after the thaw: when the snow went is unknown, nothing is learned
     dim = _snow_power(6, {1: 0.3, 2: 0.3, 3: 0.3})

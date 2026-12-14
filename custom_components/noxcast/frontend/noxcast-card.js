@@ -248,7 +248,7 @@ class NoxcastCard extends HTMLElement {
   _scheduleMidnight() {
     clearTimeout(this._midnight);
     if (!this.isConnected) return;
-    const next = this._localMidnight(new Date(Date.now() + 86400000));
+    const next = this._localMidnight(new Date(this._localMidnight(new Date()) + 30 * 3600 * 1000));
     this._midnight = setTimeout(() => this._refresh(), Math.max(60000, next - Date.now() + 90000));
   }
 

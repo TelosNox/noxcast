@@ -193,8 +193,7 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
     const free = Math.max(pvAll * share - ownPv.reduce((a, b) => a + b, 0), 0);
     const plans = st.map((s) => inPlan(s.plan, start, stop));
     // a window of the plan: the battery delivers nothing, the others share the load as when it is empty
-    // in a window covering part of the period only the load of the rest counts, as in simulate
-    const power = hour.map(([, , w], i) => unblocked(Math.min(w === null || w === undefined ? Infinity : w * per, plans[i][0] ? load * share : Infinity), plans[i][0]));
+    const power = hour.map(([, , w], i) => unblocked(w === null || w === undefined ? Infinity : w * per, plans[i][0]));
     const avail = e.map((x, i) => Math.max(x - eMin[i], 0) * eta[i]), giveMax = avail.map((a, i) => Math.min(a, power[i]));
     let need = load * share - free, out = Math.max(-need, 0);
     need = Math.max(need, 0);
@@ -215,6 +214,8 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
       for (const i of follow) fromPv[i] = deliverable[i] * part;
       need -= pvLeft * part;
     }
+    // in a window covering part of the period only the load of the rest counts, after PV, as in simulate
+    for (const i of follow) if (plans[i][0]) giveMax[i] = Math.min(giveMax[i], need * (1 - plans[i][0]));
     fill(need, follow.map((i) => giveMax[i])).forEach((g, k) => { give[follow[k]] = g; });
     const grid = Math.max(need - follow.reduce((a, i) => a + give[i], 0), 0);
     const lost = units.map(() => 0), gone = units.map(() => 0), taken = units.map(() => 0);

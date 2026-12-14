@@ -457,9 +457,6 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
             if grid_in > 0 and e >= e_max - 1e-6 and sim.full_at is None:
                 sim.full_at = stop
         point = min(t + step, end)
-        for w in battery.plan:
-            if start < w.end <= point:
-                sim.window_soc[w] = e / cap
         sim.points.append((point, e / cap))
         if e / cap > sim.max_soc + 1e-9:
             sim.max_soc, sim.max_soc_at = e / cap, point
@@ -468,7 +465,15 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
         t += step
     if sim.full_at is not None and sim.max_soc_at is not None and sim.full_at < sim.max_soc_at:
         sim.max_soc_at = sim.full_at
+    _window_levels(sim, battery.plan)
     return sim
+
+
+def _window_levels(sim: Simulation, plan: tuple[Window, ...]) -> None:
+    """The level at each window's end, where the simulation reaches it."""
+    for w in plan:
+        if sim.points and sim.points[0][0] <= w.end <= sim.points[-1][0]:
+            sim.window_soc[w] = sim.soc_at(w.end)
 
 
 def without_storage(pv: Series, load: Series, now: float, end: float, grid: FeedIn | None = None) -> Simulation:
@@ -626,11 +631,7 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         for i, u in enumerate(units):
             w = u.caps.discharge.get(t - t % H, u.storage.max_discharge_w) if u.caps.discharge else u.storage.max_discharge_w
             # a window of the plan: the battery delivers nothing, the others share the load as when it is empty
-            # in a window covering part of the period only the load of the rest counts, as in simulate
-            limit = w * per if w is not None else math.inf
-            if plans[i][0]:
-                limit = min(limit, load.get(t, 0.0) * share)
-            power.append(_unblocked(limit, plans[i][0]))
+            power.append(_unblocked(w * per if w is not None else math.inf, plans[i][0]))
             avail.append(max(e[i] - e_min[i], 0.0) * eta[i])
         give_max = [min(a, p) for a, p in zip(avail, power)]
         need = load.get(t, 0.0) * share - free
@@ -654,6 +655,10 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
             for i in follow:
                 from_pv[i] = deliverable[i] * part
             need -= pv_left * part
+        # in a window covering part of the period only the load of the rest counts, after PV, as in simulate
+        for i in follow:
+            if plans[i][0]:
+                give_max[i] = min(give_max[i], need * (1.0 - plans[i][0]))
         for i, g in zip(follow, _fill(need, [give_max[i] for i in follow])):
             give[i] = g
         grid_wh = max(need - sum(give[i] for i in follow), 0.0)
@@ -758,12 +763,6 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         whole.curtailed_wh += leaves - fed
         whole.grid_wh += grid_wh
         whole.grid_charge_wh += sum(grid_in)
-        # a window's level at its end: the systems that follow it, weighted by capacity, not the whole
-        for w in {w for u in units for w in u.storage.plan if start < w.end <= stop}:
-            mine = [i for i, u in enumerate(units) if w in u.storage.plan]
-            for i in mine:
-                sims[units[i].key].window_soc[w] = e[i] / caps_wh[i]
-            whole.window_soc[w] = sum(e[i] for i in mine) / sum(caps_wh[i] for i in mine)
         if sum(grid_in) > 0:
             whole.grid_charges[t] = sum(grid_in)
         if leaves > 0.5 and whole.lost_from is None:
@@ -775,9 +774,17 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
         if any(u.storage.plan for u in units):
             whole.hours[t]["grid_charge"] = round(sum(grid_in), 1)
         t += step
-    for sim in sims.values():
+    for u in units:
+        sim = sims[u.key]
         if sim.full_at is not None and sim.max_soc_at is not None and sim.full_at < sim.max_soc_at:
             sim.max_soc_at = sim.full_at
+        _window_levels(sim, u.storage.plan)
+    # a window's level at its end: the systems that follow it, weighted by capacity, not the whole
+    for w in {w for u in units for w in u.storage.plan}:
+        mine = [u for u in units if w in sims[u.key].window_soc]
+        if mine:
+            whole.window_soc[w] = (sum(sims[u.key].window_soc[w] * u.storage.capacity_wh for u in mine)
+                                   / sum(u.storage.capacity_wh for u in mine))
     return sims, _whole(units, sims, whole)
 
 

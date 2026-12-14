@@ -56,7 +56,7 @@ class NoxcastData:
     running: dict[str, tuple[float, float, float]] = field(default_factory=dict)  # the running hour (today_actual)
     weather: list[WeatherHour] = field(default_factory=list)              # weather hours from today on
     outlook: list[WeatherHour] = field(default_factory=list)              # the same for a week: the weather entity
-    # the weather source's hours before local midnight (yesterday): snow that fell then may still lie today
+    # the weather source's hours before local midnight (sources.SNOW_LEAD_DAYS): snow that fell then may still lie today
     lead: list[WeatherHour] = field(default_factory=list)
     limits: dict[str, float] = field(default_factory=dict)    # arrays with a fixed limit of their own (W), capped last
     # fixed limits shared by several arrays: (arrays, W) or (arrays, W, shares), their sum capped last

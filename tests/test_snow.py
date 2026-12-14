@@ -27,6 +27,7 @@ def test_snowfalls_the_array_cleared_from_teach_how_fast_snow_slides_off():
         assert 1.5 * 86400 <= free - last <= 2.5 * 86400   # until the morning two days later shows free modules
     slow = model.learn_snow(SITE, GEO, model.LearnedArray(), cleared, _sky(14), _cold(14))
     assert slow["windows"] == 2 and model.SNOW_SLIDE_RANGE[0] <= slow["slide"] < model.SNOW_SLIDE
+    assert len(slow["each"]) == 2                      # each snowfall's own slide, for the diagnostics
     # free a day earlier: the same cover slid off in fewer hours, so faster
     power = _snow_power(14, {1: 0.3, 10: 0.3})
     _, _, cleared = model.snow_scan(SITE, GEO, power, snowfall, _cold(14), _sky(14))
@@ -79,9 +80,13 @@ def test_snow_slides_off_hour_by_hour_once_it_is_warm_enough():
     # 2 °C: every hour after the snow slides, the standard slide times sin(tilt)
     cover = model.snow_cover(SITE, GEO, model.LearnedArray(), _weather(2.0), _day_fc())
     assert cover == {START + h * H: pytest.approx(h * STEP, abs=0.001) for h in range(8, 11)}
-    # the array's own, slower slide keeps it covered all day
+    # the array's own, slower slide keeps it covered until 24 K h of thaw melt the rest at noon
     slow = model.snow_cover(SITE, GEO, model.LearnedArray(snow={"slide": 0.03, "windows": 2}), _weather(2.0), _day_fc())
-    assert sorted(slow) == [START + h * H for h in range(8, 17)]
+    assert sorted(slow) == [START + h * H for h in range(8, 12)]
+    # a flat module: nothing slides, the thaw alone ends the cover
+    flat = model.ArrayGeometry(tilt=0, azimuth=180, peak_w=1000)
+    assert sorted(model.snow_cover(SITE, flat, model.LearnedArray(), _weather(2.0), _day_fc())) == \
+        [START + h * H for h in range(8, 12)]
     # -2 °C and 100 W/m² on the module: too cold to slide (from -1.25 °C at that light)
     assert model.snow_cover(SITE, GEO, model.LearnedArray(), _weather(-2.0), _day_fc()) == \
         {START + h * H: 0.0 for h in range(8, 17)}

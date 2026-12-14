@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.11.0b2] - 2026-12-14
+
 ### Added
 - An array that has seen snow but not yet learned how snow lies on it says so on its page: the forecast takes snow
   into account only after two snowfalls with satellite values from which the array visibly cleared, and until then

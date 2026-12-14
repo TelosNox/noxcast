@@ -316,7 +316,7 @@
                 "plan_entity": "Plan"
               },
               "data_description": {
-                "plan_entity": "Entität mit dem Attribut plan: eine Liste von Fenstern, jedes mit start und end (Zeitpunkt mit Zeitzone) und mode hold (der Akku gibt nichts ab) oder charge (Laden aus dem Netz; optional power_w in W, sonst die max. Ladeleistung, und target_soc in %, sonst die obere Ladegrenze). Siehe README."
+                "plan_entity": "Entität mit dem Attribut plan: eine Liste von Fenstern, jedes mit start und end (Zeitpunkt mit Zeitzone) und mode hold (der Akku gibt nichts ab) oder charge (Laden aus dem Netz; optional power_w in W, sonst die max. Ladeleistung, und target_soc in %, sonst die Ladegrenze oben). Siehe README."
               }
             }
           }

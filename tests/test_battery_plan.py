@@ -174,3 +174,34 @@ def test_batteries_of_one_storage_with_different_plans_are_simulated_without():
     plan = (bt.Window(at(0), at(2), "hold"),)
     a, b = bt.Battery(5000, 0.5, plan=plan), bt.Battery(5000, 0.5)
     assert bt.combine([a, b]).plan == () and bt.combine([a, bt.Battery(5000, 0.4, plan=plan)]).plan == plan
+
+
+def test_a_cleared_plan_is_no_plan():
+    assert bt.parse_plan(None, at(0)) == ()
+
+
+def test_a_window_within_a_period_counts_for_its_part_with_several_systems_too():
+    # as with one storage: a battery delivers only the load of the part outside its window, the rest the grid
+    a = bt.Battery(5000, 0.5, efficiency=1.0, max_discharge_w=800, unit="a", plan=(bt.Window(at(1.5), at(3), "hold"),))
+    b = bt.Battery(5000, 0.0, min_soc=0.0, efficiency=1.0, unit="b")
+    out = bt.day_simulation([a, b], {}, hours(400, 0, 3), None, at(0), at(3))
+    assert out["plan"]["sim"].hours[at(1)]["grid"] == 200
+
+
+def test_each_charge_window_counts_its_own_systems():
+    # overlapping windows of two systems: each window counts the charge and the level of the system that follows it
+    wa, wb = bt.Window(at(0), at(2), "charge"), bt.Window(at(1), at(3), "charge")
+    a = bt.Battery(5000, 0.2, efficiency=1.0, max_charge_w=1000, unit="a", plan=(wa,))
+    b = bt.Battery(10000, 0.2, efficiency=1.0, max_charge_w=1000, unit="b", plan=(wb,))
+    out = bt.day_simulation([a, b], {}, hours(0, 0, 4), None, at(0), at(24))
+    (_, grid_a, soc_a), (_, grid_b, soc_b) = bt.window_charges(out["plan"]["sim"], [wa, wb])
+    assert abs(grid_a - 2000) < 1e-6 and abs(grid_b - 2000) < 1e-6
+    assert abs(soc_a - 0.6) < 1e-9 and abs(soc_b - 0.4) < 1e-9
+
+
+def test_windows_that_meet_within_a_period_each_count_their_part():
+    w1, w2 = bt.Window(at(0), at(1 + 1 / 3), "charge"), bt.Window(at(1 + 1 / 3), at(2), "charge")
+    b = bt.Battery(10000, 0.2, efficiency=1.0, max_charge_w=1000, plan=(w1, w2))
+    sim = bt.simulate(b, {}, hours(0, 0, 3), at(0), at(3))
+    (_, g1, _), (_, g2, _) = bt.window_charges(sim, [w1, w2])
+    assert abs(g1 + g2 - sim.grid_charge_wh) < 1e-6 and abs(g1 - 4000 / 3) < 1e-6

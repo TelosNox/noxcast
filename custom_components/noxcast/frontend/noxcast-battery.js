@@ -193,7 +193,8 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
     const free = Math.max(pvAll * share - ownPv.reduce((a, b) => a + b, 0), 0);
     const plans = st.map((s) => inPlan(s.plan, start, stop));
     // a window of the plan: the battery delivers nothing, the others share the load as when it is empty
-    const power = hour.map(([, , w], i) => unblocked(w === null || w === undefined ? (plans[i][0] ? load * share : Infinity) : w * per, plans[i][0]));
+    // in a window covering part of the period only the load of the rest counts, as in simulate
+    const power = hour.map(([, , w], i) => unblocked(Math.min(w === null || w === undefined ? Infinity : w * per, plans[i][0] ? load * share : Infinity), plans[i][0]));
     const avail = e.map((x, i) => Math.max(x - eMin[i], 0) * eta[i]), giveMax = avail.map((a, i) => Math.min(a, power[i]));
     let need = load * share - free, out = Math.max(-need, 0);
     need = Math.max(need, 0);
@@ -493,8 +494,8 @@ class NoxcastBattery extends HTMLElement {
     const t = this._t, rows = e.predictions || [];
     if (!rows.length) return "";
     const rel = (ts, key) => {                        // hours since the day's local midnight, past 24 into the next day
-      const [h, m] = this._hm(ts).split(":").map(Number);
-      return h + m / 60 + (this._dayKey(ts) > key ? 24 : 0);
+      const [h, m] = this._hm(ts).split(":").map(Number), k = this._dayKey(ts);
+      return h + m / 60 + (k > key ? 24 : k < key ? -24 : 0);   // before it: a window from the evening before
     };
     const dFull = [], dEmpty = [];
     let hits = 0, judged = 0, nightHits = 0, nightJudged = 0;

@@ -1159,7 +1159,8 @@ class NoxcastCard extends HTMLElement {
     const t = this._t.plan;
     if (status.state !== "ok") return `<div class="plan"><span>${esc(t.off[status.state] || t.off.unavailable)}</span></div>`;
     const windows = ((planned && planned.windows) || []).filter((w) => w.end > now);
-    const dayEnd = this._localMidnight(new Date(Date.now() + 86400000)) / 1000;
+    // the next local midnight from today's, so a 23- or 25-hour day does not shift it
+    const dayEnd = this._localMidnight(new Date(this._localMidnight(new Date()) + 30 * 3600 * 1000)) / 1000;
     if (!windows.length) return "";
     const name = status.names.map((n) => `„${esc(n)}“`).join(", ");
     return `<div class="plan"><span><b>${t.from}</b> ${name}</span>${windows.map((w) => `<span>${w.start >= dayEnd ? `${this._t.tomorrow} ` : ""}${this._hm(w.start)}–${this._hm(w.end)} ${w.mode === "charge"

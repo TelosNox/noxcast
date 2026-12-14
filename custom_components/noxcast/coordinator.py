@@ -14,7 +14,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.start import async_at_started
@@ -272,6 +272,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         # what the last refresh gave the battery simulation, so a changed plan is computed again without the weather
         self._surplus_inputs: tuple | None = None
         self._cancel_replan = None
+        # one battery simulation at a time: a replan and a refresh write into the same result
+        self._surplus_lock = asyncio.Lock()
         # power limits seen in the measurements (plateau.py): {"detected": {sensor: Plateau.as_dict()}, "systems":
         # {system: Plateau.as_dict()} (output limits on the sum), "dismissed_systems": {system: W},
         # "dismissed": {sensor: W the user said is no limit}}; only suggested, see issues.py
@@ -422,16 +424,19 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     async def _async_replan(self, _now: datetime) -> None:
         """The battery simulation again with the current plans and level, on the last forecast (no weather fetch)."""
         self._cancel_replan = None
-        if self.data is None or self._surplus_inputs is None:
-            return
-        runs, day_end, ahead = self._surplus_inputs
-        now = dt_util.utcnow().timestamp()
-        if now >= day_end:                    # the next refresh starts the new day
-            return
-        await self.hass.async_add_executor_job(
-            fc.surplus, self.data, self.site, self.band, self._battery_units(), runs, now, day_end, self.feed_in, ahead)
-        self._name_battery(self.data.battery)
-        self.async_update_listeners()
+        async with self._surplus_lock:
+            if self._surplus_inputs is None:
+                return
+            # the result the inputs belong to: a refresh still running publishes it itself, with this plan
+            result, runs, day_end, ahead = self._surplus_inputs
+            now = dt_util.utcnow().timestamp()
+            if now >= day_end:                    # the next refresh starts the new day
+                return
+            await self.hass.async_add_executor_job(
+                fc.surplus, result, self.site, self.band, self._battery_units(), runs, now, day_end, self.feed_in, ahead)
+            self._name_battery(result.battery)
+        if result is self.data:
+            self.async_update_listeners()
 
     def _name_battery(self, battery: dict | None) -> None:
         """What the card and the sensors need beyond the simulation: system names, the plans' state."""
@@ -454,7 +459,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         if not entity:
             return ()
         state = self.hass.states.get(entity)
-        if state is None or state.state == STATE_UNAVAILABLE:
+        # unknown without the attribute: a template sensor not rendered yet at start, not a wrong plan
+        if state is None or state.state == STATE_UNAVAILABLE or (state.state == STATE_UNKNOWN
+                                                                and "plan" not in state.attributes):
             self.plan_status[sid] = {"entity": entity, "state": "unavailable"}
             return ()
         if "plan" not in state.attributes:
@@ -1905,10 +1912,11 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         result.load = lf.until(load, load_end) if load is not None else None
         runs = [r for sid, c in self.consumers.items() if c.timing == lf.TIMING_FLEXIBLE and (r := self.run_profile(sid))]
         ahead = (load.hours, horizon) if load is not None else None
-        self._surplus_inputs = (runs, day_end, ahead)
-        await self.hass.async_add_executor_job(
-            fc.surplus, result, self.site, self.band, self._battery_units(), runs, now, day_end, self.feed_in, ahead)
-        self._name_battery(result.battery)
+        async with self._surplus_lock:
+            self._surplus_inputs = (result, runs, day_end, ahead)
+            await self.hass.async_add_executor_job(
+                fc.surplus, result, self.site, self.band, self._battery_units(), runs, now, day_end, self.feed_in, ahead)
+            self._name_battery(result.battery)
         self._log_battery(result.battery, local_now, now)
 
         alt = {m: ({w.start: w.ghi for w in hours}, alt_forecasts[m]) for m, hours in models.items()}

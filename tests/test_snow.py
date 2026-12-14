@@ -33,7 +33,11 @@ def test_nothing_is_learned_without_satellite_or_from_one_snowfall():
     snowfall = {START + 86400: 3.0, START + 10 * 86400: 3.0}
     power = _snow_power(14, {1: 0.3, 2: 0.3, 10: 0.3, 11: 0.3})
     assert model.snow_scan(SITE, GEO, power, snowfall, _cold(14))[2] == []
-    assert model.learn_snow(SITE, GEO, model.LearnedArray(), cleared_once(), _sky(14), _cold(14)) is None
+    # one snowfall: still nothing for the forecast, only how far learning got, for the panel
+    once = model.learn_snow(SITE, GEO, model.LearnedArray(), cleared_once(), _sky(14), _cold(14))
+    assert once == {"windows": 1}
+    assert model.snow_cover(SITE, model.LearnedArray(snow=once), _weather(-2.0), _day_fc()) == {}
+    assert model.learn_snow(SITE, GEO, model.LearnedArray(), [], _sky(14), _cold(14)) is None
 
 
 def cleared_once():
@@ -100,3 +104,9 @@ def test_the_deviation_keeps_a_cover_the_forecast_got_right_out_of_the_weather()
                         {"a": steps})
     parts = explain.deviation([hour], "a", {hour.ts: 80.0})
     assert parts[hour.ts]["weather"] == pytest.approx(0.0) and parts[hour.ts]["model"] == pytest.approx(0.0)
+
+
+def test_snow_starts_follow_the_cover_rule():
+    assert model.snow_starts(SITE, _weather(-2.0)) == {START}
+    assert model.snow_starts(SITE, _weather(5.0)) == set()                 # rain or slush
+    assert model.snow_starts(SITE, _weather(-2.0, cm=0.5)) == set()       # a dusting

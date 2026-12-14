@@ -146,7 +146,7 @@ async def async_power_factors(hass: HomeAssistant, statistic_ids: list[str],
 
 
 # the past days the forecast scans for snow that may still lie (model.snow_cover): a slow slide under frost keeps it
-# for days, and a thaw of the last days melts it (the cover ends within model.SNOW_MAX_DAYS in practice)
+# for days, and a thaw of the last days melts it; snow older than this is not seen, even under steady frost
 SNOW_LEAD_DAYS = 7
 
 HOURLY = ("shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation", "temperature_2m", "cloud_cover",

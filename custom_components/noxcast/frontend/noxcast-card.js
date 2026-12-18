@@ -844,8 +844,11 @@ class NoxcastCard extends HTMLElement {
     const fc = (h) => (fcM.has(h) ? fcM.get(h) : mornM.get(h)) || 0;
     // only hours of the chart's day, so data of another day can never tip the time axis
     const dayT0 = this._data.dayStart / 1000, dayT1 = this._localMidnight(new Date(this._data.dayStart + 30 * H * 1000)) / 1000;
-    const sunny = [...new Set([...expM.keys(), ...fcM.keys()])].filter((h) => h >= dayT0 && h < dayT1 && (exp(h) > 1 || fc(h) > 1))
-      .sort((a, b) => a - b);
+    // the hours with light: forecast, expectation, or the clear sky, so the clear-sky outline keeps its own edges on a
+    // dull day or under snow instead of dropping to zero where the forecast ends
+    const clearM = sum("clear"), clr = (h) => clearM.get(h) || 0;
+    const sunny = [...new Set([...expM.keys(), ...fcM.keys(), ...clearM.keys()])]
+      .filter((h) => h >= dayT0 && h < dayT1 && (exp(h) > 1 || fc(h) > 1 || clr(h) > 1)).sort((a, b) => a - b);
     if (!sunny.length) { el.innerHTML = `<div class="muted">${t.noData}</div>`; return; }
     // production with an hour of margin on either side, so the day does not end abruptly;
     // range "day" shows the whole day from midnight to midnight, the night outside production compressed
@@ -868,7 +871,6 @@ class NoxcastCard extends HTMLElement {
     for (const a of arrays) for (const [h, v] of tsRows(a.actual, "wh")) { actM.set(h, (actM.get(h) || 0) + v); actN.set(h, (actN.get(h) || 0) + 1); }
     // clear-sky output of all groups with the learned model; for a day without it (an older Noxcast) the scale
     // falls back to the day's values
-    const clearM = sum("clear"), clr = (h) => clearM.get(h) || 0;
     const hasClear = pvH.some((h) => clr(h) > 1);
     // the scale (y_axis): clear_sky ends at today's clear-sky output, so a dull day shows as a low curve against
     // what the day allows and the scale follows the season; peak at the installed peak power, the same all year;

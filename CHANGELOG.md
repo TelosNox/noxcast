@@ -7,6 +7,15 @@ breaking changes.
 
 ## Unreleased
 
+### Added
+- Card: the option *Scale of the chart* (`y_axis`) sets the top of the day chart: today's clear-sky output (new
+  default), the installed peak power (as before) or the day's highest PV value. Clear sky shows as a dotted line, as
+  in the overview, and can be hidden with *Clear sky as a line* (`show_clear`).
+
+### Changed
+- Card: the day chart no longer ends at the installed peak power but at today's clear-sky output, so low winter days
+  are readable. To keep the old scale, set *Scale of the chart* to *Peak power of the system* (`y_axis: peak`).
+
 ### Fixed
 - An hour without light no longer counts as an hour with a full battery. When an automation lowered the battery's
   charge limit at night, forecast accuracy marked that day as "Battery full" and left it out of the check of the

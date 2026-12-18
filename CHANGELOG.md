@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.12.0] - 2026-12-18
+
 ### Added
 - Card: the option *Scale of the chart* (`y_axis`) sets the top of the day chart: today's clear-sky output (new
   default), the installed peak power (as before) or the day's highest PV value. Clear sky shows as a dotted line, as

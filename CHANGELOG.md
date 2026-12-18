@@ -7,6 +7,43 @@ breaking changes.
 
 ## Unreleased
 
+## [0.11.0] - 2026-12-18
+
+All changes since 0.10.0: the pre-releases 0.11.0b1 to 0.11.0b4 (their single steps are listed below). The battery
+forecast can count with an automation's plan of grid charging and discharge pauses, the forecast takes snow on the
+modules into account from the first snowfall on, and the accuracy view marks days whose actual value the sun did not
+decide. Every array relearns once at the first start after the update.
+
+### Added
+- Battery plan: an automation that charges the battery from the grid (e.g. at night on a dynamic tariff) or holds it
+  from discharging in cheap hours can tell Noxcast so. Select an entity under the battery's *Plan* whose attribute
+  `plan` lists the windows (`start`, `end`, `mode` `charge` or `hold`, for `charge` optionally `power_w` and
+  `target_soc`). Noxcast still controls nothing: it shows the state of charge to expect with the plan in the card
+  (windows as bands, the level without plan dotted beside it), in the *Battery & surplus* tab and in three new
+  entities, *Battery lowest level with plan (48 h)*, *Planned grid charging (48 h)* and *Battery empty at (with
+  plan)*. All existing battery entities stay without the plan, so an automation that decides on them does not see its
+  own charge. A plan that cannot be read is left out and reported under Repairs.
+- The battery review keeps each day's plan and compares the measured level with the prediction with plan.
+- An array that has seen snow but not yet learned how fast snow slides off it says so on its page, and the breakdown
+  of a day with snow forecast or still lying names such arrays: their forecast uses the standard value for glass
+  modules until two snowfalls with satellite values show the array clearing. An installation without snow sees
+  neither note.
+- Forecast accuracy marks days with snow on the modules, days on which the system delivered almost nothing (a sensor
+  outage or a very dark day) and days with hours at a full battery. Next to the daily error over all days it shows
+  the daily error without the snow and no-output days and without the full-battery hours, whenever a day in the
+  period is marked. The daily error itself still counts every day.
+
+### Changed
+- The forecast takes snow on the modules into account from the first snowfall on, no longer only on arrays that
+  have learned it: after a day with at least 1 cm of snow the modules count as covered, and the snow slides off
+  hour by hour once it is warm enough, by the model of Marion et al. that pvlib and other forecasts use; a thaw
+  melts what is left. Snow of the past seven days counts, not only of yesterday. Where the weather has no snow lying
+  on the ground, the modules count as free. What an array learns from snowfalls it cleared from is how fast snow
+  slides off it; until then the standard value for glass modules applies. A snowfall that a thaw ended, often
+  overnight, counts too when the array delivers as free modules in the first bright hour after it, so arrays with
+  few bright hours, such as roofs facing north, can learn it as well. The learned state is relearned once at the
+  first start.
+
 ## [0.11.0b4] - 2026-12-18
 
 ### Added

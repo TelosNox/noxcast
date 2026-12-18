@@ -509,8 +509,10 @@ display.
 - **Day chart:** PV actual (strong area), expectation (pale area) and forecast (dashed), shade loss hatched, house
   load, battery level (measured, then simulated; ahead, the line and a soft tint below it turn orange where the battery is
   full and surplus is lost, hatched where that happens only with more sun, at P90), P10–P90
-  band, a lane per array with shade and reflection periods, hourly weather symbols on top. The chart
-  uses the full card width, the scale sits inside it. Hover or tap an hour for its values.
+  band, clear sky as a dotted line, a lane per array with shade and reflection periods, hourly weather symbols on top.
+  The chart uses the full card width, the scale sits inside it. By default the scale ends at today's clear-sky output:
+  the top is what the day could give under a cloudless sky, so a dull day shows as a low curve and a winter day still
+  fills the chart. Hover or tap an hour for its values.
 - **Battery plan** (see [Batteries](#5-batteries-optional-needs-the-house-load-or-a-fixed-base-load)): its windows as
   bands in the battery strip (grid charging blue, discharge pause hatched), the level with plan as the line and the
   one without dotted where it differs, in the tooltip the window, the grid charging and both levels. Below the chart:
@@ -523,6 +525,8 @@ display.
 | `show_battery`, `show_effects`, `show_band`, `show_load` | `true` | Battery level, shade/reflection lanes, P10–P90, house load in the chart |
 | `show_weather` | `true` | Weather symbols above the chart |
 | `range` | `production` | `production` (an hour around sunrise and sunset) or `day` (0–24 h, night compressed) |
+| `y_axis` | `clear_sky` | Scale of the chart: `clear_sky` (today's clear-sky output), `peak` (installed peak power, the same scale all year) or `auto` (the day's highest PV value, without the clear-sky line). The house load never sets the scale; a load above it is marked at the top with its value |
+| `show_clear` | `true` | Clear sky as a dotted line in the chart (not with `y_axis: auto`) |
 | `labels` | `icons` | `icons` (icons that show the state) or `text` (names, battery percentage and power) |
 | `sun_glow` | `false` | The sun icon glows by the share of peak power |
 | `home_steps` | `[100, 300, 1000]` | Icons: a window of the house lights from each of these watts |

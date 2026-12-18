@@ -518,8 +518,10 @@ Darstellung.
   Hausverbrauch, Akkustand (gemessen, dann simuliert; voraus färben sich die Linie und eine weiche Tönung darunter
   orange, wo der Akku voll ist und Überschuss verloren geht, schraffiert, wo das nur bei mehr Sonne
   (P90) passiert), P10–P90-Band,
-  je PV-Gruppe eine Spur mit Schatten- und Reflexionszeiten, oben Wettersymbole je Stunde. Das Diagramm nutzt die
-  ganze Kartenbreite, die Skala steht darin. Überfahren oder Antippen einer Stunde zeigt ihre Werte.
+  klarer Himmel als gepunktete Linie, je PV-Gruppe eine Spur mit Schatten- und Reflexionszeiten, oben Wettersymbole
+  je Stunde. Das Diagramm nutzt die ganze Kartenbreite, die Skala steht darin. Standardmäßig endet die Skala bei der
+  Leistung unter klarem Himmel heute: Oben ist, was der Tag ohne Wolken geben könnte, so zeigt sich ein trüber Tag als
+  niedrige Kurve, und ein Wintertag füllt das Diagramm trotzdem. Überfahren oder Antippen einer Stunde zeigt ihre Werte.
 - **Akku-Plan** (siehe [Akkus](#5-akkus-optional-braucht-den-hausverbrauch-oder-eine-feste-grundlast)): seine Fenster
   als Bänder im Akku-Streifen (Netzladen blau, Entladepause schraffiert), der Ladestand mit Plan als Linie und der ohne
   Plan gepunktet, wo er abweicht, im Tooltip das Fenster, die Netzladung und beide Ladestände. Unter dem Diagramm:
@@ -532,6 +534,8 @@ Darstellung.
 | `show_battery`, `show_effects`, `show_band`, `show_load` | `true` | Akkustand, Schatten-/Reflexionsspuren, P10–P90, Hausverbrauch im Diagramm |
 | `show_weather` | `true` | Wettersymbole über dem Diagramm |
 | `range` | `production` | `production` (eine Stunde um Sonnenauf- und -untergang) oder `day` (0–24 Uhr, Nacht gestaucht) |
+| `y_axis` | `clear_sky` | Skala des Verlaufs: `clear_sky` (Leistung unter klarem Himmel heute), `peak` (Spitzenleistung der Anlage, das ganze Jahr dieselbe Skala) oder `auto` (höchster PV-Wert des Tages, ohne Linie für klaren Himmel). Der Hausverbrauch bestimmt die Skala nie; liegt er darüber, steht oben eine Marke mit seinem Wert |
+| `show_clear` | `true` | Klarer Himmel als gepunktete Linie im Diagramm (nicht bei `y_axis: auto`) |
 | `labels` | `icons` | `icons` (Symbole, die den Zustand zeigen) oder `text` (Namen, Akku-Prozent und Leistung) |
 | `sun_glow` | `false` | Das Sonnensymbol leuchtet nach Anteil an der Spitzenleistung |
 | `home_steps` | `[100, 300, 1000]` | Symbole: Ab diesen Watt leuchtet je ein Fenster des Hauses |

@@ -149,6 +149,8 @@ def today_arrays(arrays: dict, data, tomorrow_start: float, tomorrow_end: float,
             "morning": series(data.morning.get(sub_id, {})),
             "forecast": series(data.held.get(sub_id, {})),
             "tomorrow": series(tomorrow),
+            # clear-sky output with the learned model, until the end of the card's day: the chart's scale and outline
+            "clear": series({t: v for t, v in data.clear.get(sub_id, {}).items() if t < tomorrow_start}),
             "loss": series(effects.get("loss", {})),
             "gain": series(effects.get("gain", {})),
             "periods": effects.get("periods", []),

@@ -4,9 +4,12 @@
 // type: custom:noxcast-card
 // The card shows what Noxcast is configured with: PV groups and their sensors, house load, grid,
 // batteries and whether surplus is fed in. The card config only changes the display:
-// show_battery: true / show_effects: true / show_band: true / show_load: true   # what the day chart shows
+// show_battery: true / show_effects: true / show_band: true / show_load: true / show_clear: true   # what the day chart shows
 // show_weather: true                   # hourly weather above the chart (Noxcast's weather), a symbol at every change
 // range: production                    # day chart: production (an hour either side) or day (0–24 h, night compressed)
+// y_axis: clear_sky                    # day chart scale: clear_sky (today's clear-sky output, so a dull day stays low
+//                                      # against what the day allows), peak (installed peak power, the same scale all
+//                                      # year) or auto (today's highest PV value, without the clear-sky outline)
 // flow_style: chain                    # power now: chain (dots between the figures) or bus (a line below them)
 // labels: icons                       # above the figures: icons that show the state (sun by the share of peak
 //                                      # power, battery filled to its level, lit windows and lightning bolts in
@@ -34,7 +37,7 @@ const TEXT = {
       off: { unavailable: "Plan nicht verfügbar: Prognose ohne Plan", invalid: "Plan nicht lesbar (siehe Reparaturen): Prognose ohne Plan",
         mixed: "Verschiedene Pläne in einem Speicher (siehe Reparaturen): Prognose ohne Plan" } },
     lg: { plan: "Plan", actual: "Ist", expected: "Erwartung", forecast: "Prognose", load: "Hauslast", deficit: "Last über PV", band: "Spanne P10–P90",
-      loss: "Schattenverlust", bat: "Akku", lost: "voll, Überschuss verfällt",
+      loss: "Schattenverlust", clear: "Klarer Himmel", bat: "Akku", lost: "voll, Überschuss verfällt",
       risk: "voll bei mehr Sonne" } },
   en: { pv: "PV", home: "Home", grid: "Grid", battery: "Battery", tomorrow: "tomorrow", shade: "shade",
     full: "full", load: "House load", soc: "Battery level", lost: "Lost to shade",
@@ -44,7 +47,7 @@ const TEXT = {
       off: { unavailable: "Plan unavailable: forecast without plan", invalid: "Plan cannot be read (see Repairs): forecast without plan",
         mixed: "Different plans in one storage (see Repairs): forecast without plan" } },
     lg: { plan: "Plan", actual: "actual", expected: "expected", forecast: "forecast", load: "house load", deficit: "load above PV", band: "range P10–P90",
-      loss: "lost to shade", bat: "battery", lost: "full, surplus lost",
+      loss: "lost to shade", clear: "clear sky", bat: "battery", lost: "full, surplus lost",
       risk: "full with more sun" } },
 };
 
@@ -860,19 +863,33 @@ class NoxcastCard extends HTMLElement {
     const segs = whole ? [[t0, pS, NIGHT_W], [pS, pE, 1], [pE, t1, NIGHT_W]] : [[t0, t1, 1]];
     const span = segs.reduce((a, [a0, a1, w]) => a + (a1 - a0) * w, 0);
     const x = (ts) => X0 + segs.reduce((a, [a0, a1, w]) => a + (Math.max(a0, Math.min(a1, ts)) - a0) * w, 0) / span * (X1 - X0);
-    // fixed scale: installed peak power, so a weak day shows as a low curve; the top 14 px stay free
-    // for the value of a load cut off by the scale
+    // measured per hour, summed over the groups (drawn below only where every group has a value)
+    const actM = new Map(), actN = new Map();
+    for (const a of arrays) for (const [h, v] of tsRows(a.actual, "wh")) { actM.set(h, (actM.get(h) || 0) + v); actN.set(h, (actN.get(h) || 0) + 1); }
+    // clear-sky output of all groups with the learned model; for a day without it (an older Noxcast) the scale
+    // falls back to the day's values
+    const clearM = sum("clear"), clr = (h) => clearM.get(h) || 0;
+    const hasClear = pvH.some((h) => clr(h) > 1);
+    // the scale (y_axis): clear_sky ends at today's clear-sky output, so a dull day shows as a low curve against
+    // what the day allows and the scale follows the season; peak at the installed peak power, the same all year;
+    // auto at the day's highest PV value, to see detail. The house load never sets the scale: a cut-off load gets
+    // its value in the top 14 px
     const peakW = arrays.reduce((a, arr) => a + (arr.peak_w || 0), 0);
-    const top = peakW > 0 ? peakW : Math.max(...dayH.map((h) => Math.max(fc(h) + loss(h), exp(h))), 200) * 1.08;
+    const mode = ["peak", "auto"].includes(this._config.y_axis) ? this._config.y_axis : "clear_sky";
+    const bandAt = new Map(tsRows(this._data.today && this._data.today.band, "p90").map(([ts, hi]) => [ts, hi]));
+    const runW = arrays.reduce((a, arr) => a + ((arr.running && arr.running.w) || 0), 0);
+    const pvTop = Math.max(...dayH.map((h) => Math.max(fc(h) + loss(h), exp(h), this._show("band") ? bandAt.get(h) || 0 : 0,
+      actM.get(h) || 0)), runW, 200);
+    const fixed = mode === "peak" && peakW > 0;
+    const top = fixed ? peakW : mode === "clear_sky" && hasClear ? Math.max(pvTop, ...pvH.map(clr)) : pvTop;
     const step = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000].find((s) => top / s <= 4) || 20000;
-    const ymax = peakW > 0 ? top : Math.ceil(top / step) * step;
+    const ymax = fixed ? top : Math.ceil(top * 1.02 / step) * step;
+    const showClear = mode !== "auto" && hasClear && this._show("clear");
     const y = (p) => Hp - 2 - Math.min(p, ymax) / ymax * (Hp - 16);
     const pts = (f) => [[x(prodStart), y(0)], ...pvH.map((h) => [x(h + H / 2), y(f(h))]), [x(prodEnd), y(0)]];
     const fill = (p) => `${line(p)} L${p[p.length - 1][0].toFixed(1)},${(Hp - 2).toFixed(1)} L${p[0][0].toFixed(1)},${(Hp - 2).toFixed(1)} Z`;
     // measured: ended hours every group has a measurement for, and the measured part of the running hour at its
     // middle; the solid area ends there instead of reaching towards the running hour's expected value
-    const actM = new Map(), actN = new Map();
-    for (const a of arrays) for (const [h, v] of tsRows(a.actual, "wh")) { actM.set(h, (actM.get(h) || 0) + v); actN.set(h, (actN.get(h) || 0) + 1); }
     const act = (h) => (h + H <= now && actN.get(h) === arrays.length ? actM.get(h) : null);
     const runs = arrays.map((a) => a.running);
     const run = runs.every((r) => r && r.start === runs[0].start) ? runs : null;
@@ -927,6 +944,7 @@ class NoxcastCard extends HTMLElement {
       <path d="${fill(pts(exp))}" fill="url(#nx-exp)"></path><path d="${line(pts(exp))}" fill="none" stroke="${P.pv}" stroke-width="1.2"></path>
       ${measuredPts.length > 1 ? `<path d="${fill(measuredPts)}" fill="url(#nx-pv)" clip-path="url(#nx-past)"></path><path d="${line(measuredPts)}" fill="none" stroke="${P.pvHot}" stroke-width="1.6" clip-path="url(#nx-past)"></path>` : ""}
       ${bandPath ? `<path d="${bandPath}" fill="${P.pv}" fill-opacity=".2" stroke="${P.pvDark}" stroke-opacity=".45" stroke-width=".8" stroke-dasharray="2 2"></path>` : ""}
+      ${showClear ? `<path d="${line(pts(clr))}" fill="none" stroke="var(--secondary-text-color)" stroke-width="1" stroke-dasharray="1.5 3" stroke-linecap="round" stroke-opacity=".8"></path>` : ""}
       ${hasLoad ? `<clipPath id="nx-above"><path d="${line(pts(exp))} L${x(t1).toFixed(1)},${Hp} L${x(t1).toFixed(1)},0 L${x(t0).toFixed(1)},0 L${x(t0).toFixed(1)},${Hp} Z"></path></clipPath>
         <path d="${fill(loadPts)}" fill="${P.home}" fill-opacity=".07" clip-path="url(#nx-above)"></path>` : ""}
       ${halo(line(pts(fc)))}<path d="${line(pts(fc))}" fill="none" stroke="${P.pvDark}" stroke-width="1.4" stroke-dasharray="3 3"></path>
@@ -1044,6 +1062,7 @@ class NoxcastCard extends HTMLElement {
       const done = act(h) !== null, rows = [[done ? t.actual : t.expected, done ? act(h) : exp(h), P.pvText]];
       if (Math.abs(fc(h) - exp(h)) >= 1 || !done) rows.push([t.lg.forecast, fc(h), P.pvDark]);
       if (loss(h) >= 1) rows.push([t.lg.loss, -loss(h), P.shade]);
+      if (showClear && clr(h) >= 1) rows.push([t.lg.clear, clr(h), "var(--secondary-text-color)"]);
       if (load(h) !== null) rows.push([t.lg.load, lv(h), P.home]);
       const [lostW, riskW] = (sim && h + H > now && sim.lost.get(h)) || [0, 0];
       if (lostW > 1) rows.push([t.lg.lost, lostW, P.lost]);
@@ -1098,7 +1117,7 @@ class NoxcastCard extends HTMLElement {
       ...(lossTotal >= 50 ? [fig(t.shade, `−${this._kwh(lossTotal)}`, "shade")] : []),
       fig(t.tomorrow, this._kwh(tomorrow))];
     el.innerHTML = `${this._weatherStrip(t0, t1, x, X0, X1, W)}<div class="chart">${svg}<div id="nx-tip" class="tip" hidden></div></div>${this._config.legend === false ? "" : this._legend({
-        actual: now > prodStart, loss: lossTotal > 1, band: !!bandPath, load: hasLoad, deficit: hasLoad && dayH.some((h) => lv(h) > exp(h) + 1),
+        actual: now > prodStart, loss: lossTotal > 1, band: !!bandPath, clear: showClear, load: hasLoad, deficit: hasLoad && dayH.some((h) => lv(h) > exp(h) + 1),
         bat: !!bat, lost: warned.lost, risk: warned.risk, charge: shown.charge, hold: shown.hold, bare: !!(planned && bare) })}${this._planLine(planned, now)}
       <div class="figs" style="grid-template-columns:1.25fr repeat(${figs.length - 1}, 1fr)">${figs.join("")}</div>`;
     const chart = el.querySelector(".chart");
@@ -1141,6 +1160,7 @@ class NoxcastCard extends HTMLElement {
       [on.actual, sw(`<defs><linearGradient id="nx-lg-pv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.pvHot}"></stop><stop offset="1" stop-color="${P.pv}"></stop></linearGradient></defs><rect x="1" y="1" width="14" height="8" rx="2" fill="url(#nx-lg-pv)"></rect>`), l.actual],
       [true, box(P.pv, 0.4), l.expected], [true, dash(P.pvDark, true), l.forecast], [on.band, box(P.pv, 0.2), l.band],
       [on.loss, sw(`<rect x="1" y="1" width="14" height="8" rx="2" fill="url(#nx-shade)"></rect>`), l.loss],
+      [on.clear, sw(`<line x1="1" y1="5" x2="15" y2="5" stroke="var(--secondary-text-color)" stroke-width="1.3" stroke-dasharray="1.5 3" stroke-linecap="round"></line>`), l.clear],
       [on.load, sw(`<line x1="0" y1="5" x2="16" y2="5" stroke="${P.home}" stroke-width="1.3" stroke-opacity=".7"></line>`), l.load], [on.deficit, box(P.home, 0.1), l.deficit],
       [on.bat, box(P.bat, 0.7), l.bat], [on.lost, sw(`<rect x="1" y="1" width="14" height="8" rx="2" fill="${P.lost}" fill-opacity=".22"></rect><line x1="1" y1="2" x2="15" y2="2" stroke="${P.lost}" stroke-width="2.5"></line>`), l.lost],
       [on.risk, sw(`<rect x="1" y="1" width="14" height="8" rx="2" fill="url(#nx-risk)"></rect>`), l.risk],
@@ -1294,6 +1314,8 @@ class NoxcastCardEditor extends HTMLElement {
       font_scale: de ? "Schriftgröße" : "Text size", legend: de ? "Legende anzeigen" : "Show legend",
       show_battery: de ? "Akku-Ladestandsprognose" : "Battery forecast", show_effects: de ? "Schattenverlust" : "Lost to shade",
       show_band: de ? "Spanne P10–P90" : "Range P10–P90", show_load: de ? "Hauslast" : "House load",
+      show_clear: de ? "Klarer Himmel als Linie" : "Clear sky as a line",
+      y_axis: de ? "Skala des Verlaufs" : "Scale of the chart",
       show_weather: de ? "Stundenwetter über dem Verlauf" : "Hourly weather above the chart",
       range: de ? "Zeitraum des Verlaufs" : "Time range of the chart",
       look: de ? "Aussehen" : "Look",
@@ -1350,7 +1372,7 @@ class NoxcastCardEditor extends HTMLElement {
         ? "Die Stufen müssen aufsteigen, die erste beim Netz über „Fluss ab“. Bis dahin gelten die Standardwerte (100, 300, 1000 W; Netz 300, 1000 W)."
         : "The steps must rise, the grid's first above “Flow from”. Until then the defaults apply (100, 300, 1000 W; grid 300, 1000 W)."}</div>`;
 
-    const shows = ["show_battery", "show_effects", "show_band", "show_load", "show_weather"];
+    const shows = ["show_battery", "show_effects", "show_band", "show_load", "show_clear", "show_weather"];
     const opt = (pairs) => ({ select: { mode: "dropdown", options: pairs.map(([value, label]) => ({ value, label })) } });
     // grouped by the part of the card they change; flatten keeps the config keys at the top level
     const group = (title, schema, expanded) => ({ type: "expandable", name: "", flatten: true, title, expanded, schema });
@@ -1370,6 +1392,8 @@ class NoxcastCardEditor extends HTMLElement {
       group(de ? "Tagesverlauf" : "Day chart", [
         { name: "range", selector: opt([["production", de ? "Produktion, je 1 h Rand" : "Production, an hour either side"],
           ["day", de ? "Ganzer Tag, Nacht gestaucht" : "Whole day, night compressed"]]) },
+        { name: "y_axis", selector: opt([["clear_sky", de ? "Klarer Himmel heute" : "Today's clear sky"],
+          ["peak", de ? "Spitzenleistung der Anlage" : "Peak power of the system"], ["auto", de ? "Höchster Wert des Tages" : "Highest value of the day"]]) },
         ...shows.map(bool), bool("legend"),
       ]),
       group(de ? "Aussehen" : "Look", [
@@ -1377,7 +1401,7 @@ class NoxcastCardEditor extends HTMLElement {
         { name: "font_scale", selector: { number: { min: 0.8, max: 1.6, step: 0.1, mode: "slider" } } },
       ]),
     ], {
-      font_scale: Number(c.font_scale) || 1, legend: c.legend !== false, look: c.look || "plain", range: c.range || "production",
+      font_scale: Number(c.font_scale) || 1, legend: c.legend !== false, look: c.look || "plain", range: c.range || "production", y_axis: ["peak", "auto"].includes(c.y_axis) ? c.y_axis : "clear_sky",
       flow_style: c.flow_style || "chain", flow_speed: c.flow_speed || "normal", flow_min_w: c.flow_min_w ?? FLOW_MIN_W,
       labels: c.labels || (c.battery_style === "power" ? "text" : "icons"), sun_glow: !!c.sun_glow, battery_arrows: !!c.battery_arrows,
       home_1: hs[0], home_2: hs[1], home_3: hs[2], grid_2: gs[0], grid_3: gs[1],
@@ -1403,6 +1427,7 @@ class NoxcastCardEditor extends HTMLElement {
       if (v.flow_min_w !== undefined && v.flow_min_w !== "" && Number(v.flow_min_w) !== FLOW_MIN_W) n.flow_min_w = Number(v.flow_min_w); else delete n.flow_min_w;
       if (v.look && v.look !== "plain") n.look = v.look; else delete n.look;
       if (v.range === "day") n.range = "day"; else delete n.range;
+      if (v.y_axis === "peak" || v.y_axis === "auto") n.y_axis = v.y_axis; else delete n.y_axis;
       for (const k of shows) { if (v[k] === false) n[k] = false; else delete n[k]; }
       if (n.legend !== false) delete n.legend;
       if (n.font_scale === 1) delete n.font_scale;

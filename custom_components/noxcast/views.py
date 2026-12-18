@@ -250,8 +250,26 @@ def day_totals(data, days: int, today: date, day_start: Callable[[date], float])
 
 # ---------------------------------------------------------------- noxcast/accuracy
 
-def accuracy_days(archive: dict, site: Site) -> list[dict]:
-    """Archived day-ahead forecasts with actuals, hour by hour, plus clear-sky irradiance for the weather class."""
+def left_out_days(learned: dict | None) -> dict[str, dict[str, str]]:
+    """Per date the arrays whose actual value learning left out, and why: "snow" (snow may have covered the array)
+    or "no_output" (it delivered almost nothing: an outage or a very dark day). Snow comes first: a day under snow
+    that delivered nothing is the textbook snow case, as in databasis."""
+    out: dict[str, dict[str, str]] = {}
+    for sid, la in (learned or {}).items():
+        for d in la.dead_days:
+            out.setdefault(d, {})[sid] = "no_output"
+        for d in la.snow_days:
+            out.setdefault(d, {})[sid] = "snow"
+    return out
+
+
+def accuracy_days(archive: dict, site: Site, learned: dict | None = None) -> list[dict]:
+    """Archived day-ahead forecasts with actuals, hour by hour, plus clear-sky irradiance for the weather class.
+
+    "left_out" names per array why learning left the day out (left_out_days), so the view can mark the day and
+    show the error without it: an actual value that the sun did not decide is no measure of the forecast.
+    """
+    left = left_out_days(learned)
     days = []
     for day in fc_archive.days(archive):
         hours = []
@@ -262,7 +280,8 @@ def accuracy_days(archive: dict, site: Site) -> list[dict]:
                 "alt": {name: s.forecast for name, s in h.alt.items()},
                 "curtailed": h.curtailed, "sat_ghi": h.sat_ghi, "measured": h.measured,
             })
-        days.append({"date": day.date, "issued": day.issued, "models": day.models, "hours": hours})
+        days.append({"date": day.date, "issued": day.issued, "models": day.models, "hours": hours,
+                     "left_out": left.get(day.date, {})})
     return days
 
 

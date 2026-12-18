@@ -217,7 +217,7 @@ async def ws_accuracy(hass: HomeAssistant, connection: websocket_api.ActiveConne
     for c in _coordinators(hass):
         # the page offers up to 90 days; the whole archive would only make the answer larger
         recent = fc_archive.recent(c.forecast_archive, dt_util.now().date() - timedelta(days=EVAL_DAYS))
-        days = await hass.async_add_executor_job(views.accuracy_days, recent, c.site)
+        days = await hass.async_add_executor_job(views.accuracy_days, recent, c.site, dict(c.learned))
         try:
             band = await hass.async_add_executor_job(views.band_coverage, c._eval_archive(), c.site)
         except Exception:  # noqa: BLE001 – the rest of the view stays useful

@@ -13,6 +13,9 @@ const ACC_TEXT = {
     sameDays: "Ausgegebene Prognose an denselben Tagen", hourly: "Stundenverlauf", curtailed: "Akku voll (evtl. abgeregelt)", issued: "erstellt",
     pick: "Tag im Diagramm oder Kalender anklicken", over: "zu hoch", under: "zu niedrig", kwh: "kWh",
     help: "Fehler = Summe der absoluten Tagesabweichungen geteilt durch die Summe der Ist-Werte. Abweichung > 0 heißt: im Mittel zu hoch prognostiziert. Die Wetterlage folgt aus der prognostizierten Einstrahlung im Verhältnis zum klaren Himmel.",
+    cleaned: "Ohne markierte Tage", snow: "Schnee auf den Modulen", noOutput: "Kaum Ertrag (Ausfall oder sehr dunkel)",
+    cleanedOf: (d, h) => [d ? `ohne ${d} ${d === 1 ? "Tag" : "Tage"}` : "", h ? `${h} Std. Akku voll` : ""].filter(Boolean).join(", "),
+    cleanedHelp: "Markiert sind Tage, die das Lernen ausgelassen hat, weil Schnee auf den Modulen lag oder die Anlage fast nichts geliefert hat (ein Sensorausfall oder ein sehr dunkler Tag), und Stunden mit vollem Akku. Dort zeigt der Ist-Wert nicht, was die Sonne hergab. „Ohne markierte Tage“ rechnet den Fehler ohne sie. Der Tagesfehler bleibt die Zahl über alle Tage: Tage nur deshalb auszulassen, weil die Prognose weit danebenlag, würde ihn schönrechnen.",
     split: "Wetter oder Modell?", weatherPart: "Wetteranteil", modelPart: "Modellanteil", modelBias: "Modell-Abweichung",
     measured: "Mit gemessenem Wetter", splitDays: "Tage mit Satellitendaten",
     verdictWeather: "Der größte Teil des Fehlers kommt aus der Wettervorhersage. Mit dem tatsächlichen Wetter liegt das Modell deutlich näher am Ist.",
@@ -65,6 +68,9 @@ const ACC_TEXT = {
     sameDays: "issued forecast on the same days", hourly: "Hourly", curtailed: "Battery full (possibly curtailed)", issued: "issued",
     pick: "Click a day in the chart or calendar", over: "too high", under: "too low", kwh: "kWh",
     help: "Error = sum of the absolute daily deviations divided by the sum of the actual values. Bias > 0 means forecast too high on average. The weather class follows from the forecast irradiance relative to a clear sky.",
+    cleaned: "Without marked days", snow: "Snow on the modules", noOutput: "Almost no output (outage or very dark)",
+    cleanedOf: (d, h) => [d ? `without ${d} ${d === 1 ? "day" : "days"}` : "", h ? `${h} h battery full` : ""].filter(Boolean).join(", "),
+    cleanedHelp: "Marked are days that learning left out because snow lay on the modules or the system delivered almost nothing (a sensor outage or a very dark day), and hours with a full battery. There the actual value does not show what the sun gave. \"Without marked days\" computes the error without them. The daily error stays the figure over all days: leaving days out only because the forecast was far off would flatter it.",
     split: "Weather or model?", weatherPart: "Weather part", modelPart: "Model part", modelBias: "Model bias",
     measured: "With measured weather", splitDays: "days with satellite data",
     verdictWeather: "Most of the error comes from the weather forecast. With the actual weather the model is much closer to what happened.",
@@ -239,18 +245,24 @@ class NoxcastAccuracy extends HTMLElement {
     const ids = this._s.array === "all" ? entry.arrays.map((a) => a.id) : [this._s.array];
     const out = [];
     for (const d of entry.days) {
-      let f = 0, a = 0, m = 0, ghi = 0, clear = 0, curtailed = 0, ok = d.hours.length >= 20, meas = true;
+      let f = 0, a = 0, m = 0, ghi = 0, clear = 0, curtailed = 0, cf = 0, ca = 0, ok = d.hours.length >= 20, meas = true;
       for (const h of d.hours) {
         const fc = this._fc(h, source, ids, d);
         if (!ok || fc === null || !h.actual || !ids.every((id) => id in h.actual)) { ok = false; break; }
+        const act = ids.reduce((s, id) => s + h.actual[id], 0);
         f += fc;
-        a += ids.reduce((s, id) => s + h.actual[id], 0);
+        a += act;
+        // a full battery may have held the actual value down: the hour is left out of the error without marked days
+        if (!h.curtailed) { cf += fc; ca += act; }
         if (meas && h.measured && ids.every((id) => id in h.measured)) m += ids.reduce((s, id) => s + h.measured[id], 0);
         else meas = false;
         ghi += h.ghi || 0; clear += h.clear || 0;
         if (h.curtailed) curtailed++;
       }
-      if (ok && a > 0) out.push({ date: d.date, f, a, m: meas ? m : null, k: clear > 0 ? ghi / clear : null, curtailed, raw: d });
+      // why learning left the day out, for the arrays shown: snow first, as in the data basis
+      const why = ids.map((id) => (d.left_out || {})[id]).filter(Boolean);
+      const left = why.includes("snow") ? "snow" : why.length ? "no_output" : null;
+      if (ok && a > 0) out.push({ date: d.date, f, a, m: meas ? m : null, k: clear > 0 ? ghi / clear : null, curtailed, cf, ca, left, raw: d });
     }
     return out;
   }
@@ -305,8 +317,9 @@ class NoxcastAccuracy extends HTMLElement {
       [t.error, this._pct(sc.error)], [t.bias, this._pct(sc.bias, true)], [t.days, String(sc.n)],
       [`${t.forecast} / ${t.actual}`, `${this._kwh(days.reduce((s, d) => s + d.f, 0))} / ${this._kwh(days.reduce((s, d) => s + d.a, 0))} ${t.kwh}`],
     ].map(([k, v]) => `<div class="fig"><span class="muted small">${k}</span><span class="big">${v}</span></div>`).join("");
+    const marked = days.some((d) => d.left || d.curtailed);
     return `
-      <section class="card pad"><div class="figs">${figs}</div><p class="help">${t.help}</p></section>
+      <section class="card pad"><div class="figs">${figs}${marked ? this._cleaned(days) : ""}</div><p class="help">${t.help}${marked ? ` ${t.cleanedHelp}` : ""}</p></section>
       <section class="card pad"><h3>${t.perDay}</h3>${this._bars(days)}</section>
       ${this._split(days)}
       ${this._band()}
@@ -320,6 +333,20 @@ class NoxcastAccuracy extends HTMLElement {
       </div>`;
   }
 
+  // the daily error without the days learning left out and without hours with a full battery
+  _cleaned(days) {
+    const t = this._t, kept = days.filter((d) => !d.left);
+    const sc = this._score(kept.filter((d) => d.ca > 0).map((d) => ({ f: d.cf, a: d.ca })));
+    const hours = kept.reduce((s, d) => s + d.curtailed, 0);
+    return `<div class="fig"><span class="muted small">${t.cleaned}</span><span class="big">${this._pct(sc.error)}</span>
+      <span class="muted small">${t.cleanedOf(days.length - kept.length, hours)}</span></div>`;
+  }
+
+  _mark(d) {
+    const t = this._t;
+    return d.left === "snow" ? t.snow : d.left ? t.noOutput : d.curtailed ? t.curtailed : "";
+  }
+
   _bars(days) {
     const t = this._t, W = 720, H = 200, pad = 28;
     const max = Math.max(...days.map((d) => Math.max(d.f, d.a)), 1) * 1.08;
@@ -331,17 +358,24 @@ class NoxcastAccuracy extends HTMLElement {
     const bars = days.map((d, i) => {
       const x = pad + i * bw, err = (d.f - d.a) / d.a;
       const on = d.date === this._s.day;
-      const label = `${this._date(d.date)}: ${t.forecast} ${this._kwh(d.f)}, ${t.actual} ${this._kwh(d.a)} ${t.kwh} (${this._pct(err, true)})`;
+      const mark = this._mark(d);
+      const label = `${this._date(d.date)}: ${t.forecast} ${this._kwh(d.f)}, ${t.actual} ${this._kwh(d.a)} ${t.kwh} (${this._pct(err, true)})${mark ? ` – ${mark}` : ""}`;
+      const ax = (x + bw * 0.15).toFixed(1), aw = (bw * 0.7).toFixed(1), ah = (H - 18 - y(d.a)).toFixed(1);
       return `<g data-day="${d.date}" class="hit"><title>${label}</title>
-        <rect x="${(x + bw * 0.15).toFixed(1)}" y="${y(d.a).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${(H - 18 - y(d.a)).toFixed(1)}" rx="2" class="${on ? "abar on" : "abar"}"></rect>
+        <rect x="${ax}" y="${y(d.a).toFixed(1)}" width="${aw}" height="${ah}" rx="2" class="${on ? "abar on" : "abar"}"></rect>
+        ${d.curtailed ? `<rect x="${ax}" y="${y(d.a).toFixed(1)}" width="${aw}" height="${ah}" rx="2" fill="url(#acc-hatch-day)"></rect>` : ""}
+        ${d.left ? `<text x="${(x + bw / 2).toFixed(1)}" y="${Math.max(10, Math.min(y(d.a), y(d.f)) - 6).toFixed(1)}" text-anchor="middle" class="mark">${d.left === "snow" ? "❄" : "⊘"}</text>` : ""}
         <line x1="${(x + bw * 0.05).toFixed(1)}" x2="${(x + bw * 0.95).toFixed(1)}" y1="${y(d.f).toFixed(1)}" y2="${y(d.f).toFixed(1)}" stroke="${this._errColor(err)}" stroke-width="3" stroke-linecap="round"></line>
         <rect x="${x.toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"></rect></g>`;
     }).join("");
     const every = Math.ceil(days.length / 8);
     const labels = days.map((d, i) => (i % every ? "" : `<text x="${(pad + (i + 0.5) * bw).toFixed(1)}" y="${H - 4}" text-anchor="middle" class="ax">${this._date(d.date, true)}</text>`)).join("");
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t.perDay}">${grid}${bars}${labels}</svg>
+    const has = (key) => days.some((d) => (key === "curtailed" ? d.curtailed : d.left === key));
+    const marks = [["snow", `<i class="glyph">❄</i>${t.snow}`], ["no_output", `<i class="glyph">⊘</i>${t.noOutput}`],
+      ["curtailed", `<i class="sw" style="background:var(--nx-hatch)"></i>${t.curtailed}`]].filter(([k]) => has(k)).map(([, v]) => `<span>${v}</span>`).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t.perDay}"><defs><pattern id="acc-hatch-day" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="var(--nx-hatch)"></rect></pattern></defs>${grid}${bars}${labels}</svg>
       <div class="legend"><span><i class="sw abar"></i>${t.actual}</span><span><i class="sw line" style="background:${this._errColor(0)}"></i>${t.forecast} (${this._pct(0.05)})</span>
-      <span><i class="sw line" style="background:${this._errColor(0.3)}"></i>${this._pct(0.3)}</span><span><i class="sw line" style="background:${this._errColor(0.8)}"></i>${this._pct(0.8)}</span></div>`;
+      <span><i class="sw line" style="background:${this._errColor(0.3)}"></i>${this._pct(0.3)}</span><span><i class="sw line" style="background:${this._errColor(0.8)}"></i>${this._pct(0.8)}</span>${marks}</div>`;
   }
 
   // deviation split: weather part (forecast − model on measured weather) and model part (that − actual)
@@ -555,7 +589,7 @@ class NoxcastAccuracy extends HTMLElement {
       if (day > last) continue;
       const key = day.toISOString().slice(0, 10), d = by.get(key);
       const fill = d ? this._errColor((d.f - d.a) / d.a) : "var(--nx-empty)";
-      cells += `<rect x="${left + w * (c + g)}" y="${wd * (c + g)}" width="${c}" height="${c}" rx="3" fill="${fill}"${d ? ` data-day="${key}" class="hit${key === this._s.day ? " selcell" : ""}"` : ""}>${d ? `<title>${this._date(key)}: ${this._pct((d.f - d.a) / d.a, true)}</title>` : ""}</rect>`;
+      cells += `<rect x="${left + w * (c + g)}" y="${wd * (c + g)}" width="${c}" height="${c}" rx="3" fill="${fill}"${d ? ` data-day="${key}" class="hit${key === this._s.day ? " selcell" : ""}"` : ""}>${d ? `<title>${this._date(key)}: ${this._pct((d.f - d.a) / d.a, true)}${this._mark(d) ? ` – ${this._mark(d)}` : ""}</title>` : ""}</rect>`;
     }
     const wdLabels = [0, 2, 4, 6].map((wd) => `<text x="0" y="${wd * (c + g) + 12}" class="ax">${t.weekdays[wd]}</text>`).join("");
     return `<svg viewBox="0 0 ${W} ${H}" style="width:${Math.round(W * 1.4)}px;max-width:100%" role="img" aria-label="${t.calendar}">${wdLabels}${cells}</svg>`;
@@ -730,6 +764,7 @@ class NoxcastAccuracy extends HTMLElement {
       .legend span { display: inline-flex; align-items: center; gap: 5px; }
       .sw { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
       .sw.abar { background: var(--nx-bar); } .sw.line { height: 3px; }
+      .mark { font-size: 11px; fill: var(--secondary-text-color); } .glyph { font-style: normal; }
       table { width: 100%; border-collapse: collapse; font-size: 13px; }
       th { text-align: left; font-weight: 500; color: var(--secondary-text-color); font-size: 12px; padding: 4px 6px; }
       td { padding: 6px; border-top: 1px solid var(--divider-color); }

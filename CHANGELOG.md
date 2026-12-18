@@ -9,8 +9,9 @@ breaking changes.
 
 ### Added
 - Forecast accuracy marks days with snow on the modules, days on which the system delivered almost nothing (a sensor
-  outage or a very dark day) and days with a full battery, and shows the daily error without them next to the
-  daily error over all days. The daily error itself still counts every day.
+  outage or a very dark day) and days with hours at a full battery. Next to the daily error over all days it shows
+  the daily error without the snow and no-output days and without the full-battery hours, whenever a day in the
+  period is marked. The daily error itself still counts every day.
 
 ## [0.11.0b3] - 2026-12-14
 

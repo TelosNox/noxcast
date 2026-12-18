@@ -545,3 +545,12 @@ def test_day_view_says_where_forecast_snow_is_not_learned():
     warm = [model.WeatherHour(w.start, w.ghi, temp=8.0 if w.start >= A + 12 * H else -2.0, snow=w.snow) for w in weather]
     view = views.day_view(SITE, arrays(), learned, None, data(weather=warm), A + 86400, A + 2 * 86400, A + 12.5 * H)
     assert "snow_unlearned" not in view["arrays"][1]
+
+
+def test_left_out_days_name_snow_before_no_output():
+    """A day under snow that delivered nothing counts as snow; each array keeps its own reason."""
+    learned = {"roof": model.LearnedArray(dead_days=["2026-12-13"], snow_days=["2026-12-13", "2026-12-14"]),
+               "balcony": model.LearnedArray(dead_days=["2026-12-02"])}
+    assert views.left_out_days(learned) == {"2026-12-13": {"roof": "snow"}, "2026-12-14": {"roof": "snow"},
+                                            "2026-12-02": {"balcony": "no_output"}}
+    assert views.left_out_days(None) == {}

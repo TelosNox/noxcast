@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.11.0b4] - 2026-12-18
+
 ### Added
 - Forecast accuracy marks days with snow on the modules, days on which the system delivered almost nothing (a sensor
   outage or a very dark day) and days with hours at a full battery. Next to the daily error over all days it shows

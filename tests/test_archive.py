@@ -254,3 +254,19 @@ def test_store_round_trip_keeps_old_and_new_days():
     assert new.band == [4.123, 7.568] and new.shift == [(T0 + 6 * 3600, {"roof": 0.1})]
     assert (h.dni, h.dhi, h.band, h.actual, h.curtailed) == (301.0, 40.0, [80.0, 120.1], {"roof": 42.0}, True)
     assert h.alt["icon"].dni == 210.3 and h.alt["icon"].dhi == 30.0
+
+
+def test_a_dark_hour_is_never_curtailed():
+    """A limit lowered at night marks the battery full, but without light nothing was held back: no flag, and a
+    flag stored before is read as none, so a lit day is not marked or left out for it."""
+    a = {}
+    archive.snapshot(a, DAY, "x", _weather(), {"roof": {T0 + h * 3600: 0.0 if h > 20 else 50.0 for h in range(24)}})
+    power = {T0 + h * 3600: 0.0 if h > 20 else 40.0 for h in range(24)}
+    archive.add_actuals(a, "roof", power, before=T0 + 24 * 3600, curtailed={T0 + 22 * 3600, T0 + 3600},
+                        limited={T0 + 22 * 3600})
+    hours = a[DAY.isoformat()]["hours"]
+    assert "curtailed" not in hours[str(int(T0 + 22 * 3600))] and "limited" not in hours[str(int(T0 + 22 * 3600))]
+    assert hours[str(int(T0 + 3600))]["curtailed"] is True
+    hours[str(int(T0 + 22 * 3600))]["curtailed"] = True              # stored by an earlier version
+    day = archive.day(a, DAY)
+    assert [h.ts for h in day.hours if h.curtailed] == [T0 + 3600]

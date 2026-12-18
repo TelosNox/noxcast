@@ -7,6 +7,11 @@ breaking changes.
 
 ## Unreleased
 
+### Fixed
+- An hour without light no longer counts as an hour with a full battery. When an automation lowered the battery's
+  charge limit at night, forecast accuracy marked that day as "Battery full" and left it out of the check of the
+  P10–P90 range, although nothing could be curtailed in the dark. Days archived before are read the same way.
+
 ## [0.11.0] - 2026-12-18
 
 All changes since 0.10.0: the pre-releases 0.11.0b1 to 0.11.0b4 (their single steps are listed below). The battery

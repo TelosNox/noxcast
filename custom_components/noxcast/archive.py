@@ -130,11 +130,12 @@ class Day:
 
 
 def _hour(key: str, h: dict) -> Hour:
+    # days archived before add_actuals left dark hours unflagged may hold a flag there: read as none (lit)
     return Hour(float(key), h.get("ghi"), h.get("temp"), h.get("wx", {}), h.get("forecast", {}), h.get("actual"),
                 {name: Source(s.get("ghi"), s.get("forecast", {}), s.get("wx", {}), s.get("dni"), s.get("dhi"))
                  for name, s in h.get("alt", {}).items()},
-                bool(h.get("curtailed")), h.get("sat_ghi"), h.get("measured"), h.get("steps", {}), h.get("ens", {}),
-                h.get("dni"), h.get("dhi"), h.get("band"), bool(h.get("limited")))
+                bool(h.get("curtailed")) and lit(h), h.get("sat_ghi"), h.get("measured"), h.get("steps", {}), h.get("ens", {}),
+                h.get("dni"), h.get("dhi"), h.get("band"), bool(h.get("limited")) and lit(h))
 
 
 def _day(key: str, d: dict) -> Day:
@@ -288,17 +289,26 @@ def add_actuals(archive: dict, array_id: str, actual_w: Series, before: float,
     a forecast error from energy that could not be used. Hours in which the array was at a fixed limit
     are flagged as limited: the forecast is capped the same way (a limit shared by several arrays caps their
     sum), so its error still counts, but the actual value does not show how clear the sky was.
-    Both flags hold for the hour, not per array: one array's full battery marks it for all.
+    Both flags hold for the hour, not per array: one array's full battery marks it for all. A dark hour gets
+    neither: without light nothing was curtailed, and a limit lowered at night would otherwise mark the day.
     """
     for day in archive.values():
         for key, hour in day["hours"].items():
             ts = float(key)
             if ts + 3600 <= before and ts in actual_w:
                 hour.setdefault("actual", {})[array_id] = round(actual_w[ts], 1)
+                if not lit(hour):
+                    continue
                 if ts in curtailed:
                     hour["curtailed"] = True
                 if ts in limited:
                     hour["limited"] = True
+
+
+def lit(hour: dict) -> bool:
+    """An archived hour with light: a forecast or an actual value above zero."""
+    return any(v > 0 for v in (hour.get("forecast") or {}).values()) or any(
+        v > 0 for v in (hour.get("actual") or {}).values())
 
 
 def prune(archive: dict, oldest: date) -> None:

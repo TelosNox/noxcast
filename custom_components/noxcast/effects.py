@@ -19,11 +19,16 @@ EFFECT_FLOOR_WH = 15.0           # never below this
 GAIN_MIN_HOUR_WH = 10.0          # hours with less reflected light do not extend a reflection period
 
 
+def unshaded(learned: LearnedArray) -> LearnedArray:
+    """The learned array without its shade (cells and facade): what it would give with nothing in the way."""
+    return replace(learned, cells={}, facade=None)
+
+
 def hourly_effects(site: Site, geo: ArrayGeometry, learned: LearnedArray,
                    weather: list[WeatherHour]) -> tuple[Series, Series]:
     """(shade loss, reflection gain) in Wh per hour under the given weather."""
     base = forecast(site, geo, learned, weather)
-    free = forecast(site, geo, replace(learned, cells={}, facade=None), weather)
+    free = forecast(site, geo, unshaded(learned), weather)
     plain = forecast(site, geo, replace(learned, reflection={}), weather)
     loss = {t: max(free.get(t, 0.0) - v, 0.0) for t, v in base.items()}
     gain = {t: max(v - plain.get(t, 0.0), 0.0) for t, v in base.items()}
@@ -62,7 +67,8 @@ def significant_periods(site: Site, geo: ArrayGeometry, learned: LearnedArray, d
 def day_effects(site: Site, geo: ArrayGeometry, learned: LearnedArray | None, weather: list[WeatherHour],
                 forecast_wh: Series, expected: Series, day_start: float,
                 day_end: float, clear_weather: list[WeatherHour] | None = None,
-                held: Series | None = None, cut: set[float] | frozenset[float] = frozenset()) -> dict:
+                held: Series | None = None, cut: set[float] | frozenset[float] = frozenset(),
+                free: Series | None = None) -> dict:
     """Shade loss and reflection gain of the day, scaled like the expected output, with significant periods.
 
     One factor per day scales both: the expected output of the day over its forecast. The effects are computed
@@ -74,7 +80,7 @@ def day_effects(site: Site, geo: ArrayGeometry, learned: LearnedArray | None, we
     limit, not the weather.
 
     The scaled loss is also bounded so that expected output plus loss, and the held forecast plus loss that the
-    day card draws, never exceed the unshaded output under clear sky.
+    day card draws, never exceed the unshaded output under clear sky (free, computed from clear_weather if not given).
     """
     if learned is None:
         return {"loss": {}, "gain": {}, "periods": []}
@@ -84,9 +90,9 @@ def day_effects(site: Site, geo: ArrayGeometry, learned: LearnedArray | None, we
     factor = sum(expected.get(t, 0.0) for t in hours) / planned if planned > 0 else 1.0
     loss = {t: v * factor for t, v in loss.items()}
     gain = {t: v * factor for t, v in gain.items()}
-    if clear_weather:
-        free = forecast(site, geo, replace(learned, cells={}, facade=None),
-                        [w for w in clear_weather if day_start <= w.start < day_end])
+    if free is None and clear_weather:
+        free = forecast(site, geo, unshaded(learned), [w for w in clear_weather if day_start <= w.start < day_end])
+    if free is not None:
         held = held or {}
         loss = {t: min(v, max(free.get(t, 0.0) - max(expected.get(t, 0.0), held.get(t, 0.0)), 0.0))
                 for t, v in loss.items()}

@@ -18,7 +18,7 @@ from . import load as lf
 from . import plan as pl
 from .explain import hour_steps
 from .const import MORNING_HOUR, TOTAL, Series
-from .effects import day_effects
+from .effects import day_effects, unshaded
 from .intraday import Partial, clearness_shift, expected_hours, held_forecast
 from .learning import ArrayConfig, ConsumerConfig, highest, scaled_sum
 from .installation import Installation
@@ -38,6 +38,8 @@ class NoxcastData:
     morning_steps: dict[str, dict[float, dict]] = field(default_factory=dict)  # how each morning hour came about
     expected: dict[str | None, Series] = field(default_factory=dict)   # today: actual + corrected rest
     clear: dict[str | None, Series] = field(default_factory=dict)      # clear-sky output over the horizon
+    # the same without the learned shade: the top of the card's and the overview's charts, above forecast plus shade
+    clear_free: dict[str | None, Series] = field(default_factory=dict)
     held: dict[str, Series] = field(default_factory=dict)  # today: latest forecast, held once the hour began
     correction: dict[str, float | None] = field(default_factory=dict)              # intraday clearness shift
     effects: dict[str, dict] = field(default_factory=dict)        # today per array: loss, gain (Wh/h), periods
@@ -232,6 +234,7 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
         day = {t: v for t, v in result.forecast[sub_id].items() if t < day_end}
         result.morning[sub_id] = today.morning.get(sub_id) or day
         result.clear[sub_id] = forecast(site, arr.geometry, la, clear_weather)
+        result.clear_free[sub_id] = forecast(site, arr.geometry, unshaded(la), clear_weather)
         clear = {t: v for t, v in result.clear[sub_id].items() if t < day_end}
         partial = None
         if sub_id in running:
@@ -250,7 +253,7 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
         result.held[sub_id] = today.held[sub_id]
         result.effects[sub_id] = day_effects(site, arr.geometry, learned.get(sub_id), weather, day,
                                              result.expected[sub_id], day_start, day_end, clear_weather,
-                                             today.held[sub_id], cut)
+                                             today.held[sub_id], cut, result.clear_free[sub_id])
     profiles: dict[str, dict[float, list[float]]] = {}
 
     def profile(sid: str, t: float) -> list[float]:
@@ -270,7 +273,7 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
             sid: quarter_hours(series[sid], lambda t, sid=sid, capped=capped: (
                 capped.get(sid, {}).get(t) or profile(sid, t)))
             for sid in arrays if sid in series}
-    for series in (result.forecast, result.morning, result.expected, result.clear, *result.uncapped.values(),
+    for series in (result.forecast, result.morning, result.expected, result.clear, result.clear_free, *result.uncapped.values(),
                    *result.quarters.values()):
         series[TOTAL] = _total(series)
     return result, today, alt

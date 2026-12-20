@@ -490,7 +490,7 @@ ihn ein. Reiter:
 
 | Reiter | Inhalt |
 |---|---|
-| Übersicht | Der Einstieg: heute erwartet, bis jetzt gegen die Prognose dafür, Rest heute und PV-Leistung jetzt mit dem Tagesverlauf; für flexible Verbraucher, ob jetzt starten, und die besten Fenster; Ladestand des Akkus, wann voll und wann leer, verlorener Überschuss; die nächsten Tage mit Spanne und klarem Himmel; die Prognose von gestern gegen Ist und der Fehler der letzten 14 Tage; eine Statuszeile mit letztem Lernlauf, Sensoren ohne Werte und der installierten Version. Jeder Teil führt in den Reiter, der ihn erklärt |
+| Übersicht | Der Einstieg: heute erwartet, bis jetzt gegen die Prognose dafür, Rest heute und PV-Leistung jetzt mit dem Tagesverlauf; für flexible Verbraucher, ob jetzt starten, und die besten Fenster; Ladestand des Akkus, wann voll und wann leer, verlorener Überschuss; die nächsten Tage mit Spanne und klarem Himmel (ohne Schatten); die Prognose von gestern gegen Ist und der Fehler der letzten 14 Tage; eine Statuszeile mit letztem Lernlauf, Sensoren ohne Werte und der installierten Version. Jeder Teil führt in den Reiter, der ihn erklärt |
 | Gelerntes | Ein Lernstand (letzter und nächster Lernlauf, wie weit jede PV-Gruppe ist, für Administratoren ein Knopf zum sofortigen Neulernen); was der letzte nächtliche Lernlauf je PV-Gruppe geändert hat; je PV-Gruppe die gelernten Karten für Schatten, Reflexion und Richtung über Sonnenazimut × Höhe, mit Ebenen dafür, wie sicher jedes Feld ist und wie es sich im letzten Lauf geändert hat, mit den Sonnenbahnen des Jahres, ein Datumsregler, Werte je Feld, ein Raster Monat × Stunde, Kennzahlen (Wirkungsgrad, Himmelssicht, Temperaturkoeffizient, Abdeckung), wo gelernt, wie Schnee auf ihr lag, und eine Plausibilitätsprüfung von Neigung und Azimut |
 | Tag | Ein Tag (bis 400 Tage zurück, 2 voraus): die PV-Gruppen übereinander, Prognose gegen Erwartung gegen Ist, P10–P90, Wetter je Stunde, Schatten- und Reflexionszeiten; unter *Gruppen* ein Diagramm je PV-Gruppe mit Stundenachse und Skala, gemessener Teil kräftig, Prognose blass, die Prognose 6 Uhr bzw. Vortag gestrichelt, und ihr Ist bis jetzt; alle PV-Gruppen nebeneinander auf einer Skala oder eine gewählte groß mit eigener Skala und ihren Schatten- und Reflexionszeiten (die Wahl gilt auch für den Wasserfall); für den ganzen Tag oder eine gewählte Stunde, je PV-Gruppe oder alle zusammen, ein Wasserfall vom klaren Himmel über Wolken, Schatten, Reflexion, Wärme und, wo gelernt, Schnee bis zur Prognose und zum Ist, und für vergangene Tage, warum das Ist abwich, in Teilen, die sich aufaddieren: Wetter laut Satellit, verfehlter Schatten, begrenzte Stunden und Modell (Stunden ohne Satellitenwerte bleiben nicht aufgeteilt); wie sich die Erwartung des Tages Stunde für Stunde entwickelt hat; wohin die Energie ging (PV, Akku, Netz, Haus) |
 | Prognosegüte | Vortagsprognosen gegen Ist über 14 / 30 / 90 Tage: Fehler, Verzerrung, der Tagesfehler ohne Tage mit Schnee oder Ausfall und ohne Stunden mit vollem Akku (im Diagramm markiert), Kalender, nach Wetterklasse, jedes Wettermodell gegen das Mittel; mit Satellitenfilter die Aufteilung in Wetteranteil und Modellanteil; wie oft der Ist-Wert unter, in oder über dem veröffentlichten Bereich P10–P90 lag, je Wetterklasse, für ganze Tage und einzelne Stunden; ein nächtlicher Backtest: das heutige Modell auf vergangenen Tagen, auch auf Tagen, aus denen es nicht gelernt hat; auf Knopfdruck ein Vergleich aller Wettermodelle und Modellpaare über das letzte Jahr, mit Empfehlung |
@@ -518,10 +518,12 @@ Darstellung.
   Hausverbrauch, Akkustand (gemessen, dann simuliert; voraus färben sich die Linie und eine weiche Tönung darunter
   orange, wo der Akku voll ist und Überschuss verloren geht, schraffiert, wo das nur bei mehr Sonne
   (P90) passiert), P10–P90-Band,
-  klarer Himmel als gepunktete Linie, je PV-Gruppe eine Spur mit Schatten- und Reflexionszeiten, oben Wettersymbole
-  je Stunde. Das Diagramm nutzt die ganze Kartenbreite, die Skala steht darin. Standardmäßig endet die Skala bei der
-  Leistung unter klarem Himmel heute: Oben ist, was der Tag ohne Wolken geben könnte, so zeigt sich ein trüber Tag als
-  niedrige Kurve, und ein Wintertag füllt das Diagramm trotzdem. Überfahren oder Antippen einer Stunde zeigt ihre Werte.
+  klarer Himmel ohne Schatten als gepunktete Linie, je PV-Gruppe eine Spur mit Schatten- und Reflexionszeiten, oben
+  Wettersymbole je Stunde. Das Diagramm nutzt die ganze Kartenbreite, die Skala steht darin. Standardmäßig endet die
+  Skala bei der Leistung unter klarem Himmel heute: Oben ist, was die Module ohne Wolken und ohne Hindernis geben
+  könnten, so zeigt sich ein trüber Tag als niedrige Kurve, und ein Wintertag füllt das Diagramm trotzdem. Von der Linie
+  bis zur Schraffur sind es die Wolken, die Schraffur ist der Schatten. Überfahren oder Antippen einer Stunde zeigt ihre
+  Werte.
 - **Akku-Plan** (siehe [Akkus](#5-akkus-optional-braucht-den-hausverbrauch-oder-eine-feste-grundlast)): seine Fenster
   als Bänder im Akku-Streifen (Netzladen blau, Entladepause schraffiert), der Ladestand mit Plan als Linie und der ohne
   Plan gepunktet, wo er abweicht, im Tooltip das Fenster, die Netzladung und beide Ladestände. Unter dem Diagramm:
@@ -534,7 +536,7 @@ Darstellung.
 | `show_battery`, `show_effects`, `show_band`, `show_load` | `true` | Akkustand, Schatten-/Reflexionsspuren, P10–P90, Hausverbrauch im Diagramm |
 | `show_weather` | `true` | Wettersymbole über dem Diagramm |
 | `range` | `production` | `production` (eine Stunde um Sonnenauf- und -untergang) oder `day` (0–24 Uhr, Nacht gestaucht) |
-| `y_axis` | `clear_sky` | Skala des Verlaufs: `clear_sky` (Leistung unter klarem Himmel heute), `peak` (Spitzenleistung der Anlage, das ganze Jahr dieselbe Skala) oder `auto` (höchster PV-Wert des Tages, ohne Linie für klaren Himmel). Der Hausverbrauch bestimmt die Skala nie; liegt er darüber, steht oben eine Marke mit seinem Wert |
+| `y_axis` | `clear_sky` | Skala des Verlaufs: `clear_sky` (Leistung unter klarem Himmel heute, ohne Schatten), `peak` (Spitzenleistung der Anlage, das ganze Jahr dieselbe Skala) oder `auto` (höchster PV-Wert des Tages, ohne Linie für klaren Himmel). Der Hausverbrauch bestimmt die Skala nie; liegt er darüber, steht oben eine Marke mit seinem Wert |
 | `show_clear` | `true` | Klarer Himmel als gepunktete Linie im Diagramm (nicht bei `y_axis: auto`) |
 | `labels` | `icons` | `icons` (Symbole, die den Zustand zeigen) oder `text` (Namen, Akku-Prozent und Leistung) |
 | `sun_glow` | `false` | Das Sonnensymbol leuchtet nach Anteil an der Spitzenleistung |

@@ -869,8 +869,8 @@ class NoxcastCard extends HTMLElement {
     // measured per hour, summed over the groups (drawn below only where every group has a value)
     const actM = new Map(), actN = new Map();
     for (const a of arrays) for (const [h, v] of tsRows(a.actual, "wh")) { actM.set(h, (actM.get(h) || 0) + v); actN.set(h, (actN.get(h) || 0) + 1); }
-    // clear-sky output of all groups with the learned model; for a day without it (an older Noxcast) the scale
-    // falls back to the day's values
+    // clear-sky output of all groups without their learned shade, so forecast plus shade loss stays below it; for a
+    // day without it (an older Noxcast) the scale falls back to the day's values
     const hasClear = pvH.some((h) => clr(h) > 1);
     // the scale (y_axis): clear_sky ends at today's clear-sky output, so a dull day shows as a low curve against
     // what the day allows and the scale follows the season; peak at the installed peak power, the same all year;
@@ -918,6 +918,23 @@ class NoxcastCard extends HTMLElement {
       const last = spikes[spikes.length - 1];
       if (last && h - last.end <= H) { last.end = h; if (v > last.v) Object.assign(last, { h, v }); } else spikes.push({ h, end: h, v });
     }
+    // the moons of the compressed night sit in the same top strip; one gives way to a load marker below it
+    const moons = !whole ? [] : [[t0, pS], [pE, t1]].filter(([a, b]) => b > a && x(b) - x(a) > 12)
+      .map(([a, b]) => (x(a) + x(b)) / 2).filter((mx) => spikes.every(({ h }) => Math.abs(x(h + H / 2) - mx) > 10));
+    // a marker's value goes right of it, or left where that does not fit (card edge, a moon, another value); the
+    // highest values are placed first, and one without room keeps its marker, its value stays in the tooltip
+    const taken = [...moons.map((mx) => [mx - 7, mx + 7]), ...spikes.map(({ h }) => [x(h + H / 2) - 5, x(h + H / 2) + 5])];
+    const spikeText = new Map();
+    for (const sp of [...spikes].sort((a, b) => b.v - a.v)) {
+      const sx = x(sp.h + H / 2), label = `${kw(sp.v)} kW`, w = label.length * 5.6;
+      const own = taken.filter(([c, d]) => !(c === sx - 5 && d === sx + 5));
+      const fits = (a, b) => a >= X0 && b <= X1 && own.every(([c, d]) => b <= c || a >= d);
+      const at = fits(sx + 6, sx + 6 + w) ? [sx + 6, "start", [sx + 6, sx + 6 + w]] : fits(sx - 6 - w, sx - 6) ? [sx - 6, "end", [sx - 6 - w, sx - 6]] : null;
+      if (at) { spikeText.set(sp, at); taken.push(at[2]); }
+    }
+    const spikeSvg = spikes.map((sp) => { const sx = x(sp.h + H / 2), at = spikeText.get(sp);
+      return `<path d="M${(sx - 4).toFixed(1)},8 L${(sx + 4).toFixed(1)},8 L${sx.toFixed(1)},2 Z" fill="${P.shade}"></path>${at
+        ? `<text x="${at[0].toFixed(1)}" y="9" text-anchor="${at[1]}" font-size="9.5" fill="${P.shade}">${kw(sp.v)} kW</text>` : ""}`; }).join("");
     // lines get a halo in the card colour, so they stay visible on the PV area in both themes
     const halo = (d) => `<path d="${d}" fill="none" stroke="var(--card-background-color, #fff)" stroke-width="4" stroke-opacity=".75" stroke-linejoin="round"></path>`;
     // the load spans the same hours as PV: the first and last hourly means are held to the edges
@@ -951,8 +968,7 @@ class NoxcastCard extends HTMLElement {
         <path d="${fill(loadPts)}" fill="${P.home}" fill-opacity=".07" clip-path="url(#nx-above)"></path>` : ""}
       ${halo(line(pts(fc)))}<path d="${line(pts(fc))}" fill="none" stroke="${P.pvDark}" stroke-width="1.4" stroke-dasharray="3 3"></path>
       ${hasLoad ? loadSvg : ""}
-      ${spikes.map(({ h, v }) => { const sx = x(h + H / 2); return `<path d="M${(sx - 4).toFixed(1)},8 L${(sx + 4).toFixed(1)},8 L${sx.toFixed(1)},2 Z" fill="${P.shade}"></path>
-        <text x="${(sx + 6).toFixed(1)}" y="9" font-size="9.5" fill="${P.shade}">${kw(v)} kW</text>`; }).join("")}
+      ${spikeSvg}
       <line x1="${X0}" x2="${X1}" y1="${Hp - 1.5}" y2="${Hp - 1.5}" stroke="var(--divider-color)"></line>`;
 
     const Ly = Hp + 6;
@@ -1046,7 +1062,7 @@ class NoxcastCard extends HTMLElement {
       const xa = x(a), xb = x(b), edge = a === t0 ? xb : xa;
       return `<rect x="${xa.toFixed(1)}" y="0" width="${(xb - xa).toFixed(1)}" height="${bottom - 14}" fill="var(--card-background-color, #fff)" fill-opacity=".55"></rect>
         <line x1="${edge.toFixed(1)}" x2="${edge.toFixed(1)}" y1="0" y2="${bottom - 14}" stroke="var(--secondary-text-color)" stroke-opacity=".3"></line>
-        ${xb - xa > 12 ? this._icon("mdi:weather-night", (xa + xb) / 2, 7, 10, "var(--secondary-text-color)") || "" : ""}`;
+        ${moons.includes((xa + xb) / 2) ? this._icon("mdi:weather-night", (xa + xb) / 2, 7, 10, "var(--secondary-text-color)") || "" : ""}`;
     }).join("");
 
     // values per hour for the tooltip: hovering or tapping an hour shows what the chart draws there

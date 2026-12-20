@@ -6,7 +6,8 @@
 // batteries and whether surplus is fed in. The card config only changes the display:
 // show_battery: true / show_effects: true / show_band: true / show_load: true / show_clear: true   # what the day chart shows
 // show_weather: true                   # hourly weather above the chart (Noxcast's weather), a symbol at every change
-// range: production                    # day chart: production (an hour either side) or day (0–24 h, night compressed)
+// range: production                    # day chart: production (an hour either side), day (0–24 h, night compressed)
+//                                      # or day_night (day and the coming night until tomorrow's production)
 // y_axis: clear_sky                    # day chart scale: clear_sky (today's clear-sky output, so a dull day stays low
 //                                      # against what the day allows), peak (installed peak power, the same scale all
 //                                      # year) or auto (today's highest PV value, without the clear-sky outline)
@@ -853,9 +854,22 @@ class NoxcastCard extends HTMLElement {
     // production with an hour of margin on either side, so the day does not end abruptly;
     // range "day" shows the whole day from midnight to midnight, the night outside production compressed
     const prodStart = sunny[0], prodEnd = sunny[sunny.length - 1] + H, pS = prodStart - H, pE = prodEnd + H;
-    const whole = this._config.range === "day";
-    const t0 = whole ? dayT0 : pS, t1 = whole ? dayT1 : pE;
+    const range = this._config.range, whole = range === "day" || range === "day_night";
+    const t0 = whole ? dayT0 : pS;
+    let t1 = whole ? dayT1 : pE;
+    // range "day_night" goes on through the coming night, where planned grid charging and discharge pauses take
+    // place, until tomorrow's production starts; tomorrow's PV stays out, the chart is today's
+    const srvPlan = this._show("battery") && this._data.today && this._data.today.battery && this._data.today.battery.plan;
+    const planWins = whole ? [...((srvPlan && srvPlan.windows) || [])].filter((w) => w.end > now).sort((a, b) => a.start - b.start) : [];
+    if (range === "day_night") {
+      const tmr = sum("tomorrow"), first = [...tmr.keys()].filter((h) => h >= dayT1 && tmr.get(h) > 1).sort((a, b) => a - b)[0];
+      t1 = first ?? prodStart + 86400;                 // without tomorrow's forecast: about when today's production began
+      // a plan window that starts in the night is shown to its end
+      for (const w of planWins) if (w.start < t1 && w.end > t1) t1 = Math.min(w.end, dayT1 + 86400);
+    }
     const dayH = []; for (let h = t0; h < t1; h += H) dayH.push(h);
+    // the hours of today: the day's figures and the PV scale count only these
+    const todayH = dayH.filter((h) => h < dayT1);
     const pvH = dayH.filter((h) => h >= prodStart && h < prodEnd);
 
     const m = this._model(now);
@@ -863,7 +877,22 @@ class NoxcastCard extends HTMLElement {
     // the chart takes the full width; the axis labels sit inside it
     const W = 408, X0 = 0, X1 = W, Hp = 104;
     // time axis in segments [from, to, width of an hour]
-    const segs = whole ? [[t0, pS, NIGHT_W], [pS, pE, 1], [pE, t1, NIGHT_W]] : [[t0, t1, 1]];
+    // the night is compressed where nothing is planned: a planned charge or pause keeps the width of a day hour, so
+    // its band, label and the level in it stay readable
+    const night = (a, b) => {
+      const out = [];
+      let c = a;
+      for (const w of planWins) {
+        const s = Math.max(w.start, c), e = Math.min(w.end, b);
+        if (e <= s) continue;
+        if (s > c) out.push([c, s, NIGHT_W]);
+        out.push([s, e, 1]);
+        c = e;
+      }
+      if (c < b) out.push([c, b, NIGHT_W]);
+      return out;
+    };
+    const segs = whole ? [...night(t0, pS), [pS, pE, 1], ...night(pE, t1)] : [[t0, t1, 1]];
     const span = segs.reduce((a, [a0, a1, w]) => a + (a1 - a0) * w, 0);
     const x = (ts) => X0 + segs.reduce((a, [a0, a1, w]) => a + (Math.max(a0, Math.min(a1, ts)) - a0) * w, 0) / span * (X1 - X0);
     // measured per hour, summed over the groups (drawn below only where every group has a value)
@@ -880,7 +909,7 @@ class NoxcastCard extends HTMLElement {
     const mode = ["peak", "auto"].includes(this._config.y_axis) ? this._config.y_axis : "clear_sky";
     const bandAt = new Map(tsRows(this._data.today && this._data.today.band, "p90").map(([ts, hi]) => [ts, hi]));
     const runW = arrays.reduce((a, arr) => a + ((arr.running && arr.running.w) || 0), 0);
-    const pvTop = Math.max(...dayH.map((h) => Math.max(fc(h) + loss(h), exp(h), this._show("band") ? bandAt.get(h) || 0 : 0,
+    const pvTop = Math.max(...todayH.map((h) => Math.max(fc(h) + loss(h), exp(h), this._show("band") ? bandAt.get(h) || 0 : 0,
       actM.get(h) || 0)), runW, 200);
     const fixed = mode === "peak" && peakW > 0;
     const top = fixed ? peakW : mode === "clear_sky" && hasClear ? Math.max(pvTop, ...pvH.map(clr)) : pvTop;
@@ -905,7 +934,7 @@ class NoxcastCard extends HTMLElement {
 
     // PV: expectation pale, the measured part solid, held forecast as contour, shade as notch below the potential
     const potential = (h) => fc(h) + loss(h);
-    const lossTotal = this._show("effects") ? dayH.reduce((a, h) => a + loss(h), 0) : 0;
+    const lossTotal = this._show("effects") ? todayH.reduce((a, h) => a + loss(h), 0) : 0;
     const hasLoad = this._show("load") && dayH.some((h) => load(h) !== null);
     const lv = (h) => load(h) ?? 0;
     const grid = []; for (let v = step; v <= ymax + 1e-9; v += step) grid.push(v);
@@ -1055,6 +1084,7 @@ class NoxcastCard extends HTMLElement {
     const ticks = [];
     const tick = (h) => { if (ticks.every((q) => Math.abs(x(q) - x(h)) > 14)) ticks.push(h); };
     if (whole) { tick(t0); tick(t1); }
+    if (t1 > dayT1) tick(dayT1);
     for (let h = Math.ceil(pS / tickStep) * tickStep; h <= pE; h += tickStep) tick(h);
     // the compressed night steps back: a veil in the card colour over everything drawn there (darker in a
     // dark theme, lighter in a light one), a faint line where the day begins and ends, a moon on top
@@ -1063,7 +1093,7 @@ class NoxcastCard extends HTMLElement {
       return `<rect x="${xa.toFixed(1)}" y="0" width="${(xb - xa).toFixed(1)}" height="${bottom - 14}" fill="var(--card-background-color, #fff)" fill-opacity=".55"></rect>
         <line x1="${edge.toFixed(1)}" x2="${edge.toFixed(1)}" y1="0" y2="${bottom - 14}" stroke="var(--secondary-text-color)" stroke-opacity=".3"></line>
         ${moons.includes((xa + xb) / 2) ? this._icon("mdi:weather-night", (xa + xb) / 2, 7, 10, "var(--secondary-text-color)") || "" : ""}`;
-    }).join("");
+    }).join("") + (t1 > dayT1 ? `<line x1="${x(dayT1).toFixed(1)}" x2="${x(dayT1).toFixed(1)}" y1="0" y2="${bottom - 14}" stroke="var(--secondary-text-color)" stroke-opacity=".35" stroke-dasharray="1 3"></line>` : "");
 
     // values per hour for the tooltip: hovering or tapping an hour shows what the chart draws there
     const socAt = (ts) => (!bat ? null : ts <= now ? m.socAt(ts) : sim.at(ts));
@@ -1086,7 +1116,7 @@ class NoxcastCard extends HTMLElement {
       if (lostW > 1) rows.push([t.lg.lost, lostW, P.lost]);
       if (riskW > lostW + 1) rows.push([t.lg.risk, riskW, P.lost]);
       const at = Math.min(h + H, Math.max(h, now)), soc = socAt(at);
-      const out = { label: `${this._hm(h)}–${this._hm(h + H)}`, rows, soc, x: x(h + H / 2) };
+      const out = { label: `${h >= dayT1 ? `${t.tomorrow} ` : ""}${this._hm(h)}–${this._hm(h + H)}`, rows, soc, x: x(h + H / 2) };
       if (planned && h + H > now) {
         const w = (planned.windows || []).find((v) => v.start < h + H && v.end > h);
         const pt = this._t.plan;
@@ -1112,7 +1142,7 @@ class NoxcastCard extends HTMLElement {
       ${svgPv}${batSvg}${nightSvg}${yLabels}
       ${nowX !== null ? `<line x1="${nowX.toFixed(1)}" y1="0" x2="${nowX.toFixed(1)}" y2="${bottom - 14}" stroke="var(--secondary-text-color)" stroke-width="1" stroke-opacity=".6" stroke-dasharray="2 2"></line>` : ""}
       ${ticks.map((h) => { const tx = x(h), anchor = tx < 8 ? "start" : tx > W - 8 ? "end" : "middle";
-        return `<text x="${tx.toFixed(1)}" y="${bottom - 3}" text-anchor="${anchor}" class="ax">${whole && h === t1 ? "24" : this._hm(h).slice(0, 2)}</text>`; }).join("")}
+        return `<text x="${tx.toFixed(1)}" y="${bottom - 3}" text-anchor="${anchor}" class="ax">${whole && h === dayT1 ? "24" : this._hm(h).slice(0, 2)}</text>`; }).join("")}
       <line id="nx-cursor" y1="0" y2="${bottom - 14}" stroke="var(--primary-text-color)" stroke-width="1" stroke-opacity=".35" visibility="hidden"></line>
       <g id="nx-hits">${hits}</g>
     </svg>`;
@@ -1123,8 +1153,8 @@ class NoxcastCard extends HTMLElement {
     // before the modules deliver any; null when a group has no measurement (shown as –, not as 0)
     const ist = arrays.some((arr) => arr.measured_wh == null) ? null : arrays.reduce((a, arr) => a + arr.measured_wh, 0);
     const istText = ist === null ? "–" : this._kwh(ist, 2);
-    const expected = dayH.reduce((a, h) => a + exp(h), 0);
-    const morning = dayH.reduce((a, h) => a + (mornM.get(h) || 0), 0);
+    const expected = todayH.reduce((a, h) => a + exp(h), 0);
+    const morning = todayH.reduce((a, h) => a + (mornM.get(h) || 0), 0);
     const tomorrow = arrays.reduce((a, arr) => a + arr.tomorrow_wh, 0);
     const dev = morning > 0 && ist !== null ? Math.round((ist / morning - 1) * 100) : null;
     // after production the day is done: the actual against the morning forecast; before, also the expectation
@@ -1409,7 +1439,8 @@ class NoxcastCardEditor extends HTMLElement {
       ], true),
       group(de ? "Tagesverlauf" : "Day chart", [
         { name: "range", selector: opt([["production", de ? "Produktion, je 1 h Rand" : "Production, an hour either side"],
-          ["day", de ? "Ganzer Tag, Nacht gestaucht" : "Whole day, night compressed"]]) },
+          ["day", de ? "Ganzer Tag, Nacht gestaucht" : "Whole day, night compressed"],
+          ["day_night", de ? "Tag und kommende Nacht, Nacht gestaucht" : "Day and the coming night, night compressed"]]) },
         { name: "y_axis", selector: opt([["clear_sky", de ? "Klarer Himmel heute" : "Today's clear sky"],
           ["peak", de ? "Spitzenleistung der Anlage" : "Peak power of the system"], ["auto", de ? "Höchster Wert des Tages" : "Highest value of the day"]]) },
         ...shows.map(bool), bool("legend"),
@@ -1444,7 +1475,7 @@ class NoxcastCardEditor extends HTMLElement {
       if (v.flow_speed && v.flow_speed !== "normal") n.flow_speed = v.flow_speed; else delete n.flow_speed;
       if (v.flow_min_w !== undefined && v.flow_min_w !== "" && Number(v.flow_min_w) !== FLOW_MIN_W) n.flow_min_w = Number(v.flow_min_w); else delete n.flow_min_w;
       if (v.look && v.look !== "plain") n.look = v.look; else delete n.look;
-      if (v.range === "day") n.range = "day"; else delete n.range;
+      if (v.range === "day" || v.range === "day_night") n.range = v.range; else delete n.range;
       if (v.y_axis === "peak" || v.y_axis === "auto") n.y_axis = v.y_axis; else delete n.y_axis;
       for (const k of shows) { if (v[k] === false) n[k] = false; else delete n[k]; }
       if (n.legend !== false) delete n.legend;

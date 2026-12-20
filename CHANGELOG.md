@@ -7,6 +7,15 @@ breaking changes.
 
 ## Unreleased
 
+### Added
+- Card: the time range *Day and the coming night* (`range: day_night`) runs on through the coming night until
+  tomorrow's production starts, so planned grid charging and discharge pauses of the night and the level they lead to
+  are in view. Today's PV stays the main part of the chart.
+
+### Changed
+- Card: with the time ranges *Whole day* and *Day and the coming night*, a planned charge or discharge pause in the
+  night keeps the width of a day hour instead of being compressed, so its band and label stay readable.
+
 ## [0.12.1b1] - 2026-12-20
 
 ### Changed

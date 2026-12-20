@@ -428,7 +428,7 @@ plan is computed again within seconds, without fetching the weather.
 Noxcast keeps two forecasts: the battery entities above stay **without** the plan, new ones show it **with** the plan.
 Decide with "without", look with "with": an automation that sets its charge from *Battery lowest level (48 h)* would
 otherwise see its own charge in the number and cancel it. The card draws the windows as bands and the level with plan,
-the one without dotted where it differs; with the time range `day_night` it shows the coming night as well; the *Battery & surplus* tab counts with the plan, and its review keeps the
+the one without dotted where it differs; with the time range *Day and the coming night* it shows the coming night as well; the *Battery & surplus* tab counts with the plan, and its review keeps the
 plan of each day, so a level that went otherwise shows whether the plan was carried out differently.
 
 With an output limit on its system, PV and battery together deliver at most the limit; PV above it can only charge the

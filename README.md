@@ -428,7 +428,7 @@ plan is computed again within seconds, without fetching the weather.
 Noxcast keeps two forecasts: the battery entities above stay **without** the plan, new ones show it **with** the plan.
 Decide with "without", look with "with": an automation that sets its charge from *Battery lowest level (48 h)* would
 otherwise see its own charge in the number and cancel it. The card draws the windows as bands and the level with plan,
-the one without dotted where it differs; the *Battery & surplus* tab counts with the plan, and its review keeps the
+the one without dotted where it differs; with the time range `day_night` it shows the coming night as well; the *Battery & surplus* tab counts with the plan, and its review keeps the
 plan of each day, so a level that went otherwise shows whether the plan was carried out differently.
 
 With an output limit on its system, PV and battery together deliver at most the limit; PV above it can only charge the
@@ -525,7 +525,7 @@ display.
 |---|---|---|
 | `show_battery`, `show_effects`, `show_band`, `show_load` | `true` | Battery level, shade/reflection lanes, P10–P90, house load in the chart |
 | `show_weather` | `true` | Weather symbols above the chart |
-| `range` | `production` | `production` (an hour around sunrise and sunset) or `day` (0–24 h, night compressed) |
+| `range` | `production` | `production` (an hour around sunrise and sunset), `day` (0–24 h, night compressed) or `day_night` (the day and the coming night until tomorrow's production, night compressed); planned charges and pauses in the night are not compressed |
 | `y_axis` | `clear_sky` | Scale of the chart: `clear_sky` (today's clear-sky output without shade), `peak` (installed peak power, the same scale all year) or `auto` (the day's highest PV value, without the clear-sky line). The house load never sets the scale; a load above it is marked at the top with its value |
 | `show_clear` | `true` | Clear sky as a dotted line in the chart (not with `y_axis: auto`) |
 | `labels` | `icons` | `icons` (icons that show the state) or `text` (names, battery percentage and power) |

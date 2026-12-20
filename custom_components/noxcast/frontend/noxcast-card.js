@@ -863,9 +863,11 @@ class NoxcastCard extends HTMLElement {
     const planWins = range === "day_night" ? (srvPlan && srvPlan.windows) || [] : [];
     if (range === "day_night") {
       const tmr = sum("tomorrow"), first = [...tmr.keys()].filter((h) => h >= dayT1 && tmr.get(h) > 1).sort((a, b) => a - b)[0];
-      t1 = first ?? prodStart + 86400;                 // without tomorrow's forecast: about when today's production began
-      // a plan window that starts in the night is shown to its end
-      for (const w of planWins) if (w.start < t1 && w.end > t1) t1 = Math.min(w.end, dayT1 + 86400);
+      // about when today's production began, also when tomorrow's forecast starts late (snow on the modules, a
+      // dull morning) or is missing: the end stays a matter of daylight
+      t1 = Math.min(first ?? Infinity, prodStart + 86400);
+      // a plan window that starts in the night is shown to its end (on the full hour)
+      for (const w of planWins) if (w.start < t1 && w.end > t1) t1 = Math.min(Math.ceil(w.end / H) * H, dayT1 + 86400);
     }
     const dayH = []; for (let h = t0; h < t1; h += H) dayH.push(h);
     // the hours of today: the day's figures and the PV scale count only these
@@ -933,7 +935,7 @@ class NoxcastCard extends HTMLElement {
       if (last && h - last.end <= H) { last.end = h; if (v > last.v) Object.assign(last, { h, v }); } else spikes.push({ h, end: h, v });
     }
     // the moons of the compressed night sit in the same top strip; one gives way to a load marker below it
-    const moons = !whole ? [] : [[t0, pS], [pE, t1]].filter(([a, b]) => b > a && x(b) - x(a) > 12)
+    const moons = !whole ? [] : [[t0, pS], [pE, Math.min(t1, dayT1)]].filter(([a, b]) => b > a && x(b) - x(a) > 12)
       .map(([a, b]) => (x(a) + x(b)) / 2).filter((mx) => spikes.every(({ h }) => Math.abs(x(h + H / 2) - mx) > 10));
     // a marker's value goes right of it, or left where that does not fit (card edge, a moon, another value); the
     // highest values are placed first, and one without room keeps its marker, its value stays in the tooltip
@@ -963,7 +965,7 @@ class NoxcastCard extends HTMLElement {
       <path d="${loadLine}" fill="none" stroke="${P.home}" stroke-width="1.1" stroke-opacity=".55" stroke-dasharray="3 3" clip-path="url(#nx-load-next)"></path>`;
     // P10–P90 of the coming hours, learned by Noxcast from its forecast archive
     const bandM = new Map(tsRows(this._data.today && this._data.today.band, "p10", "p90").map(([ts, lo, hi]) => [ts, [lo, hi]]));
-    const bandH = dayH.filter((h) => h + H > now && bandM.has(h));
+    const bandH = todayH.filter((h) => h + H > now && bandM.has(h));
     let bandPath = "";
     if (bandH.length > 1 && this._show("band")) {
       const hi = bandH.map((h) => [x(h + H / 2), y(bandM.get(h)[1])]), lo = bandH.map((h) => [x(h + H / 2), y(bandM.get(h)[0])]).reverse();
@@ -1077,8 +1079,8 @@ class NoxcastCard extends HTMLElement {
       const xa = x(a), xb = x(b), edge = a === t0 ? xb : xa;
       return `<rect x="${xa.toFixed(1)}" y="0" width="${(xb - xa).toFixed(1)}" height="${bottom - 14}" fill="var(--card-background-color, #fff)" fill-opacity=".55"></rect>
         <line x1="${edge.toFixed(1)}" x2="${edge.toFixed(1)}" y1="0" y2="${bottom - 14}" stroke="var(--secondary-text-color)" stroke-opacity=".3"></line>
-        ${moons.includes((xa + xb) / 2) ? this._icon("mdi:weather-night", (xa + xb) / 2, 7, 10, "var(--secondary-text-color)") || "" : ""}`;
-    }).join("") + (t1 > dayT1 ? `<line x1="${x(dayT1).toFixed(1)}" x2="${x(dayT1).toFixed(1)}" y1="0" y2="${bottom - 14}" stroke="var(--secondary-text-color)" stroke-opacity=".35" stroke-dasharray="1 3"></line>` : "");
+`;
+    }).join("") + moons.map((mx) => this._icon("mdi:weather-night", mx, 7, 10, "var(--secondary-text-color)") || "").join("") + (t1 > dayT1 ? `<line x1="${x(dayT1).toFixed(1)}" x2="${x(dayT1).toFixed(1)}" y1="0" y2="${bottom - 14}" stroke="var(--secondary-text-color)" stroke-opacity=".35" stroke-dasharray="1 3"></line>` : "");
 
     // values per hour for the tooltip: hovering or tapping an hour shows what the chart draws there
     const socAt = (ts) => (!bat ? null : ts <= now ? m.socAt(ts) : sim.at(ts));
@@ -1090,18 +1092,24 @@ class NoxcastCard extends HTMLElement {
       return bare[bare.length - 1][1];
     };
     if (planned) planned.gridIn = new Map(planned.grid_charge ? tsRows(planned.grid_charge, "wh").map(([t, wh]) => [t, wh]) : []);
+    // hours after midnight by the clock (the data may still be the day before's just after midnight)
+    const clockEnd = this._localMidnight(new Date(this._localMidnight(new Date()) + 30 * H * 1000)) / 1000;
     this._tipRows = dayH.map((h) => {
-      // an ended hour without a measurement shows the value the chart draws there, as expected
-      const done = act(h) !== null, rows = [[done ? t.actual : t.expected, done ? act(h) : exp(h), P.pvText]];
-      if (Math.abs(fc(h) - exp(h)) >= 1 || !done) rows.push([t.lg.forecast, fc(h), P.pvDark]);
-      if (loss(h) >= 1) rows.push([t.lg.loss, -loss(h), P.shade]);
-      if (showClear && clr(h) >= 1) rows.push([t.lg.clear, clr(h), "var(--secondary-text-color)"]);
+      // an ended hour without a measurement shows the value the chart draws there, as expected; the coming night's
+      // hours after midnight have no PV rows, the chart draws no PV there
+      const rows = [], done = act(h) !== null;
+      if (h < dayT1) {
+        rows.push([done ? t.actual : t.expected, done ? act(h) : exp(h), P.pvText]);
+        if (Math.abs(fc(h) - exp(h)) >= 1 || !done) rows.push([t.lg.forecast, fc(h), P.pvDark]);
+        if (loss(h) >= 1) rows.push([t.lg.loss, -loss(h), P.shade]);
+        if (showClear && clr(h) >= 1) rows.push([t.lg.clear, clr(h), "var(--secondary-text-color)"]);
+      }
       if (load(h) !== null) rows.push([t.lg.load, lv(h), P.home]);
       const [lostW, riskW] = (sim && h + H > now && sim.lost.get(h)) || [0, 0];
       if (lostW > 1) rows.push([t.lg.lost, lostW, P.lost]);
       if (riskW > lostW + 1) rows.push([t.lg.risk, riskW, P.lost]);
       const at = Math.min(h + H, Math.max(h, now)), soc = socAt(at);
-      const out = { label: `${h >= dayT1 ? `${t.tomorrow} ` : ""}${this._hm(h)}–${this._hm(h + H)}`, rows, soc, x: x(h + H / 2) };
+      const out = { label: `${h >= clockEnd ? `${t.tomorrow} ` : ""}${this._hm(h)}–${this._hm(h + H)}`, rows, soc, x: x(h + H / 2) };
       if (planned && h + H > now) {
         const w = (planned.windows || []).find((v) => v.start < h + H && v.end > h);
         const pt = this._t.plan;

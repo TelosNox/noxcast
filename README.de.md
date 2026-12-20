@@ -433,7 +433,7 @@ zu raten. Ein geänderter Plan wird binnen Sekunden neu gerechnet, ohne das Wett
 Noxcast führt zwei Prognosen: Die Akku-Entitäten oben bleiben **ohne** Plan, neue zeigen ihn **mit** Plan.
 Entscheiden mit „ohne“, anschauen mit „mit“: Eine Automation, die ihre Ladung nach *Akku tiefster Stand (48 h)*
 festlegt, sähe sonst ihre eigene Ladung in der Zahl und striche sie wieder. Die Karte zeichnet die Fenster als Bänder
-und den Ladestand mit Plan, den ohne Plan gepunktet, wo er abweicht, mit dem Zeitraum `day_night` auch in der kommenden Nacht; der Reiter *Akku & Überschuss* rechnet mit dem
+und den Ladestand mit Plan, den ohne Plan gepunktet, wo er abweicht, mit dem Zeitraum *Tag und kommende Nacht* auch in der kommenden Nacht; der Reiter *Akku & Überschuss* rechnet mit dem
 Plan, und sein Rückblick behält den Plan jedes Tages, sodass ein abweichender Ladestand zeigt, ob der Plan anders
 ausgeführt wurde.
 

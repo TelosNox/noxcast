@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.12.1b1] - 2026-12-20
+
 ### Changed
 - Card and overview: the clear-sky line, the top of the card's scale and the overview's clear-sky figures are now
   clear sky without the learned shade. Before, they included the shade, so on a morning in shade the hatched shade

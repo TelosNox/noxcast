@@ -195,7 +195,7 @@ class NoxcastOverview extends HTMLElement {
     const sub = [];
     if (today && today.morning_wh != null) sub.push(fill(t.morning, { v: k(today.morning_wh) }));
     if (today && today.p10 != null) sub.push(fill(t.range, { a: k(today.p10), b: k(today.p90) }));
-    if (today && today.clear_wh) sub.push(fill(t.clear, { v: k(today.clear_wh) }));
+    if (today && today.clear_free_wh) sub.push(fill(t.clear, { v: k(today.clear_free_wh) }));
     this._set("s-exp-sub", esc(sub.join(" · ")));
     // so far: the measured full hours against the morning forecast, the reference the day is judged by; the
     // latest forecast follows the measured hours and would call nearly every day "as forecast". The headline counts
@@ -364,7 +364,7 @@ class NoxcastOverview extends HTMLElement {
   _days() {
     const d = this._data, t = this._t, days = d.days || [];
     if (!days.length) return "";
-    const top = Math.max(...days.map((x) => Math.max(x.clear_wh || 0, x.p90 || 0, x.expected_wh || 0, x.wh || 0))) || 1;
+    const top = Math.max(...days.map((x) => Math.max(x.clear_free_wh || 0, x.p90 || 0, x.expected_wh || 0, x.wh || 0))) || 1;
     const yy = (wh) => (76 - wh / top * 72).toFixed(1);
     const cells = days.map((x) => {
       const isToday = x === this._today();
@@ -374,7 +374,7 @@ class NoxcastOverview extends HTMLElement {
       const sub = date.toLocaleDateString(this._lang, { day: "numeric", month: "short", timeZone: "UTC" });
       const whisker = x.p10 != null ? `<line x1="17" x2="17" y1="${yy(x.p90)}" y2="${yy(x.p10)}" class="wh"/><line x1="13" x2="21" y1="${yy(x.p90)}" y2="${yy(x.p90)}" class="wh"/><line x1="13" x2="21" y1="${yy(x.p10)}" y2="${yy(x.p10)}" class="wh"/>` : "";
       return `<div class="day ${isToday ? "today" : ""}"><div><div class="dn">${esc(name)}</div><div class="muted small">${esc(sub)}</div></div>
-        <svg viewBox="0 0 34 80" aria-hidden="true">${x.clear_wh ? `<rect x="7" y="${yy(x.clear_wh)}" width="20" height="${(76 - yy(x.clear_wh)).toFixed(1)}" rx="5" fill="var(--ov-rail)"/>` : ""}
+        <svg viewBox="0 0 34 80" aria-hidden="true">${x.clear_free_wh ? `<rect x="7" y="${yy(x.clear_free_wh)}" width="20" height="${(76 - yy(x.clear_free_wh)).toFixed(1)}" rx="5" fill="var(--ov-rail)"/>` : ""}
           <rect x="7" y="${yy(v)}" width="20" height="${(76 - yy(v)).toFixed(1)}" rx="5" fill="url(#ov-grad)"/>${whisker}</svg>
         <div class="kwh">${kwh(v, this._lang)}<span class="muted small"> kWh</span></div>
         <div class="muted small">${x.p10 != null ? `${kwh(x.p10, this._lang, 0)}–${kwh(x.p90, this._lang, 0)}` : "&nbsp;"}</div></div>`;

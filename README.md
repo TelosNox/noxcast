@@ -482,7 +482,7 @@ Each browser remembers the switch, and a link from the overview into one of thos
 
 | Tab | Content |
 |---|---|
-| Overview | The start: today expected, so far against its forecast, rest of today and PV power now with the day's course; for flexible consumers whether to start now and the best windows; the battery's state of charge, full and empty times and lost surplus; the next days with range and clear sky; yesterday's forecast against actual and the error of the last 14 days; a status line with the last learning run, sensors that report no values and the installed version. Each part links to the tab that explains it |
+| Overview | The start: today expected, so far against its forecast, rest of today and PV power now with the day's course; for flexible consumers whether to start now and the best windows; the battery's state of charge, full and empty times and lost surplus; the next days with range and clear sky (without shade); yesterday's forecast against actual and the error of the last 14 days; a status line with the last learning run, sensors that report no values and the installed version. Each part links to the tab that explains it |
 | Learned | A learning status (last and next run, how far each array has come, a button to learn again now for administrators); what the last nightly learning run changed per array; per array the learned shade, reflection and direction maps over sun azimuth × elevation, with layers for how sure each cell is and how it changed in the last run, with the sun paths of the year, a date slider, values per cell, a month × hour grid, key figures (efficiency, sky view, temperature coefficient, coverage), how snow lay on it where learned, and a plausibility check of tilt and azimuth |
 | Day | One day (up to 400 days back, 2 ahead): the arrays stacked, forecast vs expectation vs actual, P10–P90, hourly weather, shade and reflection periods; under *Groups* a chart per array with hour axis and scale, measured part strong, forecast part faint, the 6 am or day-ahead forecast dashed, and its actual value so far today; all arrays side by side on one scale, or one chosen array large with its own scale and its shade and reflection periods (the choice also sets the waterfall); for the whole day or a chosen hour, per array or all together, a waterfall from clear sky through clouds, shade, reflection, heat and, where learned, snow to the forecast and the actual value, and for past days why the actual value differed, in parts that add up: weather measured by satellite, shade missed, limited hours and the model (hours without satellite values stay not split); how the day's expectation developed hour by hour; where the energy went (PV, battery, grid, house) |
 | Forecast accuracy | Day-ahead forecasts against actual over 14 / 30 / 90 days: error, bias, the error without days with snow or an outage and without hours with a full battery (marked in the chart), calendar, by weather class, each weather model against the mean; with the satellite filter the split into weather part and model part; how often the actual value fell below, inside or above the published P10–P90 range, per weather class, for whole days and single hours; a nightly backtest: today's model on past days, and on days it did not learn from; on request a comparison of every weather model and pair over the past year, with a recommendation |
@@ -509,10 +509,11 @@ display.
 - **Day chart:** PV actual (strong area), expectation (pale area) and forecast (dashed), shade loss hatched, house
   load, battery level (measured, then simulated; ahead, the line and a soft tint below it turn orange where the battery is
   full and surplus is lost, hatched where that happens only with more sun, at P90), P10–P90
-  band, clear sky as a dotted line, a lane per array with shade and reflection periods, hourly weather symbols on top.
-  The chart uses the full card width, the scale sits inside it. By default the scale ends at today's clear-sky output:
-  the top is what the day could give under a cloudless sky, so a dull day shows as a low curve and a winter day still
-  fills the chart. Hover or tap an hour for its values.
+  band, clear sky without shade as a dotted line, a lane per array with shade and reflection periods, hourly weather
+  symbols on top. The chart uses the full card width, the scale sits inside it. By default the scale ends at today's
+  clear-sky output: the top is what the modules could give under a cloudless sky with nothing in the way, so a dull day
+  shows as a low curve and a winter day still fills the chart. From the line down to the hatching are the clouds, the
+  hatching is the shade. Hover or tap an hour for its values.
 - **Battery plan** (see [Batteries](#5-batteries-optional-needs-the-house-load-or-a-fixed-base-load)): its windows as
   bands in the battery strip (grid charging blue, discharge pause hatched), the level with plan as the line and the
   one without dotted where it differs, in the tooltip the window, the grid charging and both levels. Below the chart:
@@ -525,7 +526,7 @@ display.
 | `show_battery`, `show_effects`, `show_band`, `show_load` | `true` | Battery level, shade/reflection lanes, P10–P90, house load in the chart |
 | `show_weather` | `true` | Weather symbols above the chart |
 | `range` | `production` | `production` (an hour around sunrise and sunset) or `day` (0–24 h, night compressed) |
-| `y_axis` | `clear_sky` | Scale of the chart: `clear_sky` (today's clear-sky output), `peak` (installed peak power, the same scale all year) or `auto` (the day's highest PV value, without the clear-sky line). The house load never sets the scale; a load above it is marked at the top with its value |
+| `y_axis` | `clear_sky` | Scale of the chart: `clear_sky` (today's clear-sky output without shade), `peak` (installed peak power, the same scale all year) or `auto` (the day's highest PV value, without the clear-sky line). The house load never sets the scale; a load above it is marked at the top with its value |
 | `show_clear` | `true` | Clear sky as a dotted line in the chart (not with `y_axis: auto`) |
 | `labels` | `icons` | `icons` (icons that show the state) or `text` (names, battery percentage and power) |
 | `sun_glow` | `false` | The sun icon glows by the share of peak power |

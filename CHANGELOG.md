@@ -7,6 +7,16 @@ breaking changes.
 
 ## Unreleased
 
+### Changed
+- Card and overview: the clear-sky line, the top of the card's scale and the overview's clear-sky figures are now
+  clear sky without the learned shade. Before, they included the shade, so on a morning in shade the hatched shade
+  loss of the card could rise above the line. Now the gap from the line to the hatching is the clouds and the hatching
+  is the shade.
+
+### Fixed
+- Card: the values of house-load peaks above the scale no longer overlap each other, the moon of the night or the card
+  edge; a value without room stays in the tooltip.
+
 ## [0.12.0] - 2026-12-18
 
 ### Added

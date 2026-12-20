@@ -149,8 +149,9 @@ def today_arrays(arrays: dict, data, tomorrow_start: float, tomorrow_end: float,
             "morning": series(data.morning.get(sub_id, {})),
             "forecast": series(data.held.get(sub_id, {})),
             "tomorrow": series(tomorrow),
-            # clear-sky output with the learned model, until the end of the card's day: the chart's scale and outline
-            "clear": series({t: v for t, v in data.clear.get(sub_id, {}).items() if t < tomorrow_start}),
+            # clear-sky output without the learned shade, until the end of the card's day: the chart's scale and
+            # outline, above the forecast plus its shade loss
+            "clear": series({t: v for t, v in data.clear_free.get(sub_id, {}).items() if t < tomorrow_start}),
             "loss": series(effects.get("loss", {})),
             "gain": series(effects.get("gain", {})),
             "periods": effects.get("periods", []),
@@ -219,7 +220,7 @@ def today_totals(data, consumers: dict, days: int, today: date, day_start: Calla
 
 
 def day_totals(data, days: int, today: date, day_start: Callable[[date], float]) -> list[dict]:
-    """Forecast PV energy per local day over the horizon, with clear-sky energy and the P10-P90 band where known.
+    """Forecast PV energy per local day over the horizon, with clear-sky energy (without shade) and the P10-P90 band where known.
 
     Today counts its forecast too (past hours as they were forecast), not the expected curve, so the days
     stay comparable. A day needs almost all of its hours, so a horizon cut off mid-day does not show as a bad day.
@@ -241,7 +242,7 @@ def day_totals(data, days: int, today: date, day_start: Callable[[date], float])
         values = [v for t, v in data.forecast.get(TOTAL, {}).items() if a <= t < b]
         if len(values) < 20:
             continue
-        clear = sum(v for t, v in data.clear.get(TOTAL, {}).items() if a <= t < b)
+        clear = sum(v for t, v in data.clear_free.get(TOTAL, {}).items() if a <= t < b)
         p = band.get(offset) or band.get(str(offset))
         out.append({"date": day.isoformat(), "start": a, "wh": round(sum(values)), "clear_wh": round(clear) or None,
                     "p10": round(p[0] * 1000) if p else None, "p90": round(p[1] * 1000) if p else None,
@@ -682,10 +683,10 @@ def _total(per_array: dict[str, Series], ids: list[str]) -> Series:
 
 def overview_today(arrays: dict, data, a: float, b: float) -> dict:
     """Today's total per hour in [a, b): latest forecast (held once the hour began), the morning forecast, expected
-    (actual + corrected rest), measured, clear sky and the P10 / P90 band; None where a series has no value for the hour."""
+    (actual + corrected rest), measured, clear sky without shade and the P10 / P90 band; None where a series has no value for the hour."""
     ids = list(arrays)
     held, actual, morning = _total(data.held, ids), _total(data.actual, ids), _total(data.morning, ids)
-    expected, clear = data.expected.get(TOTAL, {}), data.clear.get(TOTAL, {})
+    expected, clear = data.expected.get(TOTAL, {}), data.clear_free.get(TOTAL, {})
     band = (data.band or {}).get("hours", {})
 
     def r(v):

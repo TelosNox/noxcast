@@ -36,7 +36,8 @@ def arrays():
 def data(**kw) -> object:
     hours = {A + h * H: max(0.0, 400 - 40 * abs(h % 24 - 13)) + 0.04 for h in range(72)}
     d = fc.NoxcastData(
-        forecast={None: dict(hours), "roof": dict(hours)}, clear={None: {t: v * 1.5 for t, v in hours.items()}},
+        forecast={None: dict(hours), "roof": dict(hours)}, clear={None: {t: v * 1.2 for t, v in hours.items()}},
+        clear_free={None: {t: v * 1.5 for t, v in hours.items()}},
         morning={"roof": {A + 12 * H: 300.04}}, expected={"roof": {A + 12 * H: 310.06}, None: {A + 12 * H: 310.0}},
         held={"roof": {A + 12 * H: 305.0}}, actual={"roof": {A + 10 * H: 200.0}}, measured={"roof": 200.04}, correction={"roof": 0.05},
         effects={"roof": {"loss": {A + 9 * H: 12.34}, "gain": {}, "periods": [{"kind": "shade"}]}},
@@ -447,7 +448,7 @@ def test_overview_today_sums_the_arrays_hour_by_hour():
     assert out["t"] == [A + 11 * H, A + 12 * H]                          # tomorrow's expected hour is not today
     assert out["forecast"] == [150.0, 260.0] and out["actual"] == [130.0, None] and out["expected"] == [None, 270.0]
     assert out["morning"] == [400.0, None]
-    assert out["clear"] == [round(d.clear[None][A + 11 * H], 1), round(d.clear[None][A + 12 * H], 1)]
+    assert out["clear"] == [round(d.clear_free[None][A + 11 * H], 1), round(d.clear_free[None][A + 12 * H], 1)]  # without shade
     assert out["p10"] == [None, 250.0] and out["p90"] == [None, 350.1]
 
 

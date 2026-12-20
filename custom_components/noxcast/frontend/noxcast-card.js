@@ -860,7 +860,7 @@ class NoxcastCard extends HTMLElement {
     // range "day_night" goes on through the coming night, where planned grid charging and discharge pauses take
     // place, until tomorrow's production starts; tomorrow's PV stays out, the chart is today's
     const srvPlan = this._show("battery") && this._data.today && this._data.today.battery && this._data.today.battery.plan;
-    const planWins = whole ? [...((srvPlan && srvPlan.windows) || [])].filter((w) => w.end > now).sort((a, b) => a.start - b.start) : [];
+    const planWins = range === "day_night" ? (srvPlan && srvPlan.windows) || [] : [];
     if (range === "day_night") {
       const tmr = sum("tomorrow"), first = [...tmr.keys()].filter((h) => h >= dayT1 && tmr.get(h) > 1).sort((a, b) => a - b)[0];
       t1 = first ?? prodStart + 86400;                 // without tomorrow's forecast: about when today's production began
@@ -877,22 +877,7 @@ class NoxcastCard extends HTMLElement {
     // the chart takes the full width; the axis labels sit inside it
     const W = 408, X0 = 0, X1 = W, Hp = 104;
     // time axis in segments [from, to, width of an hour]
-    // the night is compressed where nothing is planned: a planned charge or pause keeps the width of a day hour, so
-    // its band, label and the level in it stay readable
-    const night = (a, b) => {
-      const out = [];
-      let c = a;
-      for (const w of planWins) {
-        const s = Math.max(w.start, c), e = Math.min(w.end, b);
-        if (e <= s) continue;
-        if (s > c) out.push([c, s, NIGHT_W]);
-        out.push([s, e, 1]);
-        c = e;
-      }
-      if (c < b) out.push([c, b, NIGHT_W]);
-      return out;
-    };
-    const segs = whole ? [...night(t0, pS), [pS, pE, 1], ...night(pE, t1)] : [[t0, t1, 1]];
+    const segs = whole ? [[t0, pS, NIGHT_W], [pS, pE, 1], [pE, t1, NIGHT_W]] : [[t0, t1, 1]];
     const span = segs.reduce((a, [a0, a1, w]) => a + (a1 - a0) * w, 0);
     const x = (ts) => X0 + segs.reduce((a, [a0, a1, w]) => a + (Math.max(a0, Math.min(a1, ts)) - a0) * w, 0) / span * (X1 - X0);
     // measured per hour, summed over the groups (drawn below only where every group has a value)

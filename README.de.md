@@ -535,7 +535,7 @@ Darstellung.
 |---|---|---|
 | `show_battery`, `show_effects`, `show_band`, `show_load` | `true` | Akkustand, Schatten-/Reflexionsspuren, P10–P90, Hausverbrauch im Diagramm |
 | `show_weather` | `true` | Wettersymbole über dem Diagramm |
-| `range` | `production` | `production` (eine Stunde um Sonnenauf- und -untergang), `day` (0–24 Uhr, Nacht gestaucht) oder `day_night` (der Tag und die kommende Nacht bis zur Produktion morgen, Nacht gestaucht); geplante Ladungen und Pausen in der Nacht werden nicht gestaucht |
+| `range` | `production` | `production` (eine Stunde um Sonnenauf- und -untergang), `day` (0–24 Uhr, Nacht gestaucht) oder `day_night` (der Tag und die kommende Nacht bis zur Produktion morgen, Nacht gestaucht) |
 | `y_axis` | `clear_sky` | Skala des Verlaufs: `clear_sky` (Leistung unter klarem Himmel heute, ohne Schatten), `peak` (Spitzenleistung der Anlage, das ganze Jahr dieselbe Skala) oder `auto` (höchster PV-Wert des Tages, ohne Linie für klaren Himmel). Der Hausverbrauch bestimmt die Skala nie; liegt er darüber, steht oben eine Marke mit seinem Wert |
 | `show_clear` | `true` | Klarer Himmel als gepunktete Linie im Diagramm (nicht bei `y_axis: auto`) |
 | `labels` | `icons` | `icons` (Symbole, die den Zustand zeigen) oder `text` (Namen, Akku-Prozent und Leistung) |

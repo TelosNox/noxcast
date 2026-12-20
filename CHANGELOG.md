@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.13.0b1] - 2026-12-20
+
 ### Added
 - Card: the time range *Day and the coming night* (`range: day_night`) runs on through the coming night until
   tomorrow's production starts, so planned grid charging and discharge pauses of the night and the level they lead to

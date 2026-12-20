@@ -220,7 +220,10 @@ def today_totals(data, consumers: dict, days: int, today: date, day_start: Calla
 
 
 def day_totals(data, days: int, today: date, day_start: Callable[[date], float]) -> list[dict]:
-    """Forecast PV energy per local day over the horizon, with clear-sky energy (without shade) and the P10-P90 band where known.
+    """Forecast PV energy per local day over the horizon, with clear-sky energy and the P10-P90 band where known.
+
+    clear_wh is clear sky with the learned shade: the weather card's bar says how sunny a day is, and shade is no
+    weather. clear_free_wh is clear sky without shade: the overview's days, where line, clouds and shade nest.
 
     Today counts its forecast too (past hours as they were forecast), not the expected curve, so the days
     stay comparable. A day needs almost all of its hours, so a horizon cut off mid-day does not show as a bad day.
@@ -242,9 +245,11 @@ def day_totals(data, days: int, today: date, day_start: Callable[[date], float])
         values = [v for t, v in data.forecast.get(TOTAL, {}).items() if a <= t < b]
         if len(values) < 20:
             continue
-        clear = sum(v for t, v in data.clear_free.get(TOTAL, {}).items() if a <= t < b)
+        clear = sum(v for t, v in data.clear.get(TOTAL, {}).items() if a <= t < b)
+        free = sum(v for t, v in data.clear_free.get(TOTAL, {}).items() if a <= t < b)
         p = band.get(offset) or band.get(str(offset))
         out.append({"date": day.isoformat(), "start": a, "wh": round(sum(values)), "clear_wh": round(clear) or None,
+                    "clear_free_wh": round(free) or None,
                     "p10": round(p[0] * 1000) if p else None, "p90": round(p[1] * 1000) if p else None,
                     "expected_wh": energy(data.expected.get(TOTAL, {}), a, b) if offset == 0 else None,
                     "morning_wh": energy(data.morning.get(TOTAL, {}), a, b) if offset == 0 else None})

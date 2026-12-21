@@ -1,3 +1,5 @@
 pytest-homeassistant-custom-component==0.13.371
+# Home Assistant pins it only in its package constraints, which pip ignores; 10.0 removed what the test plugin patches
+habluetooth==7.1.2
 pvlib
 pandas

@@ -1232,8 +1232,11 @@ the session is observed ("on at 14:00, median 9 h left").
   weekends; other states (an input_select "home office") become day types of their own, for the
   base profile, profiles, programs and sessions alike. Later: day types from the data itself, with the
   morning load deciding which type today is.
-- Outlier days (guests, outage, holiday without a sensor) are not detected yet; only the median keeps single such
-  days from bending the profiles. Detecting and excluding them, as for PV, is open.
+- Outlier days (guests, outage, holiday without a sensor) are not left out; the median per hour over six weeks keeps
+  single such days from bending the profiles. Tested and not pursued (December 2026, one household, 203 days):
+  leaving out days whose mean base load is below half or above twice a usual day of the same day type gave no gain
+  (remaining-day error 2.32 kWh without, 2.40 with, 2.31 for low days only) and hurt where a new level begins: the
+  first days of the air-conditioning season look like outliers until they are the majority (June 5.8 → 6.2 kWh).
 
 ### Forecast and battery simulation
 
@@ -1420,8 +1423,8 @@ Open, with a GitHub issue:
 Open, without an issue yet:
 
 - System swap: an array that moves to another system, and a change of wiring (see System swap).
-- Load: events found in the total load are not yet removed from the base profile or matched live; outlier days
-  are not detected; `surplus_only` consumers and day types from the data itself are not built.
+- Load: events found in the total load are not yet removed from the base profile or matched live;
+  `surplus_only` consumers and day types from the data itself are not built.
 - Per-module sensors as shade evidence.
 - Light model ideas for the hindcast: C5 and C8 (C6 is built, C7 is not pursued).
 

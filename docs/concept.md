@@ -1232,7 +1232,8 @@ the session is observed ("on at 14:00, median 9 h left").
   weekends; other states (an input_select "home office") become day types of their own, for the
   base profile, profiles, programs and sessions alike. Later: day types from the data itself, with the
   morning load deciding which type today is.
-- Outlier days (guests, outage, holiday without a sensor) are detected and excluded, as for PV.
+- Outlier days (guests, outage, holiday without a sensor) are not detected yet; only the median keeps single such
+  days from bending the profiles. Detecting and excluding them, as for PV, is open.
 
 ### Forecast and battery simulation
 
@@ -1402,17 +1403,28 @@ Done: temperature loss, the satellite filter and sky view, the geometry check, b
 (household -> system -> subsystem, with the Installation tab), power limits per sensor and per system (forecast cap,
 lower bounds in learning, suggestion from flat maxima, shared per phase, a three-phase device with a third on each), curtailment per system (full battery, charge power, load
 following without battery, the household feed-in limit), the accuracy archive of 400 days and the backtest
-scorecard. The open work is tracked in GitHub issues:
+scorecard. Also done: the explanations and outputs (#251: diagnostics without personal data, outputs for EVCC /
+Predbat / EMHASS, the state of charge for 48 h, 15-minute steps, the shading map's certainty, what the nightly
+learning changed, the deviation of a day split into weather, shade, limit and model), the battery forecast per
+independent system with fixed power, the feed-in split and limits per phase (#250), the system swap, the snow
+filter and the load forecast steps 1 to 6.
 
-1. **Explanations and outputs** (#251): diagnostics without personal data, outputs for EVCC / Predbat / EMHASS
-   and the state of charge for 48 h and 15-minute steps are built; open are the shading map
-   uncertainty, what the nightly learning changed, and the deviation of a day split into weather, shade, limit
-   and model.
-2. **Light model** (#249): C1, C2 and C3 were falsified on real data, and the cause of the low-sun error is still
-   open; C6 (the band's P10 / P90 as ranks) is built, C5, C7 and C8 follow on the hindcast.
-3. **Installation model, rest** (#250): battery forecast per independent system, balancing. Fixed power counts since 0.7.0 as a ceiling like the output limit (`systems.ceiling_groups`): a fixed cap without a battery, an outlet with one; the battery forecast still follows the house load.
-4. **Finer data** (#130, #248 E6): 5-minute statistics for the shading map and the cap on broken-cloud days, from
-   spring 2027 when the archive holds enough.
+Open, with a GitHub issue:
 
-The snow filter (#282) is built; its thresholds are unfitted physics and are checked on installations with real
-winters.
+1. **Finer data** (#130): 5-minute statistics for the shading map (stage 2), the hold-out of the clear-period
+   proofs and the cap on broken-cloud days (E6), from the end of February 2027 when the archive covers the sun
+   positions again.
+2. **Low-sun error** (#341): C1, C2 and C3 were falsified on real data (#249) and the cause is still open; the
+   remaining candidate is a sensor lag per array, measured from the same 5-minute archive.
+
+Open, without an issue yet:
+
+- System swap: an array that moves to another system, and a change of wiring (see System swap).
+- Load: events found in the total load are not yet removed from the base profile or matched live; outlier days
+  are not detected; `surplus_only` consumers and day types from the data itself are not built.
+- Per-module sensors as shade evidence.
+- Light model ideas for the hindcast: C5 and C8 (C6 is built, C7 is not pursued).
+
+Parked until there is data: balancing between batteries of one system (E5, needs an installation that has it), the
+extra loss of grid charging through an AC path (until it can be measured), and the snow filter's thresholds
+(unfitted physics, checked on installations with real winters).

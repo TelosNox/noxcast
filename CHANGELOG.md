@@ -7,6 +7,27 @@ breaking changes.
 
 ## Unreleased
 
+## [0.13.0] - 2026-12-22
+
+All changes since 0.12.0: the pre-releases 0.12.1b1 and 0.13.0b1 (their single steps are listed below). The card can
+show the coming night with planned grid charging and discharge pauses, and the clear-sky line of card and overview no
+longer includes the learned shade.
+
+### Added
+- Card: the time range *Day and the coming night* (`range: day_night`) runs on through the coming night until
+  tomorrow's production starts, so planned grid charging and discharge pauses of the night and the level they lead to
+  are in view. Today's PV stays the main part of the chart.
+
+### Changed
+- Card and overview: the clear-sky line, the top of the card's scale and the overview's clear-sky figures are now
+  clear sky without the learned shade. Before, they included the shade, so on a morning in shade the hatched shade
+  loss of the card could rise above the line. Now the gap from the line to the hatching is the clouds and the hatching
+  is the shade. The weather card's bar stays the share of clear sky with shade, so a cloudless day still fills it.
+
+### Fixed
+- Card: the values of house-load peaks above the scale no longer overlap each other, the moon of the night or the card
+  edge; a value without room stays in the tooltip.
+
 ## [0.13.0b1] - 2026-12-20
 
 ### Added

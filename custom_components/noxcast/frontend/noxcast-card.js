@@ -1158,7 +1158,7 @@ class NoxcastCard extends HTMLElement {
       ...(lossTotal >= 50 ? [fig(t.shade, `−${this._kwh(lossTotal)}`, "shade")] : []),
       fig(t.tomorrow, this._kwh(tomorrow))];
     el.innerHTML = `${this._weatherStrip(t0, t1, x, X0, X1, W)}<div class="chart">${svg}<div id="nx-tip" class="tip" hidden></div></div>${this._config.legend === false ? "" : this._legend({
-        actual: now > prodStart, loss: lossTotal > 1, band: !!bandPath, clear: showClear, load: hasLoad, deficit: hasLoad && dayH.some((h) => lv(h) > exp(h) + 1),
+        actual: measured.length > 0, loss: lossTotal > 1, band: !!bandPath, clear: showClear, load: hasLoad, deficit: hasLoad && dayH.some((h) => lv(h) > exp(h) + 1),
         bat: !!bat, lost: warned.lost, risk: warned.risk, charge: shown.charge, hold: shown.hold, bare: !!(planned && bare) })}${this._planLine(planned, now)}${gaps.length ? `<div class="plan"><span>${esc(t.noValues)}: ${esc(gaps.join(", "))}</span></div>` : ""}
       <div class="figs" style="grid-template-columns:1.25fr repeat(${figs.length - 1}, 1fr)">${figs.join("")}</div>`;
     const chart = el.querySelector(".chart");

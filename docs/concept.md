@@ -782,7 +782,11 @@ segment might better count only for sky view, reflection and facade.
   Curtailed or limited hours and hours without the actual value of every array are left out, and a day with one
   of them entirely; with a battery that removes mostly sunny days.
 - Today three ways: the forecast fixed at 06:00 (to see the day's deviation), the expected total
-  (measured hours + corrected rest) and the remaining energy. The intraday correction works on
+  (measured hours + corrected rest) and the remaining energy. What is shown as measured is never a forecast: a
+  sensor without a value counts as zero, the others still count, and the array is named. The expected total does the
+  same for past hours, except the hour just ended until its statistics exist (15 minutes) and when the statistics
+  cannot be read at all. The intraday correction, the archived actuals and learning use only hours in which every
+  sensor of the array has a value. The intraday correction works on
   clearness (output relative to the clear-sky output of the same hour): if the last three hours
   were clearer than forecast, the coming hours get fewer clouds, never more than a clear sky. An
   hour already forecast as sunny is not lifted. Half of the shift applies to the current hour,
@@ -975,7 +979,7 @@ segment might better count only for sky view, reflection and facade.
   flexible consumers configured in Noxcast the card shows their results instead of its own estimate)
   and the
   calendar day from sunrise to sunset on one time axis:
-  - PV on a fixed kW scale (installed peak power + 10 %, so a weak day shows as a low curve): the expectation pale, the part already past (= actual) solid, the forecast
+  - PV on a fixed kW scale (installed peak power + 10 %, so a weak day shows as a low curve): the expectation pale, the measured hours solid, the forecast
     as a dashed contour. Hours ahead follow the latest forecast; an hour keeps its value once it has
     begun, so a deviation stays visible instead of being replaced by the actual value. The shade
     loss is hatched below the potential without shade.

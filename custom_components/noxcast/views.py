@@ -134,18 +134,21 @@ def learned_dict(la: LearnedArray) -> dict:
 
 GAP_SHARE = 0.05            # of an array's forecast so far: less without a measurement is not worth a note
 GAP_MIN_H = 0.02            # hours at peak power: an inverter that wakes up late in a dull dawn is no fault
+GAP_DIM = 0.03              # share of peak power: in weaker hours an inverter may sleep, and a dull winter day has many
 
 
 def unmeasured(sub_id: str, arr, data) -> bool:
     """Whether measurements of the array are missing today in ended hours with a relevant forecast: a sensor without
-    values or without statistics. Its hours count only what was measured, so the figures need a note."""
-    if data.updated is None or data.day_start is None:
+    values or without statistics. Its hours count only what was measured, so the figures need a note. Statistics that
+    could not be read at all say nothing about the sensors."""
+    if data.updated is None or data.day_start is None or not data.readable:
         return False
     until = data.updated.timestamp() - STATISTICS_DELAY_S
     ended = {t: v for t, v in data.morning.get(sub_id, {}).items() if t >= data.day_start and t + 3600 <= until}
     have = data.actual.get(sub_id, {})
-    gap = sum(v for t, v in ended.items() if t not in have)
+    gap = sum(v for t, v in ended.items() if t not in have and v >= GAP_DIM * arr.geometry.peak_w)
     return gap > max(GAP_SHARE * sum(ended.values()), GAP_MIN_H * arr.geometry.peak_w)
+
 
 def today_arrays(arrays: dict, data, tomorrow_start: float, tomorrow_end: float,
                  day_start: float | None = None) -> list[dict]:
@@ -679,10 +682,10 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
 
 
 def day_pv(view: dict) -> Series:
-    """Measured PV of all arrays per hour of a day view, for the energy paths."""
+    """Measured PV of all arrays per hour of a day view, for the energy paths; today what the day view counts."""
     pv: Series = {}
     for arr in view["arrays"]:
-        actual = arr.get("actual") or {"t": [], "wh": []}
+        actual = arr.get("counted") or arr.get("actual") or {"t": [], "wh": []}
         for t, v in zip(actual["t"], actual["wh"], strict=True):
             pv[t] = pv.get(t, 0.0) + v
     return pv

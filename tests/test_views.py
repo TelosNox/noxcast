@@ -472,8 +472,20 @@ def test_a_failed_sensor_is_named_and_the_rest_still_counts():
     assert not views.unmeasured("wall", wall, d)
     d.updated = datetime.fromtimestamp(A + 16 * H + 1200, timezone.utc)
     assert views.unmeasured("wall", wall, d)
+    d.readable = False                                            # a failed database read is no failed sensor
+    assert not views.unmeasured("wall", wall, d)
+    d.readable = True
     d.morning["wall"] = {**curve, A + 15 * H: 5.0}
     assert not views.unmeasured("wall", wall, d)
+    # a dull winter day: an inverter asleep in several weak hours is no fault, although they add up
+    weak = 0.025 * wall.geometry.peak_w
+    d.morning["wall"], d.actual["wall"] = {t: weak for t in curve}, {A + 12 * H: weak}
+    assert not views.unmeasured("wall", wall, d)
+
+
+def test_the_energy_paths_take_what_the_day_view_counts():
+    one = {"t": [A], "wh": [5.0]}
+    assert views.day_pv({"arrays": [{"actual": {"t": [], "wh": []}, "counted": one}, {"actual": one}]}) == {A: 10.0}
 
 
 def test_recent_accuracy_counts_complete_days_as_the_accuracy_view():

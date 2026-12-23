@@ -10,18 +10,21 @@ breaking changes.
 ### Changed
 - *Expected today* (entities, overview, card and day page) counts past hours only as measured: an hour without a
   measurement counts as zero, no longer with its forecast. The forecast fills only the hours still ahead. After a
-  sensor outage the value is therefore lower than before.
+  sensor outage the value is therefore lower than before, and the deviation on the day page includes the outage. Only
+  the hour that just ended keeps its forecast for up to 15 minutes, until Home Assistant has its statistics, and all
+  past hours keep it if the statistics cannot be read at all.
 - When measurements of an array are missing today, overview, card and day page name the array.
 
 ### Fixed
 - Overview: the chart of today drew the forecast as *Actual* in hours without a measurement, while *So far* stayed
   empty. Now only what was measured is drawn and counted as actual, also when a sensor fails: *So far* and the curve
   both show the sum of the sensors that have values. The comparison with the morning forecast takes only the arrays
-  measured completely, so a failed sensor does not read as a dull day.
+  measured completely, so a failed sensor does not read as a dull day, and names the compared energy if it is less
+  than *So far*.
 - Card: *Actual* no longer shows "–" when only one array has no measurements, and the curve no longer bridges hours
-  that were not measured.
+  that were not measured. After production, the percentage takes only the arrays measured completely.
 - Day page: hours without a measurement are no longer drawn as measured, the running hour is drawn pale as expected,
-  and *So far* of an array counts the sensors that have values.
+  and *Actual so far*, the steps of an hour and the energy paths of today count the sensors that have values.
 
 ## [0.13.0] - 2026-12-22
 

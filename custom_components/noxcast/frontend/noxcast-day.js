@@ -770,8 +770,9 @@ class NoxcastDay extends HTMLElement {
         if (Math.abs(exp - level) >= 1) items.push(["corr", exp - level, "step"], ["expected", exp, "total"]);
       }
     }
-    const act = arrays.map((a) => at("actual", a)).filter((v) => v !== undefined);
-    if (act.length === arrays.length && (phase === "past" || h + HOUR <= now)) {
+    // today what the chart draws as measured, also from only some of the sensors
+    const act = arrays.map((a) => at(phase === "past" ? "actual" : "counted", a)).filter((v) => v !== undefined);
+    if (phase === "past" ? act.length === arrays.length : act.length && h + HOUR <= now) {
       if (phase === "past") items.push(...this._devItems(arrays, [String(h)], 1));
       items.push(["actual", act.reduce((a, v) => a + v, 0), "actual"]);
     }

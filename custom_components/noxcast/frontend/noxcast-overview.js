@@ -14,8 +14,8 @@ const OV_TEXT = {
   de: {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden", noEntry: "Noxcast ist noch nicht eingerichtet.",
     today: "Heute", expected: "Erwartet heute", sofar: "Bis jetzt", rest: "Rest heute", power: "Leistung jetzt",
-    morning: "Prognose am Morgen {v}", range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · Morgenprognose dafür {v} kWh",
-    noActual: "noch keine volle Stunde gemessen", noValues: "Messwerte fehlen: {n}", hourFc: "erwartet diese Stunde {v}", peak: "stärkste Stunde {t}",
+    morning: "Prognose am Morgen {v}", range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · Morgenprognose dafür {v} kWh", forecastPart: "davon verglichen {a} kWh · Morgenprognose dafür {v} kWh",
+    noActual: "noch keine Messwerte für heute", noValues: "Messwerte fehlen: {n}", hourFc: "erwartet diese Stunde {v}", peak: "stärkste Stunde {t}",
     asPlanned: "Wie vorhergesagt", sunnier: "Sonniger als vorhergesagt", dimmer: "Trüber als vorhergesagt",
     lForecast: "Prognose", lActual: "Ist", lExpected: "Erwartet", lBand: "Spanne (Wolken)", lClear: "Klarer Himmel", now: "jetzt",
     consumers: "Verbraucher planen", startNow: "Jetzt starten", wait: "Noch warten", noSurplus: "Kein Überschuss", shareNow: "PV-Anteil jetzt {p}",
@@ -38,8 +38,8 @@ const OV_TEXT = {
   en: {
     outdated: "Noxcast was updated – please reload the page", noEntry: "Noxcast is not set up yet.",
     today: "Today", expected: "Expected today", sofar: "So far", rest: "Rest of today", power: "Power now",
-    morning: "morning forecast {v}", range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · morning forecast for it {v} kWh",
-    noActual: "no full hour measured yet", noValues: "Measurements missing: {n}", hourFc: "expected this hour {v}", peak: "strongest hour {t}",
+    morning: "morning forecast {v}", range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · morning forecast for it {v} kWh", forecastPart: "{a} kWh of it compared · morning forecast for that {v} kWh",
+    noActual: "no measurements for today yet", noValues: "Measurements missing: {n}", hourFc: "expected this hour {v}", peak: "strongest hour {t}",
     asPlanned: "As forecast", sunnier: "Sunnier than forecast", dimmer: "Duller than forecast",
     lForecast: "Forecast", lActual: "Actual", lExpected: "Expected", lBand: "Range (clouds)", lClear: "Clear sky", now: "now",
     consumers: "Plan consumers", startNow: "Start now", wait: "Better wait", noSurplus: "No surplus", shareNow: "PV share now {p}",
@@ -206,9 +206,10 @@ class NoxcastOverview extends HTMLElement {
     const act = done.reduce((s, h) => s + h.ja, 0), fc = done.reduce((s, h) => s + h.jf, 0);
     const gaps = d.unmeasured || [];
     this._set("s-sofar-gap", gaps.length ? esc(fill(t.noValues, { n: gaps.join(", ") })) : "");
-    this._set("s-sofar", measured.length ? `${k2(measured.reduce((s, h) => s + h.act, 0))} <span class="muted unit">kWh</span>` : "–");
+    const all = measured.reduce((s, h) => s + h.act, 0);
+    this._set("s-sofar", measured.length ? `${k2(all)} <span class="muted unit">kWh</span>` : "–");
     const dev = fc > 0 ? act / fc - 1 : null;
-    this._set("s-sofar-sub", !measured.length ? (gaps.length ? "" : esc(t.noActual)) : !done.length ? "" : `${esc(fill(t.forecastFor, { t: this._hm(done[done.length - 1].ts + 3600), v: k(fc) }))}${dev !== null ? ` · <span class="${dev >= 0 ? "good" : "warn"}">${dev >= 0 ? "+" : "−"}${num(Math.abs(dev) * 100, this._lang)} %</span>` : ""}`);
+    this._set("s-sofar-sub", !measured.length ? (gaps.length ? "" : esc(t.noActual)) : !done.length ? "" : `${esc(all - act >= 50 ? fill(t.forecastPart, { a: k(act), v: k(fc) }) : fill(t.forecastFor, { t: this._hm(done[done.length - 1].ts + 3600), v: k(fc) }))}${dev !== null ? ` · <span class="${dev >= 0 ? "good" : "warn"}">${dev >= 0 ? "+" : "−"}${num(Math.abs(dev) * 100, this._lang)} %</span>` : ""}`);
     this._set("s-pill", dev === null || fc < 200 ? "" : Math.abs(dev) <= PLAN_BAND ? `<span class="pill good">${t.asPlanned}</span>`
       : dev > 0 ? `<span class="pill good">${t.sunnier}</span>` : `<span class="pill warn">${t.dimmer}</span>`);
     // the hour now and the strongest hour of the expected curve

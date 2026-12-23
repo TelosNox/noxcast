@@ -56,8 +56,8 @@ class NoxcastData:
     actual: dict[str, Series] = field(default_factory=dict)   # today's measured hours per array
     measured: dict[str, float | None] = field(default_factory=dict)  # today's measured Wh per array until now (measured_wh)
     running: dict[str, tuple[float, float, float]] = field(default_factory=dict)  # the running hour (today_actual)
-    # the same two for display: a sensor without a value counts as nothing, where actual and running drop the array
     readable: bool = True                    # today's statistics could be read; if not, nothing is known about gaps
+    # actual and running for display: a sensor without a value counts as nothing, where those two drop the array
     counted: dict[str, Series] = field(default_factory=dict)
     counted_running: dict[str, tuple[float, float, float]] = field(default_factory=dict)
     weather: list[WeatherHour] = field(default_factory=list)              # weather hours from today on

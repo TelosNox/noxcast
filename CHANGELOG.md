@@ -7,6 +7,11 @@ breaking changes.
 
 ## Unreleased
 
+## [0.14.0] - 2026-12-23
+
+What Noxcast shows as measured is now always measured, also when a sensor fails: the forecast no longer fills gaps, the
+sensors that still work keep counting, and the array with missing measurements is named.
+
 ### Changed
 - *Expected today* (entities, overview, card and day page) counts past hours only as measured: an hour without a
   measurement counts as zero, no longer with its forecast. The forecast fills only the hours still ahead. After a

@@ -184,7 +184,8 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
     limit, which the intraday correction treats like curtailed hours; full: per array today's hour starts with a
     battery full that may curtail it, treated the same; lead: the weather source's hours before local midnight,
     whose snow may still lie (model.snow_cover); counted: actual and running from every sensor that has values
-    (today_actual without complete), only shown, default the same as actual and running. Returns (data, the new Today, the forecast per model and array).
+    (today_actual without complete), for what is shown and for the past hours of the expectation; None if the
+    statistics could not be read. Returns (data, the new Today, the forecast per model and array).
 
     Everything up to the published values works on the uncapped forecast, so the intraday correction and the
     band vary the clouds; the cap comes last (curtailment.cap_group) and the uncapped values stay in data.uncapped.
@@ -232,7 +233,8 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
 
     result.actual, result.weather = actual, weather
     result.running = {sid: r for sid, r in running.items() if sid in arrays}
-    seen, seen_running = counted if counted is not None else (actual, running)
+    known = counted is not None
+    seen, seen_running = counted if known else (actual, running)
     result.counted = seen
     result.counted_running = {sid: r for sid, r in seen_running.items() if sid in arrays}
     result.measured = {sid: measured_wh(seen.get(sid, {}), seen_running.get(sid), day_start, ts_now) for sid in arrays}
@@ -256,11 +258,13 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
         cut = curtailed | (limited or {}).get(sub_id, set()) | (full or {}).get(sub_id, set())
         shift = clearness_shift(day, actual.get(sub_id, {}), clear, ts_now, arr.geometry.peak_w, partial, cut)
         result.correction[sub_id] = None if shift is None else round(shift, 3)
-        result.expected[sub_id] = expected_hours(day, actual.get(sub_id, {}), clear, ts_now, shift)
+        result.expected[sub_id] = expected_hours(day, seen.get(sub_id, {}), clear, ts_now, shift, known)
         corrected = {t: v for t, v in result.expected[sub_id].items() if t > ts_now}
         today.held[sub_id] = held_forecast(before.held.get(sub_id) or result.morning[sub_id], corrected, ts_now,
                                            day_start)
         result.held[sub_id] = today.held[sub_id]
+        # hours without a complete measurement say nothing about the weather, so nothing about the size of the effects
+        cut = cut | {t for t in day if t + 3600 <= ts_now and t not in actual.get(sub_id, {})}
         result.effects[sub_id] = day_effects(site, arr.geometry, learned.get(sub_id), weather, day,
                                              result.expected[sub_id], day_start, day_end, clear_weather,
                                              today.held[sub_id], cut, result.clear_free[sub_id])
@@ -275,7 +279,7 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
         return hours[t]
 
     if inst is not None:
-        capped_shapes = _cap(result, alt, profile, arrays, inst, actual, ts_now)
+        capped_shapes = _cap(result, alt, profile, arrays, inst, seen, ts_now)
     for name in ("forecast", "morning", "expected"):
         series = getattr(result, name)
         capped = capped_shapes.get(name, {})

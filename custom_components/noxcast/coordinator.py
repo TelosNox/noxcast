@@ -1669,9 +1669,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             self._weather_retry()
             self._weather_retry = None
 
-    async def _async_today_actual(self, day_start: float, now: float) -> tuple[tuple, tuple]:
+    async def _async_today_actual(self, day_start: float, now: float) -> tuple[tuple, tuple | None]:
         """Today's measured hours per array and the running hour (see forecasting.today_actual), twice: from complete
-        sums for the correction and the archive, and from every sensor that has values for display."""
+        sums for the correction and the archive, and from every sensor that has values for
+        display (None if the statistics could not be read)."""
         sensor_ids = sorted({s for a in self.arrays.values() for s in a.sensors})
         hour_now = now - now % 3600
         try:
@@ -1683,7 +1684,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                                                    "mean", "5minute")
         except Exception as err:  # noqa: BLE001 – without measurements there is simply no correction
             _LOGGER.debug("Today's statistics unavailable: %s", err)
-            return ({}, {}), ({}, {})
+            return ({}, {}), None
         return tuple(fc.today_actual(self.arrays, power, recent, self._factors, day_start, now, complete)
                      for complete in (True, False))
 

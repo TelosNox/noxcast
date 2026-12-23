@@ -68,13 +68,20 @@ def test_a_failed_sensor_adds_nothing_for_display_and_drops_the_hour_for_the_cor
     hours, running = fc.today_actual(arrays, hourly, recent, factors, DAY_START, now, complete=False)
     assert hours == {"a": {DAY_START + 10 * 3600: 400.0}, "b": {}}
     assert running == {"a": (DAY_START + 12 * 3600, 0.6, 4 / 12)}
-    # shown as measured, while the expectation of the hour stays the forecast
+    # the expectation takes past hours as measured, without a measurement as nothing, and the forecast only ahead
     at = DAY + timedelta(hours=12)
     plain = fc.pv(SITE, ARRAYS, {}, weather(), {}, fc.Today(), {}, {}, at, at, DAY_START, DAY_END)[0]
     shown = fc.pv(SITE, ARRAYS, {}, weather(), {}, fc.Today(), {}, {}, at, at, DAY_START, DAY_END,
                   counted=({"a": {DAY_START + 10 * 3600: 400.0}}, {}))[0]
     assert shown.measured["a"] == 400.0 and plain.measured["a"] is None
-    assert shown.expected == plain.expected and shown.actual == {}
+    past = {t: v for t, v in shown.expected["a"].items() if t + 3600 <= at.timestamp()}
+    last = DAY_START + 11 * 3600                    # its statistics may still be on their way
+    assert past.pop(last) == plain.forecast["a"][last] and past.pop(DAY_START + 10 * 3600) == 400.0
+    assert set(past.values()) == {0.0}
+    ahead = lambda d: {t: v for t, v in d.expected["a"].items() if t + 3600 > at.timestamp()}  # noqa: E731
+    assert ahead(shown) == ahead(plain)
+    # statistics that could not be read leave open what was measured: the forecast stays
+    assert plain.expected["a"][DAY_START + 9 * 3600] == plain.forecast["a"][DAY_START + 9 * 3600] and shown.actual == {}
 
 
 def test_measured_energy_counts_only_measurements():

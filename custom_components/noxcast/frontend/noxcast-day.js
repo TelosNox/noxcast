@@ -7,7 +7,7 @@ const DAY_TEXT = {
   de: {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden",
     today: "Heute", yesterday: "Gestern", tomorrow: "Morgen", prev: "Tag zurück", next: "Tag vor",
-    dayAhead: "Prognose Vortag", morning: "Prognose 6 Uhr", expected: "Erwartung", actual: "Ist", forecast: "Prognose",
+    noValues: "Messwerte fehlen", dayAhead: "Prognose Vortag", morning: "Prognose 6 Uhr", expected: "Erwartung", actual: "Ist", forecast: "Prognose",
     held: "Prognose laufend", deviation: "Abweichung", peak: "Spitze", band: "Spanne P10–P90", now: "jetzt",
     groups: "Gruppen", share: "Anteil", correction: "Korrektur",
     devHint: (kwh, pct) => `${kwh} kWh daneben, ${pct} % des Ertrags bei klarem Himmel. Die Farbe richtet sich danach, nicht nach der Richtung: ab 10 % gelb, ab 25 % rot.`, noData: "Für diesen Tag liegen keine Daten vor.",
@@ -58,7 +58,7 @@ const DAY_TEXT = {
   en: {
     outdated: "Noxcast was updated – please reload the page",
     today: "Today", yesterday: "Yesterday", tomorrow: "Tomorrow", prev: "Previous day", next: "Next day",
-    dayAhead: "Day-ahead forecast", morning: "Forecast 6 am", expected: "Expected", actual: "Actual", forecast: "Forecast",
+    noValues: "Measurements missing", dayAhead: "Day-ahead forecast", morning: "Forecast 6 am", expected: "Expected", actual: "Actual", forecast: "Forecast",
     held: "Running forecast", deviation: "Deviation", peak: "Peak", band: "Range P10–P90", now: "now",
     groups: "Groups", share: "Share", correction: "Correction",
     devHint: (kwh, pct) => `${kwh} kWh off, ${pct} % of the clear-sky yield. The colour follows this, not the direction: yellow from 10 %, red from 25 %.`, noData: "No data for this day.",
@@ -182,7 +182,8 @@ class NoxcastDay extends HTMLElement {
     return d.end <= d.now ? "past" : d.start > d.now ? "future" : "today";
   }
 
-  // the main series of an array: actual where measured, expectation (today) or forecast for the rest
+  // the main series of an array: actual where measured, expectation (today: past hours without a measurement count as
+  // zero) or forecast for the rest
   _main(arr) {
     const now = this._data.now, out = new Map();
     const actual = new Map(tsRows(arr.actual, "wh"));
@@ -207,12 +208,12 @@ class NoxcastDay extends HTMLElement {
     return rows.length ? rows.reduce((s, [, v]) => s + v, 0) : null;
   }
 
-  // clip rectangles [from, to, measured] over the chart: today only the ended hours with an actual value of the array
-  // are drawn as measured, every other hour of the main series is an expectation
+  // clip rectangles [from, to, measured] over the chart: today only the ended hours with a measurement of the array
+  // are drawn as measured, every other hour of the main series is an expectation (an ended one without is at zero)
   _parts(arr, h0, h1) {
     const phase = this._phase, now = this._data.now;
     if (phase !== "today") return [[h0, h1, phase === "past"]];
-    const actual = new Set(tsRows(arr.actual, "wh").map(([t]) => t)), out = [];
+    const actual = new Set(tsRows(arr.counted, "wh").map(([t]) => t)), out = [];
     for (let h = h0; h < h1; h += HOUR) {
       const m = h + HOUR <= now && actual.has(h), prev = out[out.length - 1];
       if (prev && prev[2] === m) prev[1] = h + HOUR; else out.push([h, h + HOUR, m]);
@@ -285,6 +286,7 @@ class NoxcastDay extends HTMLElement {
     let peakT = null, peak = 0;
     for (const [h, v] of totals) if (v > peak) { peak = v; peakT = h; }
     const band = tsRows(e.band, "p10", "p90");
+    const gaps = e.arrays.filter((a) => a.unmeasured).map((a) => a.name);
     const figs = [[mainLabel, `${this._kwh(main, 2)} ${t.kwh}`]];
     if (ref > 0 && phase !== "future") {
       // only arrays with a reference count: a new array without a day-ahead forecast is no miss
@@ -299,7 +301,7 @@ class NoxcastDay extends HTMLElement {
       figs.push([t.band, `${this._kwh(done + lo)}–${this._kwh(done + hi)} ${t.kwh}`]);
     }
     if (peakT !== null) figs.push([t.peak, `${this._num(peak / 1000, 2)} kW <span class="muted small">${this._hm(peakT)}</span>`]);
-    return `<section class="card pad"><div class="figs">${figs.map(([k, v]) => `<div class="fig"><span class="muted small">${k}</span><span class="big">${v}</span></div>`).join("")}</div></section>`;
+    return `<section class="card pad"><div class="figs">${figs.map(([k, v]) => `<div class="fig"><span class="muted small">${k}</span><span class="big">${v}</span></div>`).join("")}</div>${gaps.length ? `<p class="help">${t.noValues}: ${esc(gaps.join(", "))}</p>` : ""}</section>`;
   }
 
   _chartCard(e) {

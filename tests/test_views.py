@@ -267,7 +267,7 @@ def test_day_view_of_today_merges_archive_and_current_data():
                           A, A + 86400, A + 12.5 * H)
     roof, wall = view["arrays"]
     assert list(roof) == ["id", "name", "peak_w", "steps", "steps_from", "efficiency", "day_ahead", "actual", "forecast", "morning",
-                          "held", "expected", "counted", "correction", "periods"]
+                          "held", "expected", "counted", "unmeasured", "correction", "periods"]
     none = {"t": [], "wh": []}
     assert roof["day_ahead"] == {"t": [A + 4 * H, A + 5 * H, A + 12 * H], "wh": [9.0, 9.0, 9.0]} and wall["day_ahead"] == none
     assert roof["actual"] == {"t": [A + 10 * H], "wh": [200.0]} and wall["actual"] == none

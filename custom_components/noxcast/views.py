@@ -34,6 +34,7 @@ from . import explain
 from . import plan as pl
 from .const import (TOTAL, Series, CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_CAPACITY, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
                     CONF_MIN_SOC, CONF_MIN_SOC_ENTITY, CONF_RESERVE, CONF_SOC_SENSOR, START_SHARE_DEFAULT)
+from .intraday import STATISTICS_DELAY_S
 from .model import MIN_CLEAR_HOURS, LearnedArray, clearsky_weather, facade_cells
 from .model import certainty as model_certainty
 from .solar import Site
@@ -133,7 +134,6 @@ def learned_dict(la: LearnedArray) -> dict:
 
 GAP_SHARE = 0.05            # of an array's forecast so far: less without a measurement is not worth a note
 GAP_MIN_H = 0.02            # hours at peak power: an inverter that wakes up late in a dull dawn is no fault
-GAP_DELAY_S = 900           # statistics of the hour just ended may still be on their way
 
 
 def unmeasured(sub_id: str, arr, data) -> bool:
@@ -141,7 +141,7 @@ def unmeasured(sub_id: str, arr, data) -> bool:
     values or without statistics. Its hours count only what was measured, so the figures need a note."""
     if data.updated is None or data.day_start is None:
         return False
-    until = data.updated.timestamp() - GAP_DELAY_S
+    until = data.updated.timestamp() - STATISTICS_DELAY_S
     ended = {t: v for t, v in data.morning.get(sub_id, {}).items() if t >= data.day_start and t + 3600 <= until}
     have = data.actual.get(sub_id, {})
     gap = sum(v for t, v in ended.items() if t not in have)
@@ -665,6 +665,7 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
                 # only hours all sensors of the array have; "counted" takes the sensors that have a value
                 entry["actual"] = series(data.actual.get(sid, {}), a, b)
                 entry["counted"] = series(data.counted.get(sid, {}), a, b)
+                entry["unmeasured"] = unmeasured(sid, arr, data)
                 entry["correction"] = data.correction.get(sid)
                 entry["periods"] = (data.effects.get(sid) or {}).get("periods", [])
         out.append(entry)

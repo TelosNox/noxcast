@@ -8,7 +8,10 @@ breaking changes.
 ## Unreleased
 
 ### Changed
-- When measurements of an array are missing today, overview and card name the array.
+- *Expected today* (entities, overview, card and day page) counts past hours only as measured: an hour without a
+  measurement counts as zero, no longer with its forecast. The forecast fills only the hours still ahead. After a
+  sensor outage the value is therefore lower than before.
+- When measurements of an array are missing today, overview, card and day page name the array.
 
 ### Fixed
 - Overview: the chart of today drew the forecast as *Actual* in hours without a measurement, while *So far* stayed
@@ -17,8 +20,8 @@ breaking changes.
   measured completely, so a failed sensor does not read as a dull day.
 - Card: *Actual* no longer shows "–" when only one array has no measurements, and the curve no longer bridges hours
   that were not measured.
-- Day page: hours without a measurement and the running hour are drawn pale as expected, no longer as measured, and
-  *So far* of an array counts the sensors that have values.
+- Day page: hours without a measurement are no longer drawn as measured, the running hour is drawn pale as expected,
+  and *So far* of an array counts the sensors that have values.
 
 ## [0.13.0] - 2026-12-22
 

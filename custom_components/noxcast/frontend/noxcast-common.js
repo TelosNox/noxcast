@@ -6,7 +6,7 @@
 
 // payload schema the scripts read (WS_SCHEMA_VERSION in const.py): another one means the integration was updated
 // while this page was open, and the script asks for a reload instead of misreading the data
-export const WS_SCHEMA = 9;
+export const WS_SCHEMA = 10;
 
 // a websocket request that gives up: one lost while the connection was rebuilt never answers
 export function ask(hass, msg, timeoutMs = 20000) {
@@ -93,3 +93,27 @@ export function hourStops(hours, lit, H = 3600) {
 }
 // one series along those stops: [ts, value], zero at the edges of production
 export const hourCurve = (stops, f) => stops.map(([ts, h]) => [ts, h === null ? 0 : f(h) || 0]);
+
+// The measured part of a day as runs of [ts, power] points: rows [hour, value] of the ended hours that were measured,
+// ascending, and the running hour {start, w, share}. An hour without a measurement ends the run, so it is never
+// bridged as if it had been measured; at such an edge the hour's mean holds until its boundary, at the edges of
+// production (from, to) the curve is at zero, as in hourStops.
+export function measuredRuns(rows, running, from, to, H = 3600) {
+  const runs = [];
+  let cur = null, last = null;
+  const open = (h, v) => runs.push(cur = [[h, h === from ? 0 : v]]);
+  const close = () => { if (cur) cur.push([last[0] + H, last[0] + H === to ? 0 : last[1]]); cur = null; };
+  for (const [h, v] of rows) {
+    if (h < from || h >= to) continue;
+    if (cur && h !== last[0] + H) close();
+    if (!cur) open(h, v);
+    cur.push([h + H / 2, v]);
+    last = [h, v];
+  }
+  if (running && running.start >= from && running.start < to) {
+    if (cur && running.start !== last[0] + H) close();
+    if (!cur) open(running.start, running.w);
+    cur.push([running.start + running.share * H / 2, running.w]);
+  } else close();
+  return runs;
+}

@@ -7,6 +7,19 @@ breaking changes.
 
 ## Unreleased
 
+### Changed
+- When measurements of an array are missing today, overview and card name the array.
+
+### Fixed
+- Overview: the chart of today drew the forecast as *Actual* in hours without a measurement, while *So far* stayed
+  empty. Now only what was measured is drawn and counted as actual, also when a sensor fails: *So far* and the curve
+  both show the sum of the sensors that have values. The comparison with the morning forecast takes only the arrays
+  measured completely, so a failed sensor does not read as a dull day.
+- Card: *Actual* no longer shows "–" when only one array has no measurements, and the curve no longer bridges hours
+  that were not measured.
+- Day page: hours without a measurement and the running hour are drawn pale as expected, no longer as measured, and
+  *So far* of an array counts the sensors that have values.
+
 ## [0.13.0] - 2026-12-22
 
 All changes since 0.12.0: the pre-releases 0.12.1b1 and 0.13.0b1 (their single steps are listed below). The card can

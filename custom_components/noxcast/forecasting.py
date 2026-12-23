@@ -20,7 +20,7 @@ from .explain import hour_steps
 from .const import MORNING_HOUR, TOTAL, Series
 from .effects import day_effects, unshaded
 from .intraday import Partial, clearness_shift, expected_hours, held_forecast
-from .learning import ArrayConfig, ConsumerConfig, highest, scaled_sum
+from .learning import ArrayConfig, ConsumerConfig, counted_sum, highest, scaled_sum
 from .installation import Installation
 from .model import SUBSTEPS, ArrayGeometry, LearnedArray, WeatherHour, clearsky_profile, clearsky_weather, forecast, snow_cover
 from .solar import Site
@@ -56,6 +56,9 @@ class NoxcastData:
     actual: dict[str, Series] = field(default_factory=dict)   # today's measured hours per array
     measured: dict[str, float | None] = field(default_factory=dict)  # today's measured Wh per array until now (measured_wh)
     running: dict[str, tuple[float, float, float]] = field(default_factory=dict)  # the running hour (today_actual)
+    # the same two for display: a sensor without a value counts as nothing, where actual and running drop the array
+    counted: dict[str, Series] = field(default_factory=dict)
+    counted_running: dict[str, tuple[float, float, float]] = field(default_factory=dict)
     weather: list[WeatherHour] = field(default_factory=list)              # weather hours from today on
     outlook: list[WeatherHour] = field(default_factory=list)              # the same for a week: the weather entity
     # the weather source's hours before local midnight (sources.SNOW_LEAD_DAYS): snow that fell then may still lie today
@@ -107,20 +110,23 @@ class Today:
 
 def today_actual(arrays: dict[str, ArrayConfig], hourly: dict[str, dict[float, float | None]],
                  recent: dict[str, dict[float, float | None]], factors: dict[str, float], day_start: float,
-                 now: float) -> tuple[dict[str, Series], dict[str, tuple[float, float, float]]]:
+                 now: float, complete: bool = True) -> tuple[dict[str, Series], dict[str, tuple[float, float, float]]]:
     """Measured mean power (W = Wh) of today's hours per array, and the running hour.
 
     hourly: hourly means since midnight; recent: 5-minute means since the start of the previous hour.
     Hourly statistics are compiled a few minutes after each hour; the hour just ended and the running
     hour therefore come from 5-minute statistics. Returns (hours, running) with
     running = (hour start, mean power of the measured part, measured share).
+    complete: only periods every sensor of the array has a value for (learning.scaled_sum); without it, the sum of
+    the sensors that have one (learning.counted_sum), for display.
     """
+    total = scaled_sum if complete else counted_sum
     hour_now = now - now % 3600
     hours: dict[str, Series] = {}
     running: dict[str, tuple[float, float, float]] = {}
     for sub_id, arr in arrays.items():
-        measured = scaled_sum(hourly, arr.sensors, factors)
-        slots = scaled_sum(recent, arr.sensors, factors)
+        measured = total(hourly, arr.sensors, factors)
+        slots = total(recent, arr.sensors, factors)
         prev = hour_now - 3600
         done = [v for t, v in slots.items() if prev <= t < hour_now]
         if prev >= day_start and prev not in measured and len(done) >= RECENT_MIN_SLOTS_HOUR:
@@ -168,7 +174,7 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
        running: dict[str, tuple[float, float, float]], now: datetime, local_now: datetime, day_start: float,
        day_end: float, curtailed: set[float] | frozenset[float] = frozenset(), inst: Installation | None = None,
        limited: dict[str, set[float]] | None = None, full: dict[str, set[float]] | None = None,
-       lead: list[WeatherHour] = ()) -> tuple[NoxcastData, Today, dict[str, dict[str, Series]]]:
+       lead: list[WeatherHour] = (), counted: tuple | None = None) -> tuple[NoxcastData, Today, dict[str, dict[str, Series]]]:
     """PV forecast per array and in total: weather forecast, morning fix, clear sky, today's expected hours.
 
     weather: hours from local midnight to the horizon; models: each weather model on its own (for the
@@ -177,7 +183,8 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
     installation, whose fixed limits cap the forecast last; limited: per array today's hour starts at its fixed
     limit, which the intraday correction treats like curtailed hours; full: per array today's hour starts with a
     battery full that may curtail it, treated the same; lead: the weather source's hours before local midnight,
-    whose snow may still lie (model.snow_cover). Returns (data, the new Today, the forecast per model and array).
+    whose snow may still lie (model.snow_cover); counted: actual and running from every sensor that has values
+    (today_actual without complete), only shown, default the same as actual and running. Returns (data, the new Today, the forecast per model and array).
 
     Everything up to the published values works on the uncapped forecast, so the intraday correction and the
     band vary the clouds; the cap comes last (curtailment.cap_group) and the uncapped values stay in data.uncapped.
@@ -225,7 +232,10 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
 
     result.actual, result.weather = actual, weather
     result.running = {sid: r for sid, r in running.items() if sid in arrays}
-    result.measured = {sid: measured_wh(actual.get(sid, {}), running.get(sid), day_start, ts_now) for sid in arrays}
+    seen, seen_running = counted if counted is not None else (actual, running)
+    result.counted = seen
+    result.counted_running = {sid: r for sid, r in seen_running.items() if sid in arrays}
+    result.measured = {sid: measured_wh(seen.get(sid, {}), seen_running.get(sid), day_start, ts_now) for sid in arrays}
     temps = {w.start: w.temp for w in weather}
     clear_weather = [clearsky_weather(site, t, temps.get(t))
                      for t in sorted(result.forecast.get(next(iter(arrays), None), {}))]

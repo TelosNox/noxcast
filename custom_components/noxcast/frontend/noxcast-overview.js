@@ -5,7 +5,7 @@
 // then every part is a slot that is written only when its content changed, and the live figures (PV power,
 // state of charge, rest of today) are text nodes set from the Home Assistant states. A new answer is fetched when
 // Noxcast's own sensor of the rest of today changes (Noxcast computed anew) and every few minutes besides.
-const { WS_SCHEMA, ask, errorText, esc, escId, kwh, num, hm, power, powerParts, hourCurve, hourStops, smooth, smoothPath, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, errorText, esc, escId, kwh, num, hm, power, powerParts, hourCurve, hourStops, measuredRuns, smooth, smoothPath, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const RELOAD_MS = 5 * 60000;
 const PLAN_BAND = 0.1;          // "as forecast" while the measured hours so far are this close to their morning forecast
@@ -15,7 +15,7 @@ const OV_TEXT = {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden", noEntry: "Noxcast ist noch nicht eingerichtet.",
     today: "Heute", expected: "Erwartet heute", sofar: "Bis jetzt", rest: "Rest heute", power: "Leistung jetzt",
     morning: "Prognose am Morgen {v}", range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · Morgenprognose dafür {v} kWh",
-    noActual: "noch keine volle Stunde gemessen", hourFc: "erwartet diese Stunde {v}", peak: "stärkste Stunde {t}",
+    noActual: "noch keine volle Stunde gemessen", noValues: "Messwerte fehlen: {n}", hourFc: "erwartet diese Stunde {v}", peak: "stärkste Stunde {t}",
     asPlanned: "Wie vorhergesagt", sunnier: "Sonniger als vorhergesagt", dimmer: "Trüber als vorhergesagt",
     lForecast: "Prognose", lActual: "Ist", lExpected: "Erwartet", lBand: "Spanne (Wolken)", lClear: "Klarer Himmel", now: "jetzt",
     consumers: "Verbraucher planen", startNow: "Jetzt starten", wait: "Noch warten", noSurplus: "Kein Überschuss", shareNow: "PV-Anteil jetzt {p}",
@@ -39,7 +39,7 @@ const OV_TEXT = {
     outdated: "Noxcast was updated – please reload the page", noEntry: "Noxcast is not set up yet.",
     today: "Today", expected: "Expected today", sofar: "So far", rest: "Rest of today", power: "Power now",
     morning: "morning forecast {v}", range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · morning forecast for it {v} kWh",
-    noActual: "no full hour measured yet", hourFc: "expected this hour {v}", peak: "strongest hour {t}",
+    noActual: "no full hour measured yet", noValues: "Measurements missing: {n}", hourFc: "expected this hour {v}", peak: "strongest hour {t}",
     asPlanned: "As forecast", sunnier: "Sunnier than forecast", dimmer: "Duller than forecast",
     lForecast: "Forecast", lActual: "Actual", lExpected: "Expected", lBand: "Range (clouds)", lClear: "Clear sky", now: "now",
     consumers: "Plan consumers", startNow: "Start now", wait: "Better wait", noSurplus: "No surplus", shareNow: "PV share now {p}",
@@ -144,7 +144,7 @@ class NoxcastOverview extends HTMLElement {
         <div class="head"><h3>${t.today}</h3><span id="s-pill"></span></div>
         <div class="figs">
           <div class="fig"><span class="muted small">${t.expected}</span><span class="big" id="s-exp"></span><span class="muted small" id="s-exp-sub"></span></div>
-          <div class="fig"><span class="muted small">${t.sofar}</span><span class="big" id="s-sofar"></span><span class="muted small" id="s-sofar-sub"></span></div>
+          <div class="fig"><span class="muted small">${t.sofar}</span><span class="big" id="s-sofar"></span><span class="muted small" id="s-sofar-sub"></span><span class="warn small" id="s-sofar-gap"></span></div>
           <div class="fig"><span class="muted small">${t.rest}</span><span class="big"><span id="l-rest">–</span> <span class="muted unit">kWh</span></span><span class="muted small" id="l-rest-sub"></span></div>
           <div class="fig"><span class="muted small">${t.power}</span><span class="big"><span id="l-power">–</span> <span class="muted unit" id="l-power-unit">kW</span></span><span class="muted small" id="s-power-sub"></span></div>
         </div>
@@ -185,8 +185,8 @@ class NoxcastOverview extends HTMLElement {
   _fill() {
     if (!this.shadowRoot.getElementById("ov")) return;
     const d = this._data, t = this._t;
-    const hours = tsRows(d.today, "forecast", "morning", "expected", "actual", "clear", "p10", "p90")
-      .map(([ts, fc, mo, ex, act, clear, p10, p90]) => ({ ts, fc, mo, ex, act, clear, p10, p90 }));
+    const hours = tsRows(d.today, "forecast", "morning", "expected", "actual", "clear", "p10", "p90", "judged", "judged_forecast")
+      .map(([ts, fc, mo, ex, act, clear, p10, p90, ja, jf]) => ({ ts, fc, mo, ex, act, clear, p10, p90, ja, jf }));
     this._hours = hours;
     const today = this._today();
     // expected today, with the morning forecast, the range and clear sky
@@ -199,13 +199,16 @@ class NoxcastOverview extends HTMLElement {
     this._set("s-exp-sub", esc(sub.join(" · ")));
     // so far: the measured full hours against the morning forecast, the reference the day is judged by; the
     // latest forecast follows the measured hours and would call nearly every day "as forecast". The headline counts
-    // every measured hour; the comparison only those with a morning value (an array added later has none early on)
-    const measured = hours.filter((h) => h.act != null && h.fc != null);
-    const done = measured.filter((h) => h.mo != null);
-    const act = done.reduce((s, h) => s + h.act, 0), fc = done.reduce((s, h) => s + h.mo, 0);
+    // everything measured; the comparison only arrays measured completely in the hour and with a morning value (an
+    // array added later has none early on), so a failed sensor does not read as a dull day
+    const measured = hours.filter((h) => h.act != null);
+    const done = measured.filter((h) => h.jf != null);
+    const act = done.reduce((s, h) => s + h.ja, 0), fc = done.reduce((s, h) => s + h.jf, 0);
+    const gaps = d.unmeasured || [];
+    this._set("s-sofar-gap", gaps.length ? esc(fill(t.noValues, { n: gaps.join(", ") })) : "");
     this._set("s-sofar", measured.length ? `${k2(measured.reduce((s, h) => s + h.act, 0))} <span class="muted unit">kWh</span>` : "–");
     const dev = fc > 0 ? act / fc - 1 : null;
-    this._set("s-sofar-sub", !measured.length ? esc(t.noActual) : !done.length ? "" : `${esc(fill(t.forecastFor, { t: this._hm(done[done.length - 1].ts + 3600), v: k(fc) }))}${dev !== null ? ` · <span class="${dev >= 0 ? "good" : "warn"}">${dev >= 0 ? "+" : "−"}${num(Math.abs(dev) * 100, this._lang)} %</span>` : ""}`);
+    this._set("s-sofar-sub", !measured.length ? (gaps.length ? "" : esc(t.noActual)) : !done.length ? "" : `${esc(fill(t.forecastFor, { t: this._hm(done[done.length - 1].ts + 3600), v: k(fc) }))}${dev !== null ? ` · <span class="${dev >= 0 ? "good" : "warn"}">${dev >= 0 ? "+" : "−"}${num(Math.abs(dev) * 100, this._lang)} %</span>` : ""}`);
     this._set("s-pill", dev === null || fc < 200 ? "" : Math.abs(dev) <= PLAN_BAND ? `<span class="pill good">${t.asPlanned}</span>`
       : dev > 0 ? `<span class="pill good">${t.sunnier}</span>` : `<span class="pill warn">${t.dimmer}</span>`);
     // the hour now and the strongest hour of the expected curve
@@ -292,8 +295,8 @@ class NoxcastOverview extends HTMLElement {
     // production edges at zero, as in the card and the day page: the curves rise from the axis at the start of the
     // first producing hour and return to it at the end of the last; clear sky has its own, wider edges
     const byTs = new Map(shown.map((h) => [h.ts, h])), at = (key) => (ts) => byTs.get(ts)[key];
-    const pv = (h) => h.act ?? h.ex ?? h.fc ?? 0;
-    const pvStops = hourStops(shown.map((h) => h.ts), (ts) => pv(byTs.get(ts)) > 1 || (byTs.get(ts).fc || 0) > 1);
+    const pv = (h) => h.ex ?? h.fc ?? 0;
+    const pvStops = hourStops(shown.map((h) => h.ts), (ts) => pv(byTs.get(ts)) > 1 || (byTs.get(ts).act || 0) > 1 || (byTs.get(ts).fc || 0) > 1);
     // an hour without a value of the series is left out, not drawn as zero
     const curve = (stops, f) => { const p = hourCurve(stops.filter(([, h]) => h === null || f(h) != null), f); return p.some(([, v]) => v > 0) ? p : []; };
     const clear = curve(hourStops(shown.map((h) => h.ts), (ts) => (byTs.get(ts).clear || 0) > 1), at("clear"));
@@ -303,15 +306,15 @@ class NoxcastOverview extends HTMLElement {
       const lo = xy(band.map((h) => [mid(h), h.p10])).reverse();
       svg += `<path d="${line(band.map((h) => [mid(h), h.p90]))} L${lo[0][0].toFixed(1)},${lo[0][1].toFixed(1)}${smooth(lo)} Z" class="bandarea"/>`;
     }
-    // PV as one area: measured hours, then the expectation for the rest; solid until now, pale after it
+    // PV: the expectation of the whole day pale, and only what was measured solid on top
     const day = curve(pvStops, (ts) => pv(byTs.get(ts)));
-    if (day.length) {
-      const d = line(day), base = `L${x(day[day.length - 1][0]).toFixed(1)},${y(0).toFixed(1)} L${x(day[0][0]).toFixed(1)},${y(0).toFixed(1)} Z`;
-      const cut = Math.max(0, Math.min(W, x(nowTs))).toFixed(1);
-      svg = `<defs><linearGradient id="ov-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5A524" stop-opacity=".95"/><stop offset="1" stop-color="#FF6A3D" stop-opacity=".55"/></linearGradient>
-        <clipPath id="ov-past"><rect x="0" y="0" width="${cut}" height="${H}"/></clipPath><clipPath id="ov-rest"><rect x="${cut}" y="0" width="${W}" height="${H}"/></clipPath></defs>${svg}`;
-      svg += `<path d="${d} ${base}" fill="url(#ov-area)" clip-path="url(#ov-past)"/><path d="${d} ${base}" class="rest" clip-path="url(#ov-rest)"/>`;
-      svg += `<path d="${d}" class="edge" clip-path="url(#ov-past)"/>`;
+    const area = (p) => `${line(p)} L${x(p[p.length - 1][0]).toFixed(1)},${y(0).toFixed(1)} L${x(p[0][0]).toFixed(1)},${y(0).toFixed(1)} Z`;
+    if (day.length) svg += `<path d="${area(day)}" class="rest"/>`;
+    const edges = pvStops.filter(([, h]) => h !== null);
+    if (edges.length) {
+      const runs = measuredRuns(shown.filter((h) => h.act != null).map((h) => [h.ts, h.act]), this._data.running, edges[0][1], edges[edges.length - 1][1] + 3600);
+      svg = `<defs><linearGradient id="ov-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5A524" stop-opacity=".95"/><stop offset="1" stop-color="#FF6A3D" stop-opacity=".55"/></linearGradient></defs>${svg}`;
+      for (const p of runs) svg += `<path d="${area(p)}" fill="url(#ov-area)"/><path d="${line(p)}" class="edge"/>`;
     }
     const fc = curve(pvStops, at("fc"));
     if (fc.length > 1) svg += `<path d="${line(fc)}" class="fc"/>`;

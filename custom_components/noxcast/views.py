@@ -131,6 +131,22 @@ def learned_dict(la: LearnedArray) -> dict:
 
 # ---------------------------------------------------------------- noxcast/today (day card)
 
+GAP_SHARE = 0.05            # of an array's forecast so far: less without a measurement is not worth a note
+GAP_MIN_H = 0.02            # hours at peak power: an inverter that wakes up late in a dull dawn is no fault
+GAP_DELAY_S = 900           # statistics of the hour just ended may still be on their way
+
+
+def unmeasured(sub_id: str, arr, data) -> bool:
+    """Whether measurements of the array are missing today in ended hours with a relevant forecast: a sensor without
+    values or without statistics. Its hours count only what was measured, so the figures need a note."""
+    if data.updated is None or data.day_start is None:
+        return False
+    until = data.updated.timestamp() - GAP_DELAY_S
+    ended = {t: v for t, v in data.morning.get(sub_id, {}).items() if t >= data.day_start and t + 3600 <= until}
+    have = data.actual.get(sub_id, {})
+    gap = sum(v for t, v in ended.items() if t not in have)
+    return gap > max(GAP_SHARE * sum(ended.values()), GAP_MIN_H * arr.geometry.peak_w)
+
 def today_arrays(arrays: dict, data, tomorrow_start: float, tomorrow_end: float,
                  day_start: float | None = None) -> list[dict]:
     """Per array: expected, held and morning forecast per hour, effects, tomorrow, and the energy measured so far.
@@ -157,10 +173,12 @@ def today_arrays(arrays: dict, data, tomorrow_start: float, tomorrow_end: float,
             "periods": effects.get("periods", []),
             "tomorrow_wh": round(sum(tomorrow.values())),
             "measured_wh": None if measured is None else round(measured, 1),
-            # what the card draws as measured: today's measured hours and the measured part of the running hour
-            "actual": series(data.actual.get(sub_id, {}) if same_day else {}),
+            # what the card draws as measured: today's measured hours and the measured part of the running hour, from
+            # the sensors that have values
+            "unmeasured": same_day and unmeasured(sub_id, arr, data),
+            "actual": series(data.counted.get(sub_id, {}) if same_day else {}),
             "running": {"start": run[0], "w": round(run[1], 1), "share": round(run[2], 3)}
-            if same_day and (run := data.running.get(sub_id)) else None,
+            if same_day and (run := data.counted_running.get(sub_id)) else None,
             "updated": data.updated.isoformat() if data.updated else None,
         })
     return out
@@ -644,7 +662,9 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
                 entry["morning"] = series(data.morning.get(sid, {}), a, b)
                 entry["held"] = series(data.held.get(sid, {}), a, b)
                 entry["expected"] = series(data.expected.get(sid, {}), a, b)
+                # only hours all sensors of the array have; "counted" takes the sensors that have a value
                 entry["actual"] = series(data.actual.get(sid, {}), a, b)
+                entry["counted"] = series(data.counted.get(sid, {}), a, b)
                 entry["correction"] = data.correction.get(sid)
                 entry["periods"] = (data.effects.get(sid) or {}).get("periods", [])
         out.append(entry)
@@ -688,9 +708,22 @@ def _total(per_array: dict[str, Series], ids: list[str]) -> Series:
 
 def overview_today(arrays: dict, data, a: float, b: float) -> dict:
     """Today's total per hour in [a, b): latest forecast (held once the hour began), the morning forecast, expected
-    (actual + corrected rest), measured, clear sky without shade and the P10 / P90 band; None where a series has no value for the hour."""
+    (actual + corrected rest), measured, clear sky without shade and the P10 / P90 band; None where a series has no value for the hour.
+
+    actual is what the sensors with a value measured, never a forecast: a failed sensor adds nothing. The hour is judged
+    by judged / judged_forecast, measurement and morning forecast of only the arrays measured completely, so an
+    outage does not read as a dull day."""
     ids = list(arrays)
-    held, actual, morning = _total(data.held, ids), _total(data.actual, ids), _total(data.morning, ids)
+    held, morning = _total(data.held, ids), _total(data.morning, ids)
+    actual: Series = {}
+    judged: dict[float, tuple[float, float]] = {}
+    for sid in ids:
+        for t, v in data.counted.get(sid, {}).items():
+            actual[t] = actual.get(t, 0.0) + v
+        for t, v in data.actual.get(sid, {}).items():
+            if (fixed := data.morning.get(sid, {}).get(t)) is not None:
+                act, fore = judged.get(t, (0.0, 0.0))
+                judged[t] = (act + v, fore + fixed)
     expected, clear = data.expected.get(TOTAL, {}), data.clear_free.get(TOTAL, {})
     band = (data.band or {}).get("hours", {})
 
@@ -698,8 +731,17 @@ def overview_today(arrays: dict, data, a: float, b: float) -> dict:
         return None if v is None else round(v, 1)
     hours = sorted(t for t in set(held) | set(expected) if a <= t < b)
     return columns(((t, r(held.get(t)), r(morning.get(t)), r(expected.get(t)), r(actual.get(t)), r(clear.get(t)),
-                     r(band[t][0]) if t in band else None, r(band[t][1]) if t in band else None) for t in hours),
-                   "forecast", "morning", "expected", "actual", "clear", "p10", "p90")
+                     r(band[t][0]) if t in band else None, r(band[t][1]) if t in band else None,
+                     *(map(r, judged[t]) if t in judged else (None, None))) for t in hours),
+                   "forecast", "morning", "expected", "actual", "clear", "p10", "p90", "judged", "judged_forecast")
+
+
+def overview_running(data) -> dict | None:
+    """The measured part of the running hour, summed over the arrays that have one: start, mean power, share."""
+    runs = list(data.counted_running.values())
+    if not runs:
+        return None
+    return {"start": runs[0][0], "w": round(sum(r[1] for r in runs), 1), "share": round(min(r[2] for r in runs), 3)}
 
 
 def recent_accuracy(archive: dict, arrays: dict, today: date, span: int = ACCURACY_DAYS) -> dict:
@@ -764,8 +806,12 @@ def overview_entry(arrays: dict, data, consumers: dict, days: int, today: date, 
     """
     a, b = day_start(today), day_start(today + timedelta(days=1))
     out: dict[str, Any] = {"today": overview_today(arrays, data, a, b) if data is not None else None,
-                           "day_end": b, "days": [], "battery": None, "load": None}
+                           "day_end": b, "days": [], "battery": None, "load": None, "running": None, "unmeasured": []}
     if data is not None:
+        # data of another day (its midnight run has not finished yet) has nothing measured today
+        if data.day_start == a:
+            out["running"] = overview_running(data)
+            out["unmeasured"] = [arr.name for sid, arr in arrays.items() if unmeasured(sid, arr, data)]
         totals = today_totals(data, consumers, days, today, day_start)
         out.update(days=totals["days"], battery=totals.get("battery"), load=totals.get("load"))
     out["consumers"] = overview_consumers(consumers, data.plan if data is not None else {})

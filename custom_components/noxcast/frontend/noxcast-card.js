@@ -27,12 +27,12 @@
 // font_scale: 1                        # text size, 0.8 to 1.6; all options are also in the visual editor
 // Tapping a figure opens the more-info dialog of its entity. With several entities behind it (PV arrays and
 // sensors, battery level and power) it first lists them with their current values.
-const { WS_SCHEMA, ask, errorText, esc, hm, kwh, power, smooth: curve, smoothPath: line, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, errorText, esc, hm, kwh, measuredRuns, power, smooth: curve, smoothPath: line, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const TEXT = {
   de: { pv: "PV", home: "Haus", grid: "Netz", battery: "Akku", tomorrow: "morgen", shade: "Schatten",
     full: "voll", load: "Hauslast", soc: "Akku-Ladestand", lost: "Schattenverlust",
-    noData: "Noch keine Noxcast-Daten", kwh: "kWh", actual: "Ist", expected: "erwartet", morning: "Prognose",
+    noData: "Noch keine Noxcast-Daten", noValues: "Messwerte fehlen", kwh: "kWh", actual: "Ist", expected: "erwartet", morning: "Prognose",
     import: "Bezug", export: "Einspeisung",
     plan: { from: "Plan aus", charge: "Netzladen", hold: "Entladepause", to: "auf", gridIn: "Netz → Akku", bare: "ohne Plan",
       off: { unavailable: "Plan nicht verfügbar: Prognose ohne Plan", invalid: "Plan nicht lesbar (siehe Reparaturen): Prognose ohne Plan",
@@ -42,7 +42,7 @@ const TEXT = {
       risk: "voll bei mehr Sonne" } },
   en: { pv: "PV", home: "Home", grid: "Grid", battery: "Battery", tomorrow: "tomorrow", shade: "shade",
     full: "full", load: "House load", soc: "Battery level", lost: "Lost to shade",
-    noData: "No Noxcast data yet", kwh: "kWh", actual: "Actual", expected: "expected", morning: "forecast",
+    noData: "No Noxcast data yet", noValues: "Measurements missing", kwh: "kWh", actual: "Actual", expected: "expected", morning: "forecast",
     import: "Import", export: "Export",
     plan: { from: "Plan from", charge: "Grid charging", hold: "Discharge pause", to: "to", gridIn: "Grid → battery", bare: "without plan",
       off: { unavailable: "Plan unavailable: forecast without plan", invalid: "Plan cannot be read (see Repairs): forecast without plan",
@@ -882,9 +882,8 @@ class NoxcastCard extends HTMLElement {
     const segs = whole ? [[t0, pS, NIGHT_W], [pS, pE, 1], [pE, t1, NIGHT_W]] : [[t0, t1, 1]];
     const span = segs.reduce((a, [a0, a1, w]) => a + (a1 - a0) * w, 0);
     const x = (ts) => X0 + segs.reduce((a, [a0, a1, w]) => a + (Math.max(a0, Math.min(a1, ts)) - a0) * w, 0) / span * (X1 - X0);
-    // measured per hour, summed over the groups (drawn below only where every group has a value)
-    const actM = new Map(), actN = new Map();
-    for (const a of arrays) for (const [h, v] of tsRows(a.actual, "wh")) { actM.set(h, (actM.get(h) || 0) + v); actN.set(h, (actN.get(h) || 0) + 1); }
+    // measured per hour, summed over the groups that have a value: a failed sensor adds nothing
+    const actM = sum("actual");
     // clear-sky output of all groups without their learned shade, so forecast plus shade loss stays below it; for a
     // day without it (an older Noxcast) the scale falls back to the day's values
     const hasClear = pvH.some((h) => clr(h) > 1);
@@ -906,16 +905,13 @@ class NoxcastCard extends HTMLElement {
     const y = (p) => Hp - 2 - Math.min(p, ymax) / ymax * (Hp - 16);
     const pts = (f) => [[x(prodStart), y(0)], ...pvH.map((h) => [x(h + H / 2), y(f(h))]), [x(prodEnd), y(0)]];
     const fill = (p) => `${line(p)} L${p[p.length - 1][0].toFixed(1)},${(Hp - 2).toFixed(1)} L${p[0][0].toFixed(1)},${(Hp - 2).toFixed(1)} Z`;
-    // measured: ended hours every group has a measurement for, and the measured part of the running hour at its
+    // measured: ended hours with a measurement, and the measured part of the running hour at its
     // middle; the solid area ends there instead of reaching towards the running hour's expected value
-    const act = (h) => (h + H <= now && actN.get(h) === arrays.length ? actM.get(h) : null);
-    const runs = arrays.map((a) => a.running);
-    const run = runs.every((r) => r && r.start === runs[0].start) ? runs : null;
-    const measuredPts = [[x(prodStart), y(0)], ...pvH.filter((h) => act(h) !== null).map((h) => [x(h + H / 2), y(act(h))])];
-    if (run && run[0].start >= prodStart && run[0].start < prodEnd) {
-      const share = Math.min(...run.map((r) => r.share));
-      measuredPts.push([x(run[0].start + share * H / 2), y(run.reduce((a, r) => a + r.w, 0))]);
-    } else if (pvH.length && act(pvH[pvH.length - 1]) !== null) measuredPts.push([x(prodEnd), y(0)]);
+    const act = (h) => (h + H <= now && actM.has(h) ? actM.get(h) : null);
+    const runs = arrays.map((a) => a.running).filter(Boolean);
+    const running = runs.length ? { start: runs[0].start, w: runW, share: Math.min(...runs.map((r) => r.share)) } : null;
+    const measured = measuredRuns(pvH.filter((h) => act(h) !== null).map((h) => [h, act(h)]), running, prodStart, prodEnd)
+      .map((p) => p.map(([ts, v]) => [x(ts), y(v)]));
     const between = (hi, lo) => { const a = pts(hi), b = pts(lo).reverse(); return `${line(a)} L${b[0][0].toFixed(1)},${b[0][1].toFixed(1)}${curve(b)} Z`; };
     const nowX = now > t0 && now < t1 ? x(now) : null;
 
@@ -977,7 +973,7 @@ class NoxcastCard extends HTMLElement {
       ${lossTotal > 1 ? `<path d="${between(potential, fc)}" fill="url(#nx-shade)"></path>
         <path d="${line(pts(potential))}" fill="none" stroke="${P.shade}" stroke-width="1" stroke-opacity=".6"></path>` : ""}
       <path d="${fill(pts(exp))}" fill="url(#nx-exp)"></path><path d="${line(pts(exp))}" fill="none" stroke="${P.pv}" stroke-width="1.2"></path>
-      ${measuredPts.length > 1 ? `<path d="${fill(measuredPts)}" fill="url(#nx-pv)" clip-path="url(#nx-past)"></path><path d="${line(measuredPts)}" fill="none" stroke="${P.pvHot}" stroke-width="1.6" clip-path="url(#nx-past)"></path>` : ""}
+      ${measured.map((p) => `<path d="${fill(p)}" fill="url(#nx-pv)" clip-path="url(#nx-past)"></path><path d="${line(p)}" fill="none" stroke="${P.pvHot}" stroke-width="1.6" clip-path="url(#nx-past)"></path>`).join("")}
       ${bandPath ? `<path d="${bandPath}" fill="${P.pv}" fill-opacity=".2" stroke="${P.pvDark}" stroke-opacity=".45" stroke-width=".8" stroke-dasharray="2 2"></path>` : ""}
       ${showClear ? `<path d="${line(pts(clr))}" fill="none" stroke="var(--secondary-text-color)" stroke-width="1" stroke-dasharray="1.5 3" stroke-linecap="round" stroke-opacity=".8"></path>` : ""}
       ${hasLoad ? `<clipPath id="nx-above"><path d="${line(pts(exp))} L${x(t1).toFixed(1)},${Hp} L${x(t1).toFixed(1)},0 L${x(t0).toFixed(1)},0 L${x(t0).toFixed(1)},${Hp} Z"></path></clipPath>
@@ -1143,13 +1139,17 @@ class NoxcastCard extends HTMLElement {
     // the numbers of the day
     const after = now >= prodEnd;
     // measured energy only: the expected value of the running hour is a forecast and would count energy
-    // before the modules deliver any; null when a group has no measurement (shown as –, not as 0)
-    const ist = arrays.some((arr) => arr.measured_wh == null) ? null : arrays.reduce((a, arr) => a + arr.measured_wh, 0);
+    // before the modules deliver any; null without any measurement (shown as –, not as 0)
+    const ist = arrays.every((arr) => arr.measured_wh == null) ? null : arrays.reduce((a, arr) => a + (arr.measured_wh || 0), 0);
     const istText = ist === null ? "–" : this._kwh(ist, 2);
     const expected = todayH.reduce((a, h) => a + exp(h), 0);
     const morning = todayH.reduce((a, h) => a + (mornM.get(h) || 0), 0);
     const tomorrow = arrays.reduce((a, arr) => a + arr.tomorrow_wh, 0);
-    const dev = morning > 0 && ist !== null ? Math.round((ist / morning - 1) * 100) : null;
+    // the day is judged by the groups measured completely, so a failed sensor does not read as a dull day
+    const judged = arrays.filter((arr) => arr.measured_wh != null && !arr.unmeasured);
+    const judgedFc = judged.reduce((a, arr) => a + tsRows(arr.morning, "wh").reduce((s, [h, v]) => s + (h >= dayT0 && h < dayT1 ? v : 0), 0), 0);
+    const dev = judgedFc > 0 ? Math.round((judged.reduce((a, arr) => a + arr.measured_wh, 0) / judgedFc - 1) * 100) : null;
+    const gaps = arrays.filter((arr) => arr.unmeasured).map((arr) => arr.name);
     // after production the day is done: the actual against the morning forecast; before, also the expectation
     const fig = (label, value, cls = "") => `<div class="fg ${cls}"><span class="fl">${label}</span><span class="fv">${value}</span></div>`;
     const figs = [fig(t.actual, `${istText}<small> ${t.kwh}</small>`, "hero"),
@@ -1159,7 +1159,7 @@ class NoxcastCard extends HTMLElement {
       fig(t.tomorrow, this._kwh(tomorrow))];
     el.innerHTML = `${this._weatherStrip(t0, t1, x, X0, X1, W)}<div class="chart">${svg}<div id="nx-tip" class="tip" hidden></div></div>${this._config.legend === false ? "" : this._legend({
         actual: now > prodStart, loss: lossTotal > 1, band: !!bandPath, clear: showClear, load: hasLoad, deficit: hasLoad && dayH.some((h) => lv(h) > exp(h) + 1),
-        bat: !!bat, lost: warned.lost, risk: warned.risk, charge: shown.charge, hold: shown.hold, bare: !!(planned && bare) })}${this._planLine(planned, now)}
+        bat: !!bat, lost: warned.lost, risk: warned.risk, charge: shown.charge, hold: shown.hold, bare: !!(planned && bare) })}${this._planLine(planned, now)}${gaps.length ? `<div class="plan"><span>${esc(t.noValues)}: ${esc(gaps.join(", "))}</span></div>` : ""}
       <div class="figs" style="grid-template-columns:1.25fr repeat(${figs.length - 1}, 1fr)">${figs.join("")}</div>`;
     const chart = el.querySelector(".chart");
     chart.addEventListener("pointermove", (ev) => this._tip(ev));

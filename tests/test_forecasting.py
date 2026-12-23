@@ -1,5 +1,6 @@
 """Hourly forecast pipeline: today's measurements, morning fix, totals, held values, load, band, battery, plan."""
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from conftest import load
 
@@ -55,6 +56,32 @@ def test_today_actual_takes_the_just_ended_and_running_hour_from_5_minute_values
     hours, running = fc.today_actual({"a": ARRAYS["a"]}, hourly, recent, {"pv1": 1.0}, DAY_START, now)
     assert hours["a"] == {DAY_START + 10 * 3600: 400.0, DAY_START + 11 * 3600: 500.0}
     assert running["a"] == (DAY_START + 12 * 3600, 600.0, 4 / 12)
+
+
+def test_a_failed_sensor_adds_nothing_for_display_and_drops_the_hour_for_the_correction():
+    now = DAY_START + 12 * 3600 + 20 * 60
+    arrays = {"a": SimpleNamespace(sensors=("pv1", "pv2")), "b": SimpleNamespace(sensors=("pv3",))}
+    hourly = {"pv1": {DAY_START + 10 * 3600: 400.0}, "pv2": {DAY_START + 10 * 3600: None}}
+    recent = {"pv1": {DAY_START + 12 * 3600 + i * 300: 0.6 for i in range(4)}}
+    factors = {"pv1": 1.0}
+    assert fc.today_actual(arrays, hourly, recent, factors, DAY_START, now) == ({"a": {}, "b": {}}, {})
+    hours, running = fc.today_actual(arrays, hourly, recent, factors, DAY_START, now, complete=False)
+    assert hours == {"a": {DAY_START + 10 * 3600: 400.0}, "b": {}}
+    assert running == {"a": (DAY_START + 12 * 3600, 0.6, 4 / 12)}
+    # the expectation takes past hours as measured, without a measurement as nothing, and the forecast only ahead
+    at = DAY + timedelta(hours=12)
+    plain = fc.pv(SITE, ARRAYS, {}, weather(), {}, fc.Today(), {}, {}, at, at, DAY_START, DAY_END)[0]
+    shown = fc.pv(SITE, ARRAYS, {}, weather(), {}, fc.Today(), {}, {}, at, at, DAY_START, DAY_END,
+                  counted=({"a": {DAY_START + 10 * 3600: 400.0}}, {}))[0]
+    assert shown.measured["a"] == 400.0 and plain.measured["a"] is None
+    past = {t: v for t, v in shown.expected["a"].items() if t + 3600 <= at.timestamp()}
+    last = DAY_START + 11 * 3600                    # its statistics may still be on their way
+    assert past.pop(last) == plain.forecast["a"][last] and past.pop(DAY_START + 10 * 3600) == 400.0
+    assert set(past.values()) == {0.0}
+    ahead = lambda d: {t: v for t, v in d.expected["a"].items() if t + 3600 > at.timestamp()}  # noqa: E731
+    assert ahead(shown) == ahead(plain)
+    # statistics that could not be read leave open what was measured: the forecast stays
+    assert plain.expected["a"][DAY_START + 9 * 3600] == plain.forecast["a"][DAY_START + 9 * 3600] and shown.actual == {}
 
 
 def test_measured_energy_counts_only_measurements():

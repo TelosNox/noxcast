@@ -179,6 +179,18 @@ def scaled_sum(stats: dict[str, dict[float, float | None]], sensors: tuple[str, 
                        for s in sensors])
 
 
+def counted_sum(stats: dict[str, dict[float, float | None]], sensors: tuple[str, ...] | list[str],
+                factors: dict[str, float]) -> Series:
+    """As scaled_sum, but a sensor without a value counts as nothing instead of dropping the period: what was
+    measured, for display only. Learning and the correction need complete sums, or an outage reads as shade."""
+    out: Series = {}
+    for s in sensors:
+        for t, v in stats.get(s, {}).items():
+            if v is not None:
+                out[t] = out.get(t, 0.0) + v * factors.get(s, 1.0)
+    return out
+
+
 def spans(arr: ArrayConfig) -> list[tuple[ArrayConfig, float | None, float | None]]:
     """The array as it was in each segment and as it is since the last swap: (the array with that span's sensors and
     limits, start, end), None = open. Without a swap the array itself, unbounded."""

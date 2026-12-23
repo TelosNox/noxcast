@@ -1669,9 +1669,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             self._weather_retry()
             self._weather_retry = None
 
-    async def _async_today_actual(self, day_start: float, now: float
-                                  ) -> tuple[dict[str, Series], dict[str, tuple[float, float, float]]]:
-        """Today's measured hours per array and the running hour (see forecasting.today_actual)."""
+    async def _async_today_actual(self, day_start: float, now: float) -> tuple[tuple, tuple | None]:
+        """Today's measured hours per array and the running hour (see forecasting.today_actual), twice: from complete
+        sums for the correction and the archive, and from every sensor that has values for
+        display (None if the statistics could not be read)."""
         sensor_ids = sorted({s for a in self.arrays.values() for s in a.sensors})
         hour_now = now - now % 3600
         try:
@@ -1683,8 +1684,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                                                    "mean", "5minute")
         except Exception as err:  # noqa: BLE001 – without measurements there is simply no correction
             _LOGGER.debug("Today's statistics unavailable: %s", err)
-            return {}, {}
-        return fc.today_actual(self.arrays, power, recent, self._factors, day_start, now)
+            return ({}, {}), None
+        return tuple(fc.today_actual(self.arrays, power, recent, self._factors, day_start, now, complete)
+                     for complete in (True, False))
 
     async def _async_grid_low(self, installation: inst.Installation, start: datetime, period: str = "hour"
                               ) -> dict[float, float]:
@@ -1887,13 +1889,13 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
 
         now = utc_now.timestamp()
         await self._async_record_limits(now)
-        actual, running = await self._async_today_actual(day_start, now)
+        (actual, running), counted = await self._async_today_actual(day_start, now)
         curtailed = await self._async_curtailed(day_start, now)
         limited = await self._async_limited(day_start, now)
         learned = dict(self.learned)        # the same model for the forecast and its archived steps
         result, self._today, alt_forecasts = await self.hass.async_add_executor_job(
             fc.pv, self.site, self.arrays, learned, weather, models, self._today, actual, running, utc_now,
-            local_now, day_start, day_end, frozenset(), self.installation, limited, curtailed, lead)
+            local_now, day_start, day_end, frozenset(), self.installation, limited, curtailed, lead, counted)
         result.updated, result.weather_fetched = utc_now, dt_util.utc_from_timestamp(fetched)
         result.outlook = outlook
 

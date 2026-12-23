@@ -39,7 +39,7 @@ def data(**kw) -> object:
         forecast={None: dict(hours), "roof": dict(hours)}, clear={None: {t: v * 1.2 for t, v in hours.items()}},
         clear_free={None: {t: v * 1.5 for t, v in hours.items()}},
         morning={"roof": {A + 12 * H: 300.04}}, expected={"roof": {A + 12 * H: 310.06}, None: {A + 12 * H: 310.0}},
-        held={"roof": {A + 12 * H: 305.0}}, actual={"roof": {A + 10 * H: 200.0}}, measured={"roof": 200.04}, correction={"roof": 0.05},
+        held={"roof": {A + 12 * H: 305.0}}, actual={"roof": {A + 10 * H: 200.0}}, counted={"roof": {A + 10 * H: 200.0}}, measured={"roof": 200.04}, correction={"roof": 0.05},
         effects={"roof": {"loss": {A + 9 * H: 12.34}, "gain": {}, "periods": [{"kind": "shade"}]}},
         updated=datetime(2026, 7, 1, 10, tzinfo=timezone.utc), day_start=A,
         band={"hours": {A + 12 * H: (250.04, 350.06)}, "days": {"1": (2.0, 5.0)}},
@@ -84,7 +84,7 @@ def test_today_arrays_and_totals():
     assert out[1]["tomorrow_wh"] == 0
     assert roof["measured_wh"] == 200.0 and out[1]["measured_wh"] is None
     assert roof["actual"] == {"t": [A + 10 * H], "wh": [200.0]} and roof["running"] is None
-    d.running = {"roof": (A + 11 * H, 123.456, 4 / 12)}
+    d.counted_running = {"roof": (A + 11 * H, 123.456, 4 / 12)}
     assert views.today_arrays(arrays(), d, A + 86400, A + 2 * 86400, A)[0]["running"] == {"start": A + 11 * H, "w": 123.5, "share": 0.333}
     # data of another day (its midnight run not done yet) measures nothing for the day the card shows
     other_day = views.today_arrays(arrays(), d, A + 86400, A + 2 * 86400, A + 86400)[0]
@@ -267,7 +267,7 @@ def test_day_view_of_today_merges_archive_and_current_data():
                           A, A + 86400, A + 12.5 * H)
     roof, wall = view["arrays"]
     assert list(roof) == ["id", "name", "peak_w", "steps", "steps_from", "efficiency", "day_ahead", "actual", "forecast", "morning",
-                          "held", "expected", "correction", "periods"]
+                          "held", "expected", "counted", "unmeasured", "correction", "periods"]
     none = {"t": [], "wh": []}
     assert roof["day_ahead"] == {"t": [A + 4 * H, A + 5 * H, A + 12 * H], "wh": [9.0, 9.0, 9.0]} and wall["day_ahead"] == none
     assert roof["actual"] == {"t": [A + 10 * H], "wh": [200.0]} and wall["actual"] == none
@@ -442,14 +442,38 @@ def _archive_day(day: date, fc: float, act: float | None, hours: int = 24, curta
 def test_overview_today_sums_the_arrays_hour_by_hour():
     d = data(held={"roof": {A + 11 * H: 100.04, A + 12 * H: 200.0}, "wall": {A + 11 * H: 50.0, A + 12 * H: 60.0}},
              actual={"roof": {A + 11 * H: 90.0}, "wall": {A + 11 * H: 40.0, A + 12 * H: 1.0}},  # 12 h: roof not measured
+             counted={"roof": {A + 11 * H: 90.0, A + 12 * H: 7.0}, "wall": {A + 11 * H: 40.0, A + 12 * H: 1.0}},  # only in part
              expected={None: {A + 12 * H: 270.0, A + 30 * H: 1.0}},
              morning={"roof": {A + 11 * H: 300.0, A + 12 * H: 310.0}, "wall": {A + 11 * H: 100.0}})  # 12 h: wall not fixed
     out = views.overview_today(arrays(), d, A, A + 86400)
     assert out["t"] == [A + 11 * H, A + 12 * H]                          # tomorrow's expected hour is not today
-    assert out["forecast"] == [150.0, 260.0] and out["actual"] == [130.0, None] and out["expected"] == [None, 270.0]
+    assert out["forecast"] == [150.0, 260.0] and out["actual"] == [130.0, 8.0] and out["expected"] == [None, 270.0]
     assert out["morning"] == [400.0, None]
+    assert out["judged"] == [130.0, None] and out["judged_forecast"] == [400.0, None]   # complete and with a morning value
     assert out["clear"] == [round(d.clear_free[None][A + 11 * H], 1), round(d.clear_free[None][A + 12 * H], 1)]  # without shade
     assert out["p10"] == [None, 250.0] and out["p90"] == [None, 350.1]
+
+
+def test_a_failed_sensor_is_named_and_the_rest_still_counts():
+    curve = {A + h * H: 300.0 for h in range(9, 16)}
+    seen = {t: 250.0 for t in curve}
+    d = data(morning={"roof": curve, "wall": curve}, held={"roof": curve, "wall": curve}, actual={"roof": seen, "wall": {}},
+             counted={"roof": seen}, counted_running={"roof": (A + 16 * H, 100.04, 0.5)},
+             updated=datetime.fromtimestamp(A + 16.5 * H, timezone.utc))
+    out = views.overview_entry(arrays(), d, {}, 3, DAY, day_start, {}, {}, [], {}, None)
+    assert out["unmeasured"] == ["Wall"] and out["running"] == {"start": A + 16 * H, "w": 100.0, "share": 0.5}
+    assert out["today"]["actual"] == [250.0] * 7                              # measured only, no forecast for the wall
+    assert out["today"]["judged_forecast"] == [300.0] * 7                     # against the roof's forecast only
+    assert [a["unmeasured"] for a in views.today_arrays(arrays(), d, A + 86400, A + 2 * 86400, A)] == [False, True]
+    # an hour without a value in weak light, or whose statistics are not there yet, is no fault
+    wall = arrays()["wall"]
+    d.actual["wall"] = {t: 1.0 for t in curve if t != A + 15 * H}
+    d.updated = datetime.fromtimestamp(A + 16 * H + 300, timezone.utc)
+    assert not views.unmeasured("wall", wall, d)
+    d.updated = datetime.fromtimestamp(A + 16 * H + 1200, timezone.utc)
+    assert views.unmeasured("wall", wall, d)
+    d.morning["wall"] = {**curve, A + 15 * H: 5.0}
+    assert not views.unmeasured("wall", wall, d)
 
 
 def test_recent_accuracy_counts_complete_days_as_the_accuracy_view():
@@ -490,7 +514,8 @@ def test_overview_entry():
                ("sensor.rest_d", "remaining_time", "Dryer", "unavailable"), ("sensor.load", "house_load", "House", "unknown")]
     out = views.overview_entry(arrays(), d, {}, 3, DAY, day_start, {}, status, sensors,
                                {"b1": {"soc_sensor": "sensor.soc", "capacity": 5}}, "sensor.rest")
-    assert list(out) == ["today", "day_end", "days", "battery", "load", "consumers", "accuracy", "status", "live"]
+    assert list(out) == ["today", "day_end", "days", "battery", "load", "running", "unmeasured", "consumers",
+                         "accuracy", "status", "live"]
     assert out["day_end"] == A + 86400 and [x["date"] for x in out["days"]] == ["2026-07-01", "2026-07-02", "2026-07-03"]
     assert out["battery"] is None and out["load"] is None and out["consumers"] == []
     assert out["status"] == {**status, "sensors": 7, "unavailable": [

@@ -76,14 +76,20 @@ def _shift(obs: list[tuple[float, float, float, float, bool]], peak_w: float) ->
     return max(min(deviation / clear_sum, CLEARNESS_MAX), -CLEARNESS_MAX)
 
 
+STATISTICS_DELAY_S = 900    # statistics of an hour that just ended may still be on their way
+
+
 def expected_hours(forecast: Series, actual: Series, clear: Series,
-                   now: float, shift: float | None) -> Series:
-    """Past hours: actual (forecast where no measurement exists); current and coming hours: forecast with
-    the clearness shifted towards the measurement, limited to [0, clear sky]."""
+                   now: float, shift: float | None, known: bool = True) -> Series:
+    """Past hours: what was measured, nothing where no measurement exists; current and coming hours: forecast with
+    the clearness shifted towards the measurement, limited to [0, clear sky].
+
+    An hour whose statistics may still be on their way keeps its forecast, and so do all past hours without a value if
+    the statistics could not be read at all (known False): then it is open what was measured."""
     out = {}
     for t, wh in forecast.items():
         if t + 3600 <= now:
-            out[t] = actual.get(t, wh)
+            out[t] = actual.get(t, 0.0 if known and t + 3600 + STATISTICS_DELAY_S <= now else wh)
             continue
         c = clear.get(t, 0.0)
         if shift is None or c <= 0:

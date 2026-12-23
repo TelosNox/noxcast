@@ -7,7 +7,7 @@ const DAY_TEXT = {
   de: {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden",
     today: "Heute", yesterday: "Gestern", tomorrow: "Morgen", prev: "Tag zurück", next: "Tag vor",
-    dayAhead: "Prognose Vortag", morning: "Prognose 6 Uhr", expected: "Erwartung", actual: "Ist", forecast: "Prognose",
+    noValues: "Messwerte fehlen", dayAhead: "Prognose Vortag", morning: "Prognose 6 Uhr", expected: "Erwartung", actual: "Ist", forecast: "Prognose",
     held: "Prognose laufend", deviation: "Abweichung", peak: "Spitze", band: "Spanne P10–P90", now: "jetzt",
     groups: "Gruppen", share: "Anteil", correction: "Korrektur",
     devHint: (kwh, pct) => `${kwh} kWh daneben, ${pct} % des Ertrags bei klarem Himmel. Die Farbe richtet sich danach, nicht nach der Richtung: ab 10 % gelb, ab 25 % rot.`, noData: "Für diesen Tag liegen keine Daten vor.",
@@ -58,7 +58,7 @@ const DAY_TEXT = {
   en: {
     outdated: "Noxcast was updated – please reload the page",
     today: "Today", yesterday: "Yesterday", tomorrow: "Tomorrow", prev: "Previous day", next: "Next day",
-    dayAhead: "Day-ahead forecast", morning: "Forecast 6 am", expected: "Expected", actual: "Actual", forecast: "Forecast",
+    noValues: "Measurements missing", dayAhead: "Day-ahead forecast", morning: "Forecast 6 am", expected: "Expected", actual: "Actual", forecast: "Forecast",
     held: "Running forecast", deviation: "Deviation", peak: "Peak", band: "Range P10–P90", now: "now",
     groups: "Groups", share: "Share", correction: "Correction",
     devHint: (kwh, pct) => `${kwh} kWh off, ${pct} % of the clear-sky yield. The colour follows this, not the direction: yellow from 10 %, red from 25 %.`, noData: "No data for this day.",
@@ -182,7 +182,8 @@ class NoxcastDay extends HTMLElement {
     return d.end <= d.now ? "past" : d.start > d.now ? "future" : "today";
   }
 
-  // the main series of an array: actual where measured, expectation (today) or forecast for the rest
+  // the main series of an array: actual where measured, expectation (today: past hours without a measurement count as
+  // zero) or forecast for the rest
   _main(arr) {
     const now = this._data.now, out = new Map();
     const actual = new Map(tsRows(arr.actual, "wh"));
@@ -201,12 +202,28 @@ class NoxcastDay extends HTMLElement {
 
   _sum(m) { let s = 0; for (const v of m.values()) s += v; return s; }
 
-  // the measured part of the main series: the hours that are over and have their actual, as _main takes them
+  // measured so far: the hours that are over, from the sensors that have a value; null without any
   _done(arr) {
-    const now = this._data.now, actual = new Map(tsRows(arr.actual, "wh"));
-    let s = 0;
-    for (const [t] of tsRows(arr.expected, "wh")) if (t + HOUR <= now && actual.has(t)) s += actual.get(t);
-    return s;
+    const now = this._data.now, rows = tsRows(arr.counted, "wh").filter(([t]) => t + HOUR <= now);
+    return rows.length ? rows.reduce((s, [, v]) => s + v, 0) : null;
+  }
+
+  // clip rectangles [from, to, measured] over the chart: today only the ended hours with a measurement of the array
+  // are drawn as measured, every other hour of the main series is an expectation (an ended one without is at zero)
+  _parts(arr, h0, h1) {
+    const phase = this._phase, now = this._data.now;
+    if (phase !== "today") return [[h0, h1, phase === "past"]];
+    const actual = new Set(tsRows(arr.counted, "wh").map(([t]) => t)), out = [];
+    for (let h = h0; h < h1; h += HOUR) {
+      const m = h + HOUR <= now && actual.has(h), prev = out[out.length - 1];
+      if (prev && prev[2] === m) prev[1] = h + HOUR; else out.push([h, h + HOUR, m]);
+    }
+    return out;
+  }
+  _clips(id, arr, h0, h1, x, height) {
+    const rects = (on) => this._parts(arr, h0, h1).filter(([, , m]) => m === on)
+      .map(([a, b]) => `<rect x="${x(a).toFixed(1)}" y="0" width="${(x(b) - x(a)).toFixed(1)}" height="${height}"></rect>`).join("");
+    return `<clipPath id="${id}p">${rects(true)}</clipPath><clipPath id="${id}f">${rects(false)}</clipPath>`;
   }
 
   _hours() {
@@ -269,6 +286,7 @@ class NoxcastDay extends HTMLElement {
     let peakT = null, peak = 0;
     for (const [h, v] of totals) if (v > peak) { peak = v; peakT = h; }
     const band = tsRows(e.band, "p10", "p90");
+    const gaps = e.arrays.filter((a) => a.unmeasured).map((a) => a.name);
     const figs = [[mainLabel, `${this._kwh(main, 2)} ${t.kwh}`]];
     if (ref > 0 && phase !== "future") {
       // only arrays with a reference count: a new array without a day-ahead forecast is no miss
@@ -283,7 +301,7 @@ class NoxcastDay extends HTMLElement {
       figs.push([t.band, `${this._kwh(done + lo)}–${this._kwh(done + hi)} ${t.kwh}`]);
     }
     if (peakT !== null) figs.push([t.peak, `${this._num(peak / 1000, 2)} kW <span class="muted small">${this._hm(peakT)}</span>`]);
-    return `<section class="card pad"><div class="figs">${figs.map(([k, v]) => `<div class="fig"><span class="muted small">${k}</span><span class="big">${v}</span></div>`).join("")}</div></section>`;
+    return `<section class="card pad"><div class="figs">${figs.map(([k, v]) => `<div class="fig"><span class="muted small">${k}</span><span class="big">${v}</span></div>`).join("")}</div>${gaps.length ? `<p class="help">${t.noValues}: ${esc(gaps.join(", "))}</p>` : ""}</section>`;
   }
 
   _chartCard(e) {
@@ -321,8 +339,7 @@ class NoxcastDay extends HTMLElement {
     const y = (v) => top + (Hp - top) * (1 - Math.min(v, ymax) / ymax);
     const step = [100, 200, 250, 500, 1000, 2000, 5000].find((s) => ymax / s <= 5) || 10000;
     let svg = `<defs>${e.arrays.map((_, i) => `<linearGradient id="nx-g${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${DAY_COLORS[i % 6]}" stop-opacity=".95"></stop><stop offset="1" stop-color="${DAY_COLORS[i % 6]}" stop-opacity=".55"></stop></linearGradient>`).join("")}
-      <clipPath id="nx-past"><rect x="0" y="0" width="${phase === "past" ? W : phase === "future" ? 0 : Math.max(0, x(now)).toFixed(1)}" height="${Hp + 1}"></rect></clipPath>
-      <clipPath id="nx-rest"><rect x="${phase === "past" ? W : phase === "future" ? 0 : Math.max(0, x(now)).toFixed(1)}" y="0" width="${W}" height="${Hp + 1}"></rect></clipPath></defs>`;
+      ${e.arrays.map((a, i) => this._clips(`nx-c${i}`, a, h0, h1, x, Hp + 1)).join("")}</defs>`;
     for (let v = step; v <= ymax; v += step) svg += `<line x1="${X0}" x2="${X1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="rail"></line><text x="${X0 - 6}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end" class="ax">${this._axis(v, step, v + step > ymax)}</text>`;
     // stacked groups: one band per array, smooth over the hour middles, from zero where production begins (as the card)
     const stops = hourStops(span, (h) => total(mains, h) > 1 || total(refs, h) > 1);
@@ -333,7 +350,7 @@ class NoxcastDay extends HTMLElement {
       below = hi;
       const up = hi.map((v, k) => [x(stops[k][0]), y(v)]), down = lo.map((v, k) => [x(stops[k][0]), y(v)]).reverse();
       const d = `M${up[0][0].toFixed(1)},${up[0][1].toFixed(1)}${smooth(up)} L${down[0][0].toFixed(1)},${down[0][1].toFixed(1)}${smooth(down)} Z`;
-      return `<path d="${d}" fill="url(#nx-g${i})" clip-path="url(#nx-past)"></path><path d="${d}" fill="${DAY_COLORS[i % 6]}" fill-opacity=".28" clip-path="url(#nx-rest)"></path>`;
+      return `<path d="${d}" fill="url(#nx-g${i})" clip-path="url(#nx-c${i}p)"></path><path d="${d}" fill="${DAY_COLORS[i % 6]}" fill-opacity=".28" clip-path="url(#nx-c${i}f)"></path>`;
     }).join("");
     if (band.size) {
       const bh = span.filter((h) => band.has(h));
@@ -610,7 +627,7 @@ class NoxcastDay extends HTMLElement {
     const head = (r) => `<div class="ghead"><div class="gname"><i class="dot" style="background:${DAY_COLORS[r.i % 6]}"></i>${esc(r.arr.name)}</div>
         <div class="gmain"><span class="muted small">${mainLabel}</span> <b>${this._kwh(r.main, 2)} ${t.kwh}</b></div></div>
       <div class="gfigs">
-        ${phase === "today" ? fig(t.soFar, `${this._kwh(r.done)} ${t.kwh}`) : ""}
+        ${phase === "today" ? fig(t.soFar, r.done === null ? "–" : `${this._kwh(r.done)} ${t.kwh}`) : ""}
         ${phase !== "future" ? fig(refLabel, r.ref > 0 ? `${this._kwh(r.ref)} ${t.kwh}` : "–") + fig(t.deviation, r.ref > 0 ? this._dev(r.main, r.ref, r.clear) : "–") : ""}
         ${phase === "today" ? fig(t.correction, r.arr.correction == null ? "–" : `${r.arr.correction > 0 ? "+" : ""}${this._num(r.arr.correction, 2)}`) : ""}
         ${rows.length > 1 ? fig(t.share, `${total > 0 ? Math.round(r.main / total * 100) : 0} %`) : ""}
@@ -643,12 +660,10 @@ class NoxcastDay extends HTMLElement {
     for (let v = step; v <= ymax; v += step) svg += `<line x1="${X0}" x2="${X1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="rail"></line><text x="${X0 - 5}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end" class="ax">${this._axis(v, step, v + step > ymax)}</text>`;
     svg += `<line x1="${X0}" x2="${X1}" y1="${y(0)}" y2="${y(0)}" class="rail"></line>`;
     const stops = hourStops(span, (h) => (r.m.get(h) || 0) > 1 || (withRef && (r.r.get(h) || 0) > 1));
-    const nowX = phase === "past" ? W : phase === "future" ? 0 : Math.max(0, x(now));
     if (stops.length) {
       const up = hourCurve(stops, (h) => r.m.get(h)).map(([ts, v]) => [x(ts), y(v)]), line = smoothPath(up);
       const area = `${line} L${up[up.length - 1][0].toFixed(1)},${y(0)} L${up[0][0].toFixed(1)},${y(0)} Z`;
-      svg += `<defs><clipPath id="${id}p"><rect x="0" y="0" width="${nowX.toFixed(1)}" height="${Hp + 1}"></rect></clipPath>
-        <clipPath id="${id}f"><rect x="${nowX.toFixed(1)}" y="0" width="${(W - nowX).toFixed(1)}" height="${Hp + 1}"></rect></clipPath></defs>
+      svg += `<defs>${this._clips(id, r.arr, h0, h1, x, Hp + 1)}</defs>
         <path d="${area}" fill="${c}" fill-opacity=".75" clip-path="url(#${id}p)"></path><path d="${area}" fill="${c}" fill-opacity=".22" clip-path="url(#${id}f)"></path>
         <path d="${line}" fill="none" stroke="${c}" stroke-width="1.6"></path>`;
       if (withRef) svg += `<path d="${smoothPath(hourCurve(stops, (h) => r.r.get(h)).map(([ts, v]) => [x(ts), y(v)]))}" class="ref"></path>`;

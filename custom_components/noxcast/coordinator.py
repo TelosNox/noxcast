@@ -310,7 +310,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                 self.band = bd.valid(stored.get("band"))
                 self.pv_backtest = pv_backtest.valid(stored.get("pv_backtest"))
                 self.model_compare = hc.valid(stored.get("model_compare"))
-            self.battery_log = dict(stored.get("battery_log") or {})
+            self.battery_log = {} if moved else dict(stored.get("battery_log") or {})
             self.battery_capacity = dict(stored.get("battery_capacity") or {})
             self.learning_changes = {sid: c for sid, c in (stored.get("learning_changes") or {}).items()
                                      if sid in self.learned}
@@ -342,7 +342,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                     self._today.hours[sub_id] = {float(t): float(v) for t, v in hours.items() if float(t) >= day_start}
             if (cached := stored.get("weather")) and cached.get("at") == self._site_key():
                 self._weather = (float(cached["fetched"]), [_weather_hour(r) for r in cached["mean"]], {})
-            morning = stored.get("morning") or {}
+            morning = {} if moved else stored.get("morning") or {}
             fixed = dt_util.parse_datetime(morning.get("fixed") or "")
             if fixed and dt_util.as_local(fixed).date() == dt_util.now().date():
                 self._today.morning_fixed = fixed

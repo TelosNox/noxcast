@@ -494,6 +494,8 @@ first and for its household after that:
   first site is called there what your home is called in Home Assistant, until you rename its entry.
 - To change name or location: ⋮ → *Reconfigure* on the site's entry. If the location moves by more than about a
   kilometre, Noxcast learns the arrays anew from the history.
+- If you remove the first site while others stay, adding Noxcast again brings it back at the location of Home Assistant,
+  without asking for a place.
 - Days and hours follow the time zone of Home Assistant at every site.
 - More modules or a battery at the same house are no site but a [system](#2-systems-how-the-modules-reach-the-house) in
   the existing entry.

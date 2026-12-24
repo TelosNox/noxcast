@@ -21,6 +21,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     Series,
@@ -40,7 +41,7 @@ from .const import (
 )
 from . import archive as fc_archive
 from . import archivecache as ac
-from . import store
+from . import sites, store
 from . import backtest as pv_backtest
 from . import band as bd
 from . import fine as fn
@@ -63,7 +64,7 @@ from . import swap as sw
 from .forecasting import NoxcastData
 from .learning import ArrayConfig, ConsumerConfig
 from .model import HEATING_K, LEARNED_VERSION, ArrayGeometry, LearnedArray, Plane, WeatherHour, sun_paths_kept
-from .solar import Site, angle_of_incidence, sun_position
+from .solar import angle_of_incidence, sun_position
 from .sources import (
     async_archive_irradiance, async_archive_weather, async_hourly_statistics,
 )
@@ -185,6 +186,10 @@ def weather_days(forecast_days: int) -> int:
     return max(forecast_days, WEATHER_DAYS) + 1
 
 
+# one site learns at a time: each run holds years of hours in memory, and all of them start at LEARN_TIME
+LEARNING_TURN: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_learning_turn")
+
+
 class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     """Single writer for learned state; learning runs in the executor on immutable inputs."""
 
@@ -192,7 +197,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
 
     def __init__(self, hass: HomeAssistant, entry: NoxcastConfigEntry) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN, update_interval=None)
-        self.site = Site(hass.config.latitude, hass.config.longitude, float(hass.config.elevation or 0))
+        self.site = sites.site_of(hass, entry)
         self.installation = installation_of(entry)
         self.arrays = array_configs(entry, self.installation)
         self.house_load: str | None = entry.data.get(CONF_HOUSE_LOAD) or None
@@ -331,7 +336,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             for sub_id, hours in stored.get("hours", {}).items():
                 if sub_id in self.arrays:
                     self._today.hours[sub_id] = {float(t): float(v) for t, v in hours.items() if float(t) >= day_start}
-            if cached := stored.get("weather"):
+            if (cached := stored.get("weather")) and cached.get("at") == self._site_key():
                 self._weather = (float(cached["fetched"]), [_weather_hour(r) for r in cached["mean"]], {})
             morning = stored.get("morning") or {}
             fixed = dt_util.parse_datetime(morning.get("fixed") or "")
@@ -586,7 +591,14 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             key.append([list(x) for x in a.limits])
         if a.caps:
             key.append([[list(cap[0]), cap[1]] + ([list(cap[2])] if len(cap) > 2 else []) for cap in a.caps])
+        if (at := self._site_key()) is not None:
+            key.append(at)
         return key
+
+    def _site_key(self) -> list | None:
+        """A further site's location, to the kilometre: what was learned or fetched for another place is of no use
+        here, a pin set more precisely changes nothing. None at the Home Assistant location, where nothing asks for it."""
+        return [round(self.site.latitude, 2), round(self.site.longitude, 2)] if sites.has_own(self.config_entry) else None
 
     def _load_key(self) -> list:
         return [self.house_load, sorted([c.subentry_id, c.series_id] for c in self.consumers.values())]
@@ -697,7 +709,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                                   for sid, h in today.morning_steps.items()},
                         "late": {sid: t.isoformat() for sid, t in today.morning_late.items()}},
             # only the mean: the single models serve the archive, which can skip an outage
-            "weather": {"fetched": self._weather[0], "mean": [_weather_row(w) for w in self._weather[1]]}
+            "weather": {"fetched": self._weather[0], "mean": [_weather_row(w) for w in self._weather[1]],
+                        **({"at": at} if (at := self._site_key()) is not None else {})}
             if self._weather else None,
         }
         if self.base_load and self.run_profiles:     # without a house load only the learned runs exist (_async_learn_runs)
@@ -718,7 +731,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self._drop_day_table()
         if not self.arrays:
             return True
-        async with self._learn_lock:
+        async with self._learn_lock, self.hass.data.setdefault(LEARNING_TURN, asyncio.Lock()):
             start = time.monotonic()
             try:
                 inputs = await self._async_learn()

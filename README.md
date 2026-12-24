@@ -472,6 +472,34 @@ datasheet value is set) are not learned.
 
 </details>
 
+### 7. Several sites (optional)
+
+Two houses in one Home Assistant, such as a home and a holiday home? Noxcast computes each site on its own. With a single
+site there is nothing to set here.
+
+<details><summary>Details</summary>
+
+Add Noxcast once more (Settings → Devices & services → *Add integration* → **Noxcast**). It then asks for the new site
+first and for its household after that:
+
+| Field | Meaning |
+|---|---|
+| Name of the site | Appears in the panel and in the names of the new devices and entities, e.g. *Holiday home* |
+| Location | Where the modules are; sun position and weather are those of this place |
+| Elevation | In m above sea level. Left empty, Noxcast looks it up at Open-Meteo |
+
+- Each site has its own household, systems, batteries and learned values, and its own entry as solar forecast in the
+  energy dashboard. Nothing is added up across sites. The first site keeps its entities and everything learned.
+- From the second site on, the panel shows a choice at the top, and the cards get the setting *Site* and name it. The
+  first site is called there what your home is called in Home Assistant, until you rename its entry.
+- To change name or location: ⋮ → *Reconfigure* on the site's entry. If the location moves by more than about a
+  kilometre, Noxcast learns the arrays anew from the history.
+- Days and hours follow the time zone of Home Assistant at every site.
+- More modules or a battery at the same house are no site but a [system](#2-systems-how-the-modules-reach-the-house) in
+  the existing entry.
+
+</details>
+
 ## Dashboard reference
 
 ### Sidebar panel *Noxcast* (full overview)
@@ -539,6 +567,7 @@ display.
 | `look` | `plain` | `plain` (Home Assistant card) or `noxcast` (panel look) |
 | `legend` | `true` | Legend below the chart |
 | `font_scale` | `1` | 0.8–1.6 |
+| `site` | first site | Only with [several sites](#7-several-sites-optional): which one the card shows. Best chosen in the visual editor |
 
 All options are also in the visual editor, grouped into power now, day chart and look.
 
@@ -559,6 +588,7 @@ from Noxcast's own weather – the same that drives the forecast.
 | `pv_today` | `expected` | Today's yield as `expected` (sensor "Expected today") or `forecast` (sensor "Forecast today") |
 | `temperature`, `humidity`, `name` | – | Optional measured outside values above the days |
 | `look` | `noxcast` | `noxcast` or `plain` |
+| `site` | first site | Only with [several sites](#7-several-sites-optional): which one the card shows |
 
 </details>
 
@@ -769,7 +799,8 @@ Noxcast reports problems under Settings → System → Repairs, and removes each
 | `noxcast.exclude_period` | Leave a period out of learning (e.g. curtailment while away, maintenance) |
 | `noxcast.relearn` | Learn again from history now |
 
-Both need an administrator, and so does the *Diagnostics* section of the panel.
+Both need an administrator, and so does the *Diagnostics* section of the panel. With several sites they act
+on all of them, unless you choose one under *Several sites*.
 
 ## How it works
 
@@ -999,9 +1030,9 @@ correction, plus the consumers that run now.
 
 ## Privacy
 
-Noxcast sends only your coordinates to Open-Meteo. Everything else stays in Home Assistant. Error messages and
+Noxcast sends only your coordinates (those of each site) to Open-Meteo. Everything else stays in Home Assistant. Error messages and
 logs name the weather host and its answer, not the request, so they hold neither your location nor an API key.
-The diagnostics download and the CSV export leave out the location, API keys and the addresses of your own
+The diagnostics download and the CSV export leave out the location and the name of a further site, API keys and the addresses of your own
 services, and name sensors only by an alias (`sensor.entity_1`). Array and system names and the notes of excluded
 periods stay as you gave them, and the course of the hours over the year shows the region roughly: look through
 the file before you post it.

@@ -15,7 +15,8 @@ URL = re.compile(r"(?i)\b(?:https?|wss?)://[^\s\"'<>]+")
 # whole addresses only: "2026.10.1" is a version
 PRIVATE_IP = re.compile(r"(?<![\d.])(?:(?:127|10)(?:\.\d{1,3}){3}|(?:192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2})(?![\d.]*\d)")
 PUBLIC_HOSTS = ("open-meteo.com",)      # the default weather and archive services: knowing them helps a bug report
-DROPPED = {"latitude", "longitude", "lat", "lon", "lng", "elevation", "api_key", "token", "password"}
+DROPPED = {"latitude", "longitude", "lat", "lon", "lng", "elevation", "api_key", "token", "password",
+           "site_name"}
 REDACTED = "**REDACTED**"
 
 

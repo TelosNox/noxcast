@@ -48,15 +48,15 @@ async def test_issues_follow_their_conditions(hass: HomeAssistant) -> None:
     assert _ids(hass) == {issues.MISSING_SENSORS, issues.WEATHER_UNAVAILABLE, "array_check_r"}
     reg = ir.async_get(hass)
     missing = reg.async_get_issue(DOMAIN, issues.MISSING_SENSORS)
-    assert missing.translation_placeholders == {"sensors": "sensor.gone"}           # the existing one is not listed
+    assert missing.translation_placeholders == {"site": "", "sensors": "sensor.gone"}           # the existing one is not listed
     check = reg.async_get_issue(DOMAIN, "array_check_r")
-    assert check.translation_key == "array_check" and check.translation_placeholders == {"name": "Roof"}
+    assert check.translation_key == "array_check" and check.translation_placeholders == {"site": "", "name": "Roof"}
 
     # the card's grid and battery power sensors count as well
     entry = _entry(arrays={"r": ROOF}, grid="sensor.grid", batteries={"b": {"battery_power": "sensor.bat_w"}})
     issues.async_update_issues(hass, entry)
     missing = ir.async_get(hass).async_get_issue(DOMAIN, issues.MISSING_SENSORS)
-    assert missing.translation_placeholders == {"sensors": "sensor.bat_w, sensor.grid"}
+    assert missing.translation_placeholders == {"site": "", "sensors": "sensor.bat_w, sensor.grid"}
 
     # direction and season can come from shade: no repair for them, as no badge in the panel
     entry = _entry(arrays={"r": ROOF}, learned={"r": SimpleNamespace(hints=["direction", "season"])})
@@ -68,7 +68,7 @@ async def test_an_old_soc_sensor_without_a_battery_asks_for_one(hass: HomeAssist
     entry = _entry(data={"unentered_soc_sensors": ["sensor.old"]})
     issues.async_update_issues(hass, entry)
     issue = ir.async_get(hass).async_get_issue(DOMAIN, issues.UNENTERED_SOC)
-    assert issue.translation_key == "unentered_soc" and issue.translation_placeholders == {"sensors": "sensor.old"}
+    assert issue.translation_key == "unentered_soc" and issue.translation_placeholders == {"site": "", "sensors": "sensor.old"}
     assert not issue.is_fixable
 
 
@@ -80,11 +80,11 @@ async def test_a_system_that_may_hold_pv_back_asks_for_the_grid_sensor(hass: Hom
     # free feed-in: only the balcony follows the load, the roof's PV goes out whatever the grid does
     issues.async_update_issues(hass, _entry(systems=systems, data={"feed_in_mode": "free"}))
     issue = ir.async_get(hass).async_get_issue(DOMAIN, issues.GRID_SENSOR_NEEDED)
-    assert issue.translation_placeholders == {"systems": "Balcony"} and not issue.is_fixable
+    assert issue.translation_placeholders == {"site": "", "systems": "Balcony"} and not issue.is_fixable
     # zero export holds the roof too, unless it feeds the rest in anyway
     issues.async_update_issues(hass, _entry(systems=systems, data={"feed_in_mode": "none"}))
     issue = ir.async_get(hass).async_get_issue(DOMAIN, issues.GRID_SENSOR_NEEDED)
-    assert issue.translation_placeholders == {"systems": "Balcony, Roof"}
+    assert issue.translation_placeholders == {"site": "", "systems": "Balcony, Roof"}
     # with the grid sensor nothing is missing
     issues.async_update_issues(hass, _entry(systems=systems, grid="sensor.grid", data={"feed_in_mode": "none"}))
     assert issues.GRID_SENSOR_NEEDED not in _ids(hass)
@@ -97,7 +97,7 @@ async def test_a_system_that_may_hold_pv_back_asks_for_the_grid_sensor(hass: Hom
 async def test_a_grid_sensor_without_statistics_is_reported(hass: HomeAssistant) -> None:
     issues.async_update_issues(hass, _entry(grid="sensor.grid", no_stats=True))
     issue = ir.async_get(hass).async_get_issue(DOMAIN, issues.GRID_WITHOUT_STATISTICS)
-    assert issue.translation_placeholders == {"sensor": "sensor.grid"}
+    assert issue.translation_placeholders == {"site": "", "sensor": "sensor.grid"}
     # once learning found its statistics, the repair goes
     issues.async_update_issues(hass, _entry(grid="sensor.grid"))
     assert issues.GRID_WITHOUT_STATISTICS not in _ids(hass)
@@ -136,16 +136,16 @@ async def test_an_ignored_issue_stays_ignored_while_it_holds(hass: HomeAssistant
 async def test_deleting_the_entry_clears_the_issues(hass: HomeAssistant) -> None:
     issues.async_update_issues(hass, _entry())
     assert _ids(hass) == {issues.NO_ARRAYS}
-    await noxcast.async_remove_entry(hass, SimpleNamespace())
+    await noxcast.async_remove_entry(hass, _entry())
     assert _ids(hass) == set()
 
 
 async def test_disabling_the_entry_clears_the_issues_a_reload_keeps_them(hass: HomeAssistant) -> None:
     issues.async_update_issues(hass, _entry())
     with patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=True)):
-        assert await noxcast.async_unload_entry(hass, SimpleNamespace(disabled_by=None))
+        assert await noxcast.async_unload_entry(hass, SimpleNamespace(disabled_by=None, data={}))
         assert _ids(hass) == {issues.NO_ARRAYS}
-        assert await noxcast.async_unload_entry(hass, SimpleNamespace(disabled_by="user"))
+        assert await noxcast.async_unload_entry(hass, SimpleNamespace(disabled_by="user", data={}))
     assert _ids(hass) == set()
 
 
@@ -159,7 +159,7 @@ async def test_a_limit_seen_in_the_measurements_is_suggested_until_answered(hass
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "limit_suggestion_r")
     assert issue.is_fixable and issue.translation_key == "limit_suggestion"
     assert issue.data == {"entry_id": "e1", "subentry_id": "r"}
-    assert issue.translation_placeholders == {"name": "Roof", "sensors": "sensor.pv_roof", "peak": "501", "limit": "500",
+    assert issue.translation_placeholders == {"site": "", "name": "Roof", "sensors": "sensor.pv_roof", "peak": "501", "limit": "500",
                                               "flat_days": "14", "window_days": "60"}
     # a limit set, or "There is no limit" at about this level: no notice
     issues.async_update_issues(hass, _entry(arrays={"r": ROOF}, limits=detected, sensor_limits={"sensor.pv_roof": 800}))
@@ -234,7 +234,7 @@ async def test_an_output_limit_seen_in_the_sum_is_suggested_for_the_system(hass:
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "system_limit_suggestion_inv")
     assert issue.is_fixable and issue.translation_key == "system_limit_suggestion"
     assert issue.data == {"entry_id": "e1", "subentry_id": "inv"}
-    assert issue.translation_placeholders == {"name": "Inverter", "arrays": "East, West", "peak": "10240",
+    assert issue.translation_placeholders == {"site": "", "name": "Inverter", "arrays": "East, West", "peak": "10240",
                                               "limit": "10250", "flat_days": "9", "window_days": "60"}
     # an output limit set, a battery below it, or "There is no limit" at about this level: no notice
     limited = {**EW, "inv": ("system", "Inverter", {"name": "Inverter", "template": "inverter", "output_limit_w": 10000})}

@@ -1,7 +1,7 @@
 // Noxcast panel section "Day": one day in detail. The groups stacked, forecast against expectation
 // and actual, the weather of each hour, and for a chosen hour how its forecast comes about.
 // Plain custom element, no build step. Data comes from the websocket command "noxcast/day".
-const { WS_SCHEMA, ask, errorText, esc, hm, hourCurve, hourStops, kwh, num, smooth, smoothPath, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, errorText, esc, hm, hourCurve, hourStops, kwh, num, smooth, smoothPath, tsRows, siteArg } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const DAY_TEXT = {
   de: {
@@ -138,7 +138,7 @@ class NoxcastDay extends HTMLElement {
   async _load() {
     try {
       // a request lost while the connection is rebuilt never answers: give up after 20 s and try again
-      const data = await ask(this._hass, { type: "noxcast/day", offset: this._offset });
+      const data = await ask(this._hass, { type: "noxcast/day", ...siteArg(this.site), offset: this._offset });
       if (data.v !== WS_SCHEMA) { this._data = null; this._error = this._t.outdated; this._render(); return; }
       this._data = data;
       this._loaded = Date.now();

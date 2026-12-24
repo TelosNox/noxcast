@@ -27,35 +27,44 @@ EXCLUDE_SCHEMA = vol.Schema({
     vol.Required("start_date"): cv.date,
     vol.Required("end_date"): cv.date,
     vol.Optional("note", default=""): cv.string,
+    vol.Optional("config_entry_id"): cv.string,
 })
+RELEARN_SCHEMA = vol.Schema({vol.Optional("config_entry_id"): cv.string})
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register domain services."""
 
-    def _coordinators() -> list[NoxcastCoordinator]:
-        return [e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN)]
+    def _coordinators(call: ServiceCall) -> list[NoxcastCoordinator]:
+        """The site the call names, else all of them."""
+        loaded = hass.config_entries.async_loaded_entries(DOMAIN)
+        if (site := call.data.get("config_entry_id")) is None:
+            return [e.runtime_data for e in loaded]
+        found = [e.runtime_data for e in loaded if e.entry_id == site]
+        if not found:
+            raise ServiceValidationError("This Noxcast site is not loaded")
+        return found
 
     async def exclude_period(call: ServiceCall) -> None:
         if call.data["end_date"] < call.data["start_date"]:
             raise ServiceValidationError("end_date must not be before start_date")
         start = dt_util.start_of_local_day(call.data["start_date"])
         end = dt_util.start_of_local_day(call.data["end_date"]) + timedelta(days=1)
-        for coordinator in _coordinators():
+        for coordinator in _coordinators(call):
             await coordinator.async_add_exclusion(start, end, call.data["note"])
         await relearn(call)
 
     async def relearn(call: ServiceCall) -> None:
-        coordinators = _coordinators()
+        coordinators = _coordinators(call)
         if not coordinators:
             raise ServiceValidationError("Noxcast is not loaded")
-        for coordinator in coordinators:
-            if not await coordinator.async_learn():
-                raise HomeAssistantError(f"Learning failed: {coordinator.last_learning_error}")
+        # one site's failure does not keep the others from learning
+        if failed := [c for c in coordinators if not await c.async_learn()]:
+            raise HomeAssistantError("; ".join(f"Learning failed: {c.last_learning_error}" for c in failed))
 
     # both change what is learned, and a run is long and calls the weather archive
     async_register_admin_service(hass, DOMAIN, SERVICE_EXCLUDE_PERIOD, exclude_period, schema=EXCLUDE_SCHEMA)
-    async_register_admin_service(hass, DOMAIN, SERVICE_RELEARN, relearn)
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELEARN, relearn, schema=RELEARN_SCHEMA)
     await async_setup_panel(hass)
     return True
 
@@ -156,9 +165,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) -> 
     # A disabled entry recomputes nothing, so its repairs would stay without reason.
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded and entry.disabled_by:
-        issues.async_clear_issues(hass)
+        issues.async_clear_issues(hass, entry)
     return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) -> None:
-    issues.async_clear_issues(hass)
+    issues.async_clear_issues(hass, entry)

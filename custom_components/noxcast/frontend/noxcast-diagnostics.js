@@ -1,7 +1,7 @@
 // Noxcast panel section "Diagnostics": data quality of every sensor Noxcast reads, learning runs,
 // weather source, archive and excluded periods. Answers "why does it not learn?" without logs.
 // Plain custom element, no build step. Data comes from the websocket command "noxcast/diagnostics".
-const { WS_SCHEMA, ask, errorText, esc, escId } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, errorText, esc, escId, siteArg } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const DIAG_TEXT = {
   de: {
@@ -76,7 +76,7 @@ class NoxcastDiagnostics extends HTMLElement {
   async _include(start, end) {
     if (!confirm(this._t.includeAsk)) return;
     try {
-      await ask(this._hass, { type: "noxcast/remove_exclusion", start, end });
+      await ask(this._hass, { type: "noxcast/remove_exclusion", ...siteArg(this.site), start, end });
       this._notice = this._t.included;
     } catch (err) {
       this._notice = String((err && err.message) || err);
@@ -87,7 +87,7 @@ class NoxcastDiagnostics extends HTMLElement {
   async _load() {
     try {
       // a request lost while the connection is rebuilt never answers: give up after 20 s and try again
-      const data = await ask(this._hass, { type: "noxcast/diagnostics" });
+      const data = await ask(this._hass, { type: "noxcast/diagnostics", ...siteArg(this.site) });
       if (data.v !== WS_SCHEMA) { this._data = null; this._error = this._t.outdated; this._render(); return; }
       this._data = data;
       this._error = null;

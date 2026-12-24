@@ -9,6 +9,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from . import sites
 from .const import DOMAIN
 from .coordinator import NoxcastConfigEntry, NoxcastCoordinator
 from .model import reachable_cells
@@ -20,7 +21,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     coordinator = entry.runtime_data
     for sub_id, arr in coordinator.arrays.items():
-        device = DeviceInfo(identifiers={(DOMAIN, sub_id)}, name=f"Noxcast {arr.name}", manufacturer="Noxcast",
+        device = DeviceInfo(identifiers={(DOMAIN, sub_id)}, name=sites.device_name(entry, arr.name), manufacturer="Noxcast",
                             entry_type=DeviceEntryType.SERVICE)
         async_add_entities([ShadingMapImage(hass, coordinator, sub_id, device),
                             ShadeTodayImage(hass, coordinator, sub_id, device)],

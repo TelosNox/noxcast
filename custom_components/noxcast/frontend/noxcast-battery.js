@@ -2,7 +2,7 @@
 // Plain custom element, no build step. Data comes from the websocket command "noxcast/battery".
 // The what-if simulation mirrors battery.simulate (one storage) and battery.simulate_units (separate systems) in the
 // integration; without changes it gives the same numbers.
-const { WS_SCHEMA, ask, errorText, esc, hm, hourCurve, hourStops, kwh, smoothPath, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, errorText, esc, hm, hourCurve, hourStops, kwh, smoothPath, tsRows, siteArg } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const BAT_TEXT = {
   de: {
@@ -290,7 +290,7 @@ class NoxcastBattery extends HTMLElement {
   async _load() {
     try {
       // a request lost while the connection is rebuilt never answers: give up after 20 s and try again
-      const data = await ask(this._hass, { type: "noxcast/battery" });
+      const data = await ask(this._hass, { type: "noxcast/battery", ...siteArg(this.site) });
       if (data.v !== WS_SCHEMA) { this._data = null; this._error = this._t.outdated; this._render(); return; }
       this._data = data;
       this._loaded = Date.now();

@@ -19,6 +19,7 @@ from .const import DEFAULT_WEATHER_MODELS, FORECAST_DAYS, POWER_UNIT_FACTORS, Se
 from .model import WeatherHour, mean_weather
 
 _LOGGER = logging.getLogger(__name__)
+ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 # what each model forecast earlier for an hour: "_previous_day1" is the forecast made 24 hours before it
 PREVIOUS_RUNS_URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
@@ -152,6 +153,12 @@ SNOW_LEAD_DAYS = 7
 HOURLY = ("shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation", "temperature_2m", "cloud_cover",
           "sunshine_duration", "wind_speed_10m", "wind_direction_10m", "precipitation", "weather_code",
           "relative_humidity_2m", "snowfall", "cloud_cover_low", "snow_depth")
+
+
+async def async_elevation(hass: HomeAssistant, latitude: float, longitude: float) -> float:
+    """The height of a place above sea level in m, from Open-Meteo's terrain model."""
+    data = await _async_get_json(hass, ELEVATION_URL, {"latitude": latitude, "longitude": longitude}, 15)
+    return float(data["elevation"][0])
 
 
 async def async_open_meteo(hass: HomeAssistant, latitude: float, longitude: float, days: int = FORECAST_DAYS,

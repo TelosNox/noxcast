@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 from typing import Any
+from urllib.parse import quote
 
 import probatio as vol
 
@@ -33,11 +34,12 @@ from .const import (
     CONF_BATTERY_POWER, CONF_BATTERY_INVERT, CONF_OUTPUT_LIMIT,
     CONF_FEED_IN_MODE, CONF_FEED_IN_LIMIT, CONF_FEED_IN_PCT, FEED_IN_OPTIONS, SUBENTRY_SYSTEM, CONF_SYSTEM, CONF_PARENT, CONF_TEMPLATE,
     TEMPLATE_OPTIONS, CONF_LIMIT_PER_PHASE, CONF_PHASE, PHASE_OPTIONS, CONF_REGULATION, REGULATION_OPTIONS,
+    CONF_SITE_ELEVATION, CONF_SITE_LATITUDE, CONF_SITE_LONGITUDE, CONF_SITE_NAME,
     CONF_FIXED_POWER, CONF_OWN_FEED_IN, OWN_FEED_IN_OPTIONS, CONF_CHARGES_FROM, CHARGES_FROM_OPTIONS, CONF_BALANCE,
 )
-from . import store
+from . import sites, store
 from . import systems as sy
-from .sources import async_archive_irradiance, async_archive_temperature, async_open_meteo
+from .sources import async_archive_irradiance, async_archive_temperature, async_elevation, async_open_meteo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -251,6 +253,43 @@ async def _validate_main(flow, user_input: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
+SITE_LOCATION = "location"             # form field: latitude and longitude, picked on a map
+
+
+def _site_schema(d: dict[str, Any]) -> vol.Schema:
+    return vol.Schema({
+        vol.Required(CONF_SITE_NAME, default=d.get(CONF_SITE_NAME, "")): selector.TextSelector(),
+        vol.Required(SITE_LOCATION, default=d[SITE_LOCATION]):
+            selector.LocationSelector(selector.LocationSelectorConfig(radius=False)),
+        vol.Optional(CONF_SITE_ELEVATION, description={"suggested_value": d.get(CONF_SITE_ELEVATION)}):
+            selector.NumberSelector(selector.NumberSelectorConfig(min=-500, max=9000, step=1, unit_of_measurement="m",
+                                                                  mode=selector.NumberSelectorMode.BOX)),
+    })
+
+
+async def _async_site_data(hass: HomeAssistant, user_input: dict[str, Any], entry: ConfigEntry | None
+                           ) -> tuple[dict[str, Any], dict[str, str]]:
+    """(the site's settings as stored, the form's problems). entry: the site being changed, None for a new one.
+
+    An elevation left empty is looked up, and so is one still from the place the pin was moved away from."""
+    name, at = user_input[CONF_SITE_NAME].strip(), user_input[SITE_LOCATION]
+    lat, lon, elevation = float(at["latitude"]), float(at["longitude"]), user_input.get(CONF_SITE_ELEVATION)
+    if not name:
+        return {}, {CONF_SITE_NAME: "site_name_needed"}
+    others = [e for e in sites.entries(hass) if entry is None or e.entry_id != entry.entry_id]
+    if name.casefold() in {sites.name(hass, e).casefold() for e in others}:
+        return {}, {CONF_SITE_NAME: "site_name_taken"}
+    old = sites.stored(entry) if entry is not None else {}
+    moved = old and (lat, lon) != (old[CONF_SITE_LATITUDE], old[CONF_SITE_LONGITUDE])
+    if elevation is None or moved and elevation == old.get(CONF_SITE_ELEVATION):
+        try:
+            elevation = await async_elevation(hass, lat, lon)
+        except Exception:  # noqa: BLE001
+            return {}, {CONF_SITE_ELEVATION: "elevation_unavailable"}
+    return {CONF_SITE_NAME: name, CONF_SITE_LATITUDE: lat, CONF_SITE_LONGITUDE: lon,
+            CONF_SITE_ELEVATION: float(elevation)}, {}
+
+
 class NoxcastConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
     MINOR_VERSION = 10             # 1.2: Open-Meteo is the only weather source, 1.3: own weather entity,
@@ -259,21 +298,57 @@ class NoxcastConfigFlow(ConfigFlow, domain=DOMAIN):
                                    # 1.8: the household's old state-of-charge sensors gone, 1.9: the household's
                                    # "full" level gone, 1.10: satellite filter on (migrations in __init__)
 
+    _site: dict[str, Any] | None = None    # a further site's name and location, before the household is asked
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        await self.async_set_unique_id(DOMAIN)
-        self._abort_if_unique_id_configured()
+        if self._site is None:
+            # only who adds Noxcast once more hears of sites
+            if self._async_current_entries(include_ignore=False):
+                return await self.async_step_site()
+            await self.async_set_unique_id(DOMAIN)
+            self._abort_if_unique_id_configured()
+        site = self._site or {}
         errors = {}
         if user_input is not None:
             user_input = _flatten(user_input, MAIN_SECTIONS)
             errors = await _validate_main(self, user_input)
             if not errors:
                 # the systems come next: the closing message links the Installation tab, where they are drawn
-                return self.async_create_entry(title="Noxcast", data=user_input, description="installation",
-                                               description_placeholders={"url": "/noxcast?section=installation"})
+                url = "/noxcast?section=installation" + (f"&site={quote(site[CONF_SITE_NAME], safe='')}" if site else "")
+                return self.async_create_entry(title=site.get(CONF_SITE_NAME, sites.NAME), data={**user_input, **site},
+                                               description="installation", description_placeholders={"url": url})
         return self.async_show_form(step_id="user", data_schema=_main_schema(user_input or {}), errors=errors)
+
+    async def async_step_site(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """A further site: its name and where it is; then its household, as for the first one."""
+        errors = {}
+        if user_input is not None:
+            self._site, errors = await _async_site_data(self.hass, user_input, None)
+            if not errors:
+                return await self.async_step_user()
+            self._site = None
+        home = {"latitude": self.hass.config.latitude, "longitude": self.hass.config.longitude}
+        return self.async_show_form(step_id="site", data_schema=_site_schema(user_input or {SITE_LOCATION: home}),
+                                    errors=errors)
+
+    async def async_step_reconfigure_site(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The name and location of a further site, before its household."""
+        entry = self._get_reconfigure_entry()
+        errors = {}
+        if user_input is not None:
+            self._site, errors = await _async_site_data(self.hass, user_input, entry)
+            if not errors:
+                return await self.async_step_reconfigure()
+            self._site = None
+        now = {CONF_SITE_NAME: entry.title, CONF_SITE_ELEVATION: entry.data[CONF_SITE_ELEVATION],
+               SITE_LOCATION: {k: entry.data[k] for k in (CONF_SITE_LATITUDE, CONF_SITE_LONGITUDE)}}
+        return self.async_show_form(step_id="reconfigure_site", data_schema=_site_schema(user_input or now), errors=errors)
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
+        if sites.has_own(entry) and self._site is None:
+            return await self.async_step_reconfigure_site()
+        site = self._site or {}
         errors = {}
         if user_input is not None:
             user_input = _flatten(user_input, MAIN_SECTIONS)
@@ -282,7 +357,8 @@ class NoxcastConfigFlow(ConfigFlow, domain=DOMAIN):
                 # the update listener reloads; reloading here as well is an error from Home Assistant 2026.12
                 # the sensors the migration could not give a battery stay while the repair about them holds
                 kept = {k: entry.data[k] for k in (CONF_UNENTERED_SOC,) if k in entry.data}
-                return self.async_update_and_abort(entry, data={**user_input, **kept})
+                return self.async_update_and_abort(entry, data={**user_input, **kept, **site},
+                                                   title=site.get(CONF_SITE_NAME, entry.title))
         return self.async_show_form(step_id="reconfigure", data_schema=_main_schema(user_input or dict(entry.data)),
                                     errors=errors, description_placeholders={"concept": _concepts(self.hass, "blocks")})
 
@@ -475,7 +551,8 @@ class NoxcastOptionsFlow(OptionsFlow):
         """One test request per enabled archive (a few days, so it stays cheap)."""
         end = dt_util.utcnow() - timedelta(days=7)
         start = end - timedelta(days=1)
-        lat, lon, key = self.hass.config.latitude, self.hass.config.longitude, data.get(CONF_API_KEY) or None
+        site, key = sites.site_of(self.hass, self.config_entry), data.get(CONF_API_KEY) or None
+        lat, lon = site.latitude, site.longitude
         if not data.get(CONF_WEATHER_MODELS):
             return {CONF_WEATHER_MODELS: "models_required"}
         try:

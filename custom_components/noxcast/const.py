@@ -8,6 +8,11 @@ type Series = dict[float, float]
 TOTAL = None                             # key of the sum of all arrays in the series per array of NoxcastData
 
 # main entry
+# a further site beside the Home Assistant location (sites.py); the first entry has none of them
+CONF_SITE_NAME = "site_name"
+CONF_SITE_LATITUDE = "latitude"
+CONF_SITE_LONGITUDE = "longitude"
+CONF_SITE_ELEVATION = "elevation"         # m
 CONF_SOC_SENSORS = "soc_sensors"       # until 1.8: batteries whose full state left every array out of learning
 CONF_UNENTERED_SOC = "unentered_soc_sensors"  # from 1.8: those of them no battery had (a repair asks for the battery)
 CONF_SOC_FULL = "soc_full_pct"            # until 1.9: from what % every battery counted as full (systems.drop_soc_full)

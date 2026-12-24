@@ -9,6 +9,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import plan as pl
+from . import sites
 from .const import ATTR_SCHEMA_VERSION, DOMAIN, START_SHARE_DEFAULT
 from .coordinator import NoxcastConfigEntry
 from .sensor import NoxcastEntity, _iso
@@ -19,7 +20,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry,
     coordinator = entry.runtime_data
     if not coordinator.load_known:
         return
-    device = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name="Noxcast", manufacturer="Noxcast",
+    device = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name=sites.device_name(entry), manufacturer="Noxcast",
                         entry_type=DeviceEntryType.SERVICE)
     async_add_entities([StartNowSensor(coordinator, device, sid, c.name)
                         for sid, c in coordinator.consumers.items() if c.timing == "flexible"])

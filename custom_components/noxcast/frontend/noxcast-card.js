@@ -28,7 +28,7 @@
 // font_scale: 1                        # text size, 0.8 to 1.6; all options are also in the visual editor
 // Tapping a figure opens the more-info dialog of its entity. With several entities behind it (PV arrays and
 // sensors, battery level and power) it first lists them with their current values.
-const { WS_SCHEMA, ask, askSites, errorText, esc, hm, kwh, measuredRuns, power, siteArg, siteGone, smooth: curve, smoothPath: line, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, askSites, errorText, esc, hm, kwh, measuredRuns, power, siteArg, siteChoice, siteGone, smooth: curve, smoothPath: line, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const TEXT = {
   de: { pv: "PV", home: "Haus", grid: "Netz", battery: "Akku", tomorrow: "morgen", shade: "Schatten",
@@ -1358,10 +1358,9 @@ class NoxcastCardEditor extends HTMLElement {
     if (first) askSites(hass).then((list) => { this._sites = list; this._render(); }).catch(() => {});
   }
 
-  // which site to show: only with several, or to choose anew when the card's site is gone
   _siteField() {
     const list = this._sites || [];
-    return list.length > 1 || (list.length && this._config.site) ? [{ name: "site", selector: { select: { mode: "dropdown",
+    return siteChoice(list, this._config.site) ? [{ name: "site", selector: { select: { mode: "dropdown",
       options: list.map((s) => ({ value: s.id, label: s.name })) } } }] : [];
   }
 

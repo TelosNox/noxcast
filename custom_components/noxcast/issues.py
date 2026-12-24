@@ -194,7 +194,7 @@ def async_update_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> None:
     if not hass.is_running:               # sensors are not checked yet: an existing issue may still hold
         keep.add(MISSING_SENSORS)
     # only next to other sites does the title say which one it is about
-    site = f" – {sites.name(hass, entry)}" if len(sites.entries(hass)) > 1 else ""
+    site = f" – {sites.name(hass, entry)}" if sites.named(hass, entry) else ""
     for issue_id, (severity, placeholders) in wanted.items():
         # the fix flow (repairs.py) finds the array and the values again from the issue's data
         prefix = next((p for p in (LIMIT_SUGGESTION, SYSTEM_LIMIT_SUGGESTION) if issue_id.startswith(p)), None)

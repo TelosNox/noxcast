@@ -466,9 +466,12 @@ to one household, so the surplus of one site would be set against the load of an
 - A single site shows nothing of this: no field in the setup, no choice in the panel or the card editors, no name in the
   repairs. The one trace is a collapsed section in the two services, which Home Assistant cannot hide by condition.
 - The websocket commands take an optional `site` (entry ID). Without one they answer for the first site; a site that is
-  gone or not loaded gives an empty answer, never another site's numbers. `noxcast/sites` lists the sites.
+  gone, disabled or not loaded gives an empty answer, never another site's numbers. Only once the entry of the Home
+  Assistant location is removed does the oldest further site answer without a name, and the cards then say which it is.
+  Adding Noxcast again brings the Home Assistant location back with its entity IDs. `noxcast/sites` lists the sites.
 - Issue IDs of a further site end with `@<entry id>`, so equal problems do not replace each other.
-- Learned state belongs to the location to two decimals (about a kilometre): moving the pin further relearns.
+- Learned state belongs to the location to two decimals (about a kilometre): moving the pin further relearns and drops
+  the forecast archive with what was computed from it.
 - One learning run at a time across sites (`LEARNING_TURN`), since all start at the same time of night and each holds
   years of hours in memory.
 - Limit: days and hours follow the Home Assistant time zone at every site. No totals across sites.

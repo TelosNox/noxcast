@@ -17,7 +17,7 @@ from homeassistant.util.ulid import ulid_now
 
 from .const import CONF_SATELLITE, CONF_WEATHER_MODELS, DISCONTINUED_MODELS, DOMAIN, SERVICE_EXCLUDE_PERIOD, SERVICE_RELEARN
 from .coordinator import NoxcastConfigEntry, NoxcastCoordinator
-from . import issues, store, systems
+from . import issues, sites, store, systems
 from .panel import async_setup_panel
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.IMAGE, Platform.SENSOR, Platform.WEATHER]
@@ -60,7 +60,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError("Noxcast is not loaded")
         # one site's failure does not keep the others from learning
         if failed := [c for c in coordinators if not await c.async_learn()]:
-            raise HomeAssistantError("; ".join(f"Learning failed: {c.last_learning_error}" for c in failed))
+            raise HomeAssistantError("; ".join(
+                f"Learning failed{f' ({sites.name(hass, c.config_entry)})' if len(coordinators) > 1 else ''}: "
+                f"{c.last_learning_error}" for c in failed))
 
     # both change what is learned, and a run is long and calls the weather archive
     async_register_admin_service(hass, DOMAIN, SERVICE_EXCLUDE_PERIOD, exclude_period, schema=EXCLUDE_SCHEMA)

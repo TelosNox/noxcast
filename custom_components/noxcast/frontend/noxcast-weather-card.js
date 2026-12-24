@@ -12,7 +12,7 @@
 // name: Außen                          # label of the measured values
 // site: 01J…                         # several sites: which one (set in the visual editor); the first without it
 // look: noxcast                        # noxcast: the Noxcast panel look; plain: Home Assistant card
-const { WS_SCHEMA, ask, askSites, esc, num, siteArg, siteGone } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, askSites, esc, num, siteArg, siteChoice, siteGone } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const W_TEXT = {
   de: { site: "Standort", outside: "Außen", humidity: "Feuchte", kwh: "kWh", noWeather: "Noch kein Wetter von Noxcast",
@@ -40,7 +40,8 @@ const W_REFRESH_MS = 15 * 60 * 1000;
 const W_RETRY_MS = [5000, 10000, 30000, 60000];
 
 // the sites to choose from in the form, which Home Assistant asks for without waiting: known since the first card
-let W_SITES = [];
+// and whether a card's site is gone, since the form does not see the card's settings
+let W_SITES = [], W_GONE = false;
 
 class NoxcastWeatherCard extends HTMLElement {
   static getStubConfig() { return { days: 5 }; }
@@ -49,7 +50,7 @@ class NoxcastWeatherCard extends HTMLElement {
     const t = W_TEXT[(document.documentElement.lang || "en").slice(0, 2)] || W_TEXT.en;
     return {
       schema: [
-        ...(W_SITES.length > 1 ? [{ name: "site", selector: { select: { mode: "dropdown", options: W_SITES.map((s) => ({ value: s.id, label: s.name })) } } }] : []),
+        ...(siteChoice(W_SITES, W_GONE) ? [{ name: "site", selector: { select: { mode: "dropdown", options: W_SITES.map((s) => ({ value: s.id, label: s.name })) } } }] : []),
         { name: "days", selector: { number: { min: 1, max: 10, step: 1, mode: "box" } } },
         { name: "show_pv", selector: { boolean: {} } },
         { name: "pv_bar", selector: { select: { mode: "dropdown", options: ["line", "fill", "none"].map((value) => ({ value, label: t[value] })) } } },
@@ -141,6 +142,7 @@ class NoxcastWeatherCard extends HTMLElement {
       this._srcWeather = (src && src.weather) || null;
       this._siteName = (src && src.site) || null;
       this._gone = gone;
+      if (gone) W_GONE = true;
     } catch (err) {
       if (site !== this._config.site) return;
       this._srcWeather = null;

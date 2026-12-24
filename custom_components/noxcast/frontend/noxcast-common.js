@@ -27,13 +27,15 @@ export async function askSites(hass) {
     throw err;
   }
 }
-// why a card has nothing to show, when the site it was set to was removed; null while the site exists
+// whether an editor offers the choice of the site: with several, or to choose anew when the card's own is gone. A card
+// without a site is about the Home Assistant location ("first"), which may be disabled while another site is in use
+export const siteChoice = (list, site) => list.length > 1 || (list.length === 1 && (!!site || !list[0].first));
+// why a card has nothing to show, when its site was removed or disabled; null while the site is in use
 export async function siteGone(hass, site) {
-  if (!site) return null;
   const list = await askSites(hass).catch(() => null);
-  if (!list || !list.length || list.some((s) => s.id === site)) return null;
-  return (hass.language || "en").startsWith("de") ? "Den Standort dieser Karte gibt es in Noxcast nicht mehr. Wähle in den Karteneinstellungen einen anderen."
-    : "The site of this card no longer exists in Noxcast. Choose another one in the card's settings.";
+  if (!list || !list.length || list.some((s) => (site ? s.id === site : s.first))) return null;
+  return (hass.language || "en").startsWith("de") ? "Der Standort dieser Karte wurde in Noxcast entfernt oder deaktiviert. In den Karteneinstellungen lässt sich ein anderer wählen."
+    : "The site of this card was removed or disabled in Noxcast. Another one can be chosen in the card's settings.";
 }
 
 // a request without answer mostly means Home Assistant is starting or Noxcast is learning after a change of its

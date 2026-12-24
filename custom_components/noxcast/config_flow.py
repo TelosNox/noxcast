@@ -276,7 +276,7 @@ async def _async_site_data(hass: HomeAssistant, user_input: dict[str, Any], entr
     lat, lon, elevation = float(at["latitude"]), float(at["longitude"]), user_input.get(CONF_SITE_ELEVATION)
     if not name:
         return {}, {CONF_SITE_NAME: "site_name_needed"}
-    others = [e for e in sites.entries(hass) if entry is None or e.entry_id != entry.entry_id]
+    others = [e for e in hass.config_entries.async_entries(DOMAIN, include_ignore=False) if entry is None or e.entry_id != entry.entry_id]
     if name.casefold() in {sites.name(hass, e).casefold() for e in others}:
         return {}, {CONF_SITE_NAME: "site_name_taken"}
     old = sites.stored(entry) if entry is not None else {}
@@ -302,8 +302,9 @@ class NoxcastConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if self._site is None:
-            # only who adds Noxcast once more hears of sites
-            if self._async_current_entries(include_ignore=False):
+            # only who adds Noxcast once more hears of sites; the Home Assistant location comes first, also when its
+            # entry was removed and further sites stayed
+            if any(not sites.has_own(e) for e in self._async_current_entries(include_ignore=False)):
                 return await self.async_step_site()
             await self.async_set_unique_id(DOMAIN)
             self._abort_if_unique_id_configured()

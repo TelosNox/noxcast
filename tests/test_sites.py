@@ -1,18 +1,22 @@
 """Several sites in one Home Assistant: an entry each, apart in data, entities and repairs; one site sees none of it."""
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
+from custom_components.noxcast import band as bd
 from custom_components.noxcast import diagnostics, issues, model, sites
 from custom_components.noxcast.const import DOMAIN
+from custom_components.noxcast.coordinator import NoxcastCoordinator
 from test_integration import ARRAY, INVERTER, system_flow
 
 pytestmark = pytest.mark.usefixtures("recorder_mock", "enable_custom_integrations")
@@ -98,8 +102,8 @@ async def test_a_further_site_has_its_own_place_names_and_data(hass: HomeAssista
     assert {"sensor.noxcast_holiday_home_forecast_today", "sensor.noxcast_holiday_home_roof_forecast_today"} <= ids[hut]
 
     client = await hass_ws_client(hass)
-    assert (await ask(client, "sites"))["sites"] == [{"id": home.entry_id, "name": hass.config.location_name},
-                                                     {"id": hut.entry_id, "name": "Holiday home"}]
+    assert (await ask(client, "sites"))["sites"] == [{"id": home.entry_id, "name": hass.config.location_name, "first": True},
+                                                     {"id": hut.entry_id, "name": "Holiday home", "first": False}]
     here, there = await ask(client, "learned"), await ask(client, "learned", site=hut.entry_id)
     assert here["latitude"] == hass.config.latitude and there["latitude"] == 47.0
     assert len(here["arrays"]) == len(there["arrays"]) == 1 and here["arrays"][0]["id"] != there["arrays"][0]["id"]
@@ -176,3 +180,83 @@ async def test_services_act_on_the_named_site_or_on_all(hass: HomeAssistant) -> 
         await hass.services.async_call(DOMAIN, "exclude_period", {
             "start_date": "2026-10-01", "end_date": "2026-10-02", "config_entry_id": hut.entry_id}, blocking=True)
     assert not a.exclusions and len(b.exclusions) == 1
+
+
+async def test_no_site_stands_in_for_the_home_assistant_location(hass: HomeAssistant, hass_ws_client) -> None:
+    home, hut = await two(hass)
+    client = await hass_ws_client(hass)
+    await hass.config_entries.async_set_disabled_by(home.entry_id, config_entries.ConfigEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert await ask(client, "card_config") is None                    # disabled: its cards are empty
+    assert [(s["id"], s["first"]) for s in (await ask(client, "sites"))["sites"]] == [(hut.entry_id, False)]
+    assert (await ask(client, "learned", site=hut.entry_id))["latitude"] == 47.0
+
+    await hass.config_entries.async_remove(home.entry_id)
+    await hass.async_block_till_done()
+    assert (await ask(client, "card_config"))["site"] == "Holiday home"   # the only one left, and it says so
+
+    again = (await add(hass, {}))["result"]                            # no site asked: the Home Assistant location is back
+    assert again.unique_id == DOMAIN and not sites.has_own(again)
+    assert er.async_get(hass).async_get("sensor.noxcast_forecast_today").config_entry_id == again.entry_id
+    assert (await ask(client, "card_config"))["site"] == hass.config.location_name
+
+
+async def test_what_was_computed_for_another_place_goes_when_the_pin_moves(hass: HomeAssistant) -> None:
+    _, hut = await two(hass)
+    band = {"version": bd.VERSION}
+
+    async def moved_to(latitude: float):
+        hut.runtime_data.model_compare, hut.runtime_data.forecast_archive = {"status": "x"}, {"2026-10-01": {}}
+        stored = hut.runtime_data._store_data() | {"band": band}
+        hass.config_entries.async_update_entry(hut, data={**hut.data, "latitude": latitude})
+        await hass.async_block_till_done()
+        fresh = NoxcastCoordinator(hass, hut)
+        with patch.object(fresh._store, "async_load", return_value=stored), \
+             patch.object(fresh._archive_store, "async_load", return_value={}), \
+             patch(CO + "bd.valid", side_effect=lambda b: b), patch(CO + "hc.valid", side_effect=lambda c: c), \
+             patch(CO + "fc_archive.from_store", return_value={"2026-10-01": {}}), \
+             patch.object(fresh, "_async_forecast_error", AsyncMock()):
+            await fresh.async_load()
+        return fresh
+
+    kept = await moved_to(47.001)                                      # the pin set more precisely
+    assert kept.band == band and kept.model_compare and kept.forecast_archive
+    gone = await moved_to(52.0)
+    assert gone.band is None and gone.model_compare is None and gone.forecast_archive == {}
+    await hass.async_block_till_done()
+
+
+async def test_sites_learn_one_after_another_and_a_removed_one_not_at_all(hass: HomeAssistant) -> None:
+    home, hut = await two(hass)
+    a, b = home.runtime_data, hut.runtime_data
+    started, go = asyncio.Event(), asyncio.Event()
+
+    async def learning():
+        started.set()
+        await go.wait()
+        raise ValueError("no history")
+
+    for c in (a, b):
+        c.arrays = {"x": None}
+    with patch.object(a, "_async_learn", side_effect=learning), patch.object(b, "_async_learn", AsyncMock()) as there:
+        first = hass.async_create_task(a.async_learn())
+        await started.wait()
+        second = hass.async_create_task(b.async_learn())
+        await asyncio.sleep(0)
+        assert there.await_count == 0                                  # it waits for its turn
+        await hass.config_entries.async_remove(hut.entry_id)
+        go.set()
+        assert await first is False and await second is True
+        assert there.await_count == 0
+
+
+async def test_a_failed_learning_run_names_the_site(hass: HomeAssistant) -> None:
+    home, hut = await two(hass)
+    a, b = home.runtime_data, hut.runtime_data
+    b.last_learning_error = "archive down"
+    with patch.object(a, "async_learn", AsyncMock(return_value=True)), \
+         patch.object(b, "async_learn", AsyncMock(return_value=False)), \
+         pytest.raises(HomeAssistantError, match=r"Learning failed \(Holiday home\): archive down"):
+        await hass.services.async_call(DOMAIN, "relearn", {}, blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "relearn", {"config_entry_id": "gone"}, blocking=True)

@@ -618,10 +618,10 @@ class NoxcastPanel extends HTMLElement {
 
   // the site to show, by ID or by name (the link of the setup); one that is gone gives way to the first
   _takeSites(list) {
+    this._sites = list;
     if (!list.length) return;                  // Noxcast is starting: the choice holds until the sites are known
     const before = this._site || null;
     const found = list.length > 1 && list.find((s) => s.id === this._site || s.name === this._site);
-    this._sites = list;
     // without a name the request is about the Home Assistant location, which may be disabled ("first")
     this._site = found ? found.id : list[0].first ? null : list[0].id;
     if (found) storeSite(found.id);

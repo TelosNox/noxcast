@@ -502,6 +502,8 @@ dann zuerst nach dem neuen Standort und danach nach seinem Haushalt:
   nennen ihn. Der erste Standort heißt dort wie dein Zuhause in Home Assistant, bis du seinen Eintrag umbenennst.
 - Name und Ort ändern: ⋮ → *Neu konfigurieren* am Eintrag des Standorts. Verschiebt sich der Ort um mehr als etwa einen
   Kilometer, lernt Noxcast die PV-Gruppen neu aus dem Verlauf.
+- Entfernst du den ersten Standort und andere bleiben, bringt erneutes Hinzufügen von Noxcast ihn am Ort von Home
+  Assistant zurück, ohne nach einem Ort zu fragen.
 - Tage und Stunden zählen an jedem Standort in der Zeitzone von Home Assistant.
 - Weitere Module oder ein Akku am selben Haus sind kein Standort, sondern ein [System](#2-systeme-wie-die-module-zum-haus-kommen)
   im vorhandenen Eintrag.

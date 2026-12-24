@@ -11,7 +11,8 @@ breaking changes.
 - Several sites in one Home Assistant, such as a home and a holiday home: add Noxcast once more and give the new site its
   name and location. Each site has its own weather, household, systems, batteries, learned values, entities and repairs.
   The panel then offers a choice of the site, the cards have the setting *Site*, and the services
-  `noxcast.exclude_period` and `noxcast.relearn` can be limited to one. With a single site nothing changes.
+  `noxcast.exclude_period` and `noxcast.relearn` can be limited to one. With a single site nothing changes. Before
+  going back to an older version, remove the further sites: it would compute them for the Home Assistant location.
 
 ## [0.14.0] - 2026-12-23
 

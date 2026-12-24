@@ -13,6 +13,7 @@ const PLAN_BAND = 0.1;          // "as forecast" while the measured hours so far
 const OV_TEXT = {
   de: {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden", noEntry: "Noxcast ist noch nicht eingerichtet.",
+    notLoaded: "Dieser Standort läuft gerade nicht. Den Grund zeigt Home Assistant unter Einstellungen > Geräte & Dienste > Noxcast.",
     today: "Heute", expected: "Erwartet heute", sofar: "Bis jetzt", rest: "Rest heute", power: "Leistung jetzt",
     morning: "Prognose am Morgen {v}", range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · Morgenprognose dafür {v} kWh", forecastPart: "davon verglichen {a} kWh · Morgenprognose dafür {v} kWh",
     noActual: "noch keine Messwerte für heute", noValues: "Messwerte fehlen: {n}", hourFc: "erwartet diese Stunde {v}", peak: "stärkste Stunde {t}",
@@ -37,6 +38,7 @@ const OV_TEXT = {
   },
   en: {
     outdated: "Noxcast was updated – please reload the page", noEntry: "Noxcast is not set up yet.",
+    notLoaded: "This site is not running at the moment. Home Assistant shows the reason under Settings > Devices & services > Noxcast.",
     today: "Today", expected: "Expected today", sofar: "So far", rest: "Rest of today", power: "Power now",
     morning: "morning forecast {v}", range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · morning forecast for it {v} kWh", forecastPart: "{a} kWh of it compared · morning forecast for that {v} kWh",
     noActual: "no measurements for today yet", noValues: "Measurements missing: {n}", hourFc: "expected this hour {v}", peak: "strongest hour {t}",
@@ -113,7 +115,7 @@ class NoxcastOverview extends HTMLElement {
     try {
       // a request lost while the connection is rebuilt never answers: give up after 20 s and try again
       const data = await ask(this._hass, { type: "noxcast/overview", ...siteArg(this.site) });
-      if (!data) error = this._t.noEntry;
+      if (!data) error = this.site ? this._t.notLoaded : this._t.noEntry;
       else if (data.v !== WS_SCHEMA) error = this._t.outdated;
       else { this._data = data; this._loaded = Date.now(); }
     } catch (err) {

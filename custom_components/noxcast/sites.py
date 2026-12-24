@@ -53,9 +53,23 @@ def name(hass: HomeAssistant, entry: ConfigEntry) -> str:
     return hass.config.location_name or entry.title if entry.title == NAME and not has_own(entry) else entry.title
 
 
+def first(hass: HomeAssistant) -> ConfigEntry | None:
+    """The site a request without a name is about: the Home Assistant location, also while it is disabled. Only once
+    its entry is removed does the oldest further site take its place."""
+    every = hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+    return next((e for e in every if not has_own(e)), None) or next(iter(entries(hass)), None)
+
+
+def named(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Whether to say which site it is: next to others, and for a further site also when it is the only one left, since
+    what was set up for the Home Assistant location may show it now."""
+    return has_own(entry) or len(entries(hass)) > 1
+
+
 def pick(hass: HomeAssistant, site: str | None) -> list[ConfigEntry]:
     """The entry with this ID, or the first site without one; as a list, empty when it is not there or not loaded.
     Another site never stands in for it: its numbers would read as this one's."""
-    found = [e for e in entries(hass) if e.entry_id == site] if site else entries(hass)[:1]
+    if not site and (e := first(hass)):
+        site = e.entry_id
     loaded = {e.entry_id for e in hass.config_entries.async_loaded_entries(DOMAIN)}
-    return [e for e in found if e.entry_id in loaded]
+    return [e for e in entries(hass) if e.entry_id == site and e.entry_id in loaded]

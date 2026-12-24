@@ -255,6 +255,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self._weather_retrying = False            # the refresh running now is that retry
         self._weather_warned = False              # the current outage is in the log already
         self._learn_lock = asyncio.Lock()
+        self._unloaded = False
         self._store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         # separate file: larger and written less often than the learned state
         self._archive_store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.archive")
@@ -296,6 +297,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     async def async_load(self) -> None:
         """Restore learned state. A damaged store is ignored – everything can be relearned from history."""
         stored: dict = {}
+        moved = False                                    # the site's pin is at another place than the stored state
         try:
             stored = await self._store.async_load() or {}
             self.exclusions = [e for e in stored.get("exclusions", []) if {"start", "end"} <= set(e)]
@@ -303,9 +305,11 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             for sub_id, data in arrays.items():
                 if sub_id in self.arrays and data.get("geometry") == self._geometry_key(sub_id):
                     self.learned[sub_id] = databasis.dated(self.site, LearnedArray.from_dict(data["learned"]))
-            self.band = bd.valid(stored.get("band"))
-            self.pv_backtest = pv_backtest.valid(stored.get("pv_backtest"))
-            self.model_compare = hc.valid(stored.get("model_compare"))
+            moved = bool(stored) and stored.get("at") != self._site_key()
+            if not moved:                                # else they judge forecasts for the old place
+                self.band = bd.valid(stored.get("band"))
+                self.pv_backtest = pv_backtest.valid(stored.get("pv_backtest"))
+                self.model_compare = hc.valid(stored.get("model_compare"))
             self.battery_log = dict(stored.get("battery_log") or {})
             self.battery_capacity = dict(stored.get("battery_capacity") or {})
             self.learning_changes = {sid: c for sid, c in (stored.get("learning_changes") or {}).items()
@@ -366,6 +370,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Noxcast forecast archive could not be read; starting a new one", exc_info=True)
             self.forecast_archive = {}
+        if moved:
+            self.forecast_archive = {}
+            self._archive_store.async_delay_save(self._archive_data, 5)
+            self._store.async_delay_save(self._store_data, 5)
         try:
             self.fine = (await self._fine_store.async_load() or {}).get("days", {})
         except Exception:  # noqa: BLE001
@@ -395,6 +403,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         await self._async_forecast_error()
 
         entry = self.config_entry
+        entry.async_on_unload(self._set_unloaded)
         entry.async_on_unload(async_track_time_change(
             self.hass, self._async_nightly, hour=LEARN_TIME[0], minute=LEARN_TIME[1], second=0))
         # aligned to the clock, so day change (00:00) and morning fix (06:00) happen on time
@@ -715,9 +724,15 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         }
         if self.base_load and self.run_profiles:     # without a house load only the learned runs exist (_async_learn_runs)
             data["runs"] = {"key": self._load_key(), "runs": self.run_profiles}
+        if (at := self._site_key()) is not None:
+            data["at"] = at
         return data
 
     # ------------------------------------------------------------------ learning
+
+    @callback
+    def _set_unloaded(self) -> None:
+        self._unloaded = True
 
     @property
     def learning_running(self) -> bool:
@@ -732,6 +747,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         if not self.arrays:
             return True
         async with self._learn_lock, self.hass.data.setdefault(LEARNING_TURN, asyncio.Lock()):
+            if self._unloaded:       # reloaded or removed while another site learned: its successor has the store now
+                return True
             start = time.monotonic()
             try:
                 inputs = await self._async_learn()

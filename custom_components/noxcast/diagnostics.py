@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from . import band as bd
 from . import fine as fn
+from . import sites
 from .const import Series
 from .model import clearsky_weather
 from .redact import redact
@@ -47,6 +48,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Noxcast
         band_coverage, band_coverage_error = None, str(err) or type(err).__name__
 
     raw = {
+        "own_site": sites.has_own(entry),              # its name and place are left out like the location
         "config": dict(entry.data),
         "options": dict(entry.options),
         "archive_errors": coordinator.archive_errors,

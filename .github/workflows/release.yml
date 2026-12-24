@@ -25,4 +25,9 @@ jobs:
         run: |
           prerelease=""
           case "$GITHUB_REF_NAME" in *b*) prerelease="--prerelease" ;; esac
+          # published on the website, which creates the tag: the release is there already and gets the checked text
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md $prerelease
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md $prerelease

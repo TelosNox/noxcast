@@ -180,7 +180,10 @@ def _local_date(ts: float) -> str:
 @callback
 def ws_sites(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The sites to choose from; the panel and the card editors show a choice only from two on."""
-    _send(connection, msg, {"sites": [{"id": e.entry_id, "name": sites.name(hass, e)} for e in sites.entries(hass)]})
+    first = sites.first(hass)
+    # "first": the one a request without a site is about; none has it while the Home Assistant location is disabled
+    _send(connection, msg, {"sites": [{"id": e.entry_id, "name": sites.name(hass, e), "first": e is first}
+                                      for e in sites.entries(hass)]})
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_FRONTEND})
@@ -691,7 +694,7 @@ def ws_card_config(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     entry = entries[0]
     c = entry.runtime_data
     # next to a card of another site, the card says which one it shows
-    site = {"site": sites.name(hass, entry)} if len(sites.entries(hass)) > 1 else {}
+    site = {"site": sites.name(hass, entry)} if sites.named(hass, entry) else {}
     _send(connection, msg, site | views.card_config(
         c.arrays, c.house_load, c.grid, entry.data.get(CONF_GRID_INVERT), systems.exports(entry.data, systems.systems_of(store.flat(entry))), c.batteries,
         _battery_names(entry), er.async_get(hass).async_get_entity_id("weather", DOMAIN, f"{entry.entry_id}_weather")))

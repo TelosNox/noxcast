@@ -1,7 +1,7 @@
 // Noxcast sidebar panel: what the system has learned per array (shade, reflection, direction factor),
 // plus further sections that live in their own modules (e.g. forecast accuracy).
 // Plain custom element, no build step. Data comes from the websocket command "noxcast/learned".
-const { WS_SCHEMA, ask, errorText, esc, smoothPath } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, askSites, errorText, esc, siteArg, smoothPath } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 // further sections: [key, custom element, module]; loaded on first use with this module's cache buster
 const SECTIONS = [["overview", "noxcast-overview", "./noxcast-overview.js"], ["day", "noxcast-day", "./noxcast-day.js"], ["accuracy", "noxcast-accuracy", "./noxcast-accuracy.js"], ["load", "noxcast-load", "./noxcast-load.js"],
@@ -53,6 +53,16 @@ function storedDetails() {
 
 function storeDetails(on) {
   try { window.localStorage.setItem(DETAILS_KEY, on ? "1" : "0"); } catch (e) { /* only remembered while the page is open */ }
+}
+
+// the chosen site, where there are several; per browser as well
+const SITE_KEY = "noxcast-site";
+const SITE_TEXT = { de: "Standort", en: "Site" };
+function storedSite() {
+  try { return window.localStorage.getItem(SITE_KEY); } catch (e) { return null; }
+}
+function storeSite(id) {
+  try { window.localStorage.setItem(SITE_KEY, id); } catch (e) { /* only remembered while the page is open */ }
 }
 
 const AZ_STEP = 10, EL_STEP = 5, COARSE_AZ = 20, COARSE_EL = 15;
@@ -492,7 +502,11 @@ class NoxcastPanel extends HTMLElement {
     adoptTheme(this.shadowRoot);
     this._state = { section: "overview", view: "overview", arrayId: null, mode: "map", layer: "shade", doy: null, sel: null, playing: false };
     // a link may open a section: the end of the first setup opens the Installation tab (?section=installation)
-    const asked = new URLSearchParams(window.location.search).get("section");
+    const query = new URLSearchParams(window.location.search), asked = query.get("section");
+    // the site shown: its ID, or null for the first (with one site always). The setup of a further site links it by name
+    this._site = query.get("site") || storedSite();
+    this._sites = null;                        // [{id, name}] once known
+    this._turn = 0;                            // counts the changes of site: an answer for the one before is dropped
     this._details = storedDetails();
     if (asked) { this._state.section = asked; this._openDetails(asked); }
     this._sections = {};
@@ -506,6 +520,7 @@ class NoxcastPanel extends HTMLElement {
       }
     });
     this.shadowRoot.addEventListener("input", (ev) => this._onInput(ev));
+    this.shadowRoot.addEventListener("change", (ev) => { if (ev.target.id === "nx-site") this._chooseSite(ev.target.value); });
     // the overview links each figure to the section that explains it
     this.shadowRoot.addEventListener("noxcast-section", (ev) => {
       ev.stopPropagation();
@@ -586,30 +601,75 @@ class NoxcastPanel extends HTMLElement {
   get _pal() { return this._hass && this._hass.themes && this._hass.themes.darkMode ? PALETTE.dark : PALETTE.light; }
   get _lang() { return (this._hass && this._hass.language) || "en"; }
 
+  // another site: nothing of the one before may stay, so the sections are built anew
+  _chooseSite(id) {
+    this._site = id;
+    storeSite(id);
+    this._turn += 1;
+    this._stop();
+    clearTimeout(this._retry); clearTimeout(this._statusTimer);
+    this._sections = {}; this._cache = {};
+    this._data = this._status = this._bt = this._bday = this._error = this._statusError = this._pv = null;
+    this._exportErrors = {}; this._tries = 0;
+    Object.assign(this._state, { view: "overview", arrayId: null, sel: null });
+    this._render();
+    this._load();
+  }
+
+  // the site to show, by ID or by name (the link of the setup); one that is gone gives way to the first
+  _takeSites(list) {
+    const found = list.length > 1 && list.find((s) => s.id === this._site || s.name === this._site);
+    this._sites = list;
+    this._site = found ? found.id : null;
+    if (found) storeSite(found.id);
+    // the link has done its work: Home Assistant may build the panel anew at any time, and the address would then
+    // undo a choice made since
+    const url = new URL(window.location.href);
+    if (list.length && url.searchParams.has("site")) {
+      url.searchParams.delete("site");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }
+
+  // the choice in the toolbar, only where there is one
+  _siteChoice() {
+    const list = this._sites || [];
+    if (list.length < 2) return "";
+    const label = SITE_TEXT[this._lang.slice(0, 2)] || SITE_TEXT.en, now = this._site || list[0].id;
+    return `<select id="nx-site" class="site" title="${label}" aria-label="${label}">${list.map((s) =>
+      `<option value="${esc(s.id)}" ${s.id === now ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select>`;
+  }
+
   async _load() {
-    if (this._loading) return;
-    this._loading = true;
+    const turn = this._turn;
+    if (this._loading === turn) return;
+    this._loading = turn;
     clearTimeout(this._retry);
     try {
       // a request lost while the connection is rebuilt never answers: give up and ask again
-      const data = await ask(this._hass, { type: "noxcast/learned" });
+      const list = await askSites(this._hass);
+      if (turn !== this._turn) return;
+      this._takeSites(list);
+      const data = await ask(this._hass, { type: "noxcast/learned", ...siteArg(this._site) });
+      if (turn !== this._turn) return;
       this._tries = 0;
       if (data.v !== WS_SCHEMA) { this._data = null; this._error = this._t.outdated; } else {
         this._data = data;
         this._cache = {};
         this._error = null;
         // the backtest's verdict on the data basis only adds a note: asked beside, never waited for
-        ask(this._hass, { type: "noxcast/backtest" }).then((bt) => {
-          if (bt && bt.v === WS_SCHEMA) { this._bt = bt; this._render(); }
+        ask(this._hass, { type: "noxcast/backtest", ...siteArg(this._site) }).then((bt) => {
+          if (turn === this._turn && bt && bt.v === WS_SCHEMA) { this._bt = bt; this._render(); }
         }).catch(() => {});
         if (this._state.doy === null) this._state.doy = dayOfYear(new Date());
       }
     } catch (err) {
+      if (turn !== this._turn) return;
       this._tries = (this._tries || 0) + 1;
       if (this._tries > 2) this._error = errorText(err, this._hass.language);   // shown only once retries failed
       if (this.isConnected) this._retry = setTimeout(() => this._load(), Math.min(60000, 5000 * this._tries));
     } finally {
-      this._loading = false;
+      if (this._loading === turn) this._loading = null;
     }
     this._render();
     this._loadStatus();
@@ -618,11 +678,13 @@ class NoxcastPanel extends HTMLElement {
   // learning runs and how far each array has come; polled while a run is going, then the learned data reloads
   async _loadStatus() {
     clearTimeout(this._statusTimer);
+    const turn = this._turn;
     let st;
     const retry = () => {                      // Home Assistant may restart during a run: keep asking until it answers
-      if (this._status && this._status.running && this.isConnected) this._statusTimer = setTimeout(() => this._loadStatus(), 10000);
+      if (turn === this._turn && this._status && this._status.running && this.isConnected) this._statusTimer = setTimeout(() => this._loadStatus(), 10000);
     };
-    try { st = await ask(this._hass, { type: "noxcast/learning" }); } catch (err) { retry(); return; }
+    try { st = await ask(this._hass, { type: "noxcast/learning", ...siteArg(this._site) }); } catch (err) { retry(); return; }
+    if (turn !== this._turn) return;
     if (!st || st.v !== WS_SCHEMA) { retry(); return; }
     const finished = this._status && this._status.running && !st.running;
     this._status = st;
@@ -651,7 +713,7 @@ class NoxcastPanel extends HTMLElement {
   async _relearn() {
     this._statusError = null;                  // an error of an earlier attempt no longer holds
     try {
-      await ask(this._hass, { type: "noxcast/relearn" });
+      await ask(this._hass, { type: "noxcast/relearn", ...siteArg(this._site) });
       if (this._status) this._status.running = true;
     } catch (err) {
       this._statusError = String((err && err.message) || err);
@@ -783,7 +845,8 @@ class NoxcastPanel extends HTMLElement {
 
   _section(key) {
     const def = SECTIONS.find(([k]) => k === key);
-    if (!def) return null;
+    // a remembered or linked site counts once it is known to exist; without one nothing has to wait
+    if (!def || (this._site && !this._sites)) return null;
     const [, tag, module] = def;
     if (!customElements.get(tag)) {             // load the module, render again once the element exists
       import(new URL(module + new URL(import.meta.url).search, import.meta.url).href);
@@ -794,6 +857,7 @@ class NoxcastPanel extends HTMLElement {
       this._sections[key] = document.createElement(tag);
       adoptTheme(this._sections[key].shadowRoot);
       this._sections[key].toggleAttribute("dark", this.hasAttribute("dark"));
+      this._sections[key].site = this._site;
       this._sections[key].hass = this._hass;
     }
     return this._sections[key];
@@ -827,7 +891,7 @@ class NoxcastPanel extends HTMLElement {
     if (s.section !== "learned") {
       this._stop();
       this.shadowRoot.innerHTML = `${this._style()}
-        <div class="toolbar"><ha-menu-button></ha-menu-button><div class="brand">${LOGO}<span>Noxcast</span></div><nav class="navtabs">${tabs}</nav>${details}</div>
+        <div class="toolbar"><ha-menu-button></ha-menu-button><div class="brand">${LOGO}<span>Noxcast</span></div>${this._siteChoice()}<nav class="navtabs">${tabs}</nav>${details}</div>
         <div class="content">${this._staleNote()}${hero}<div id="section"></div></div>`;
       const section = this._section(s.section);
       if (section) this.shadowRoot.getElementById("section").appendChild(section);
@@ -847,7 +911,7 @@ class NoxcastPanel extends HTMLElement {
     this.shadowRoot.innerHTML = `${this._style()}
       <div class="toolbar">
         <ha-menu-button></ha-menu-button>
-        <div class="brand">${LOGO}<span>Noxcast</span></div>
+        <div class="brand">${LOGO}<span>Noxcast</span></div>${this._siteChoice()}
         <nav class="navtabs">${tabs}</nav>${details}
       </div>
       <div class="content">${this._staleNote()}${crumbs}${this._state.view === "array" ? "" : hero}${body}</div>`;
@@ -1741,6 +1805,9 @@ class NoxcastPanel extends HTMLElement {
         background: var(--app-header-background-color, var(--primary-background-color)); color: var(--app-header-text-color, var(--primary-text-color));
         border-bottom: var(--app-header-border-bottom, 1px solid var(--divider-color)); box-sizing: border-box; }
       .brand { font-size: 20px; font-weight: 500; }
+      .site { font: inherit; font-size: 14px; font-weight: 500; color: var(--primary-text-color); background: var(--card-background-color, transparent);
+        border: 1px solid var(--divider-color); border-radius: 999px; padding: 5px 10px; min-width: 0; max-width: 200px; flex: 0 1 auto;
+        text-overflow: ellipsis; cursor: pointer; }
       .navtabs { display: flex; gap: 4px; overflow-x: auto; }
       .navtab { background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 10px; cursor: pointer;
         font-size: 14px; color: var(--secondary-text-color); white-space: nowrap; }
@@ -1759,6 +1826,7 @@ class NoxcastPanel extends HTMLElement {
       @media (max-width: 720px) {
         /* the tabs get a row of their own below the menu, all visible at once: icon over a short title */
         .toolbar { flex-wrap: wrap; height: auto; min-height: var(--header-height, 56px); gap: 0 8px; padding: 0 8px; }
+        .site { flex: 1 1 0; }                /* gives way instead of pushing Details onto a row of its own */
         .navtabs { order: 3; flex: 1 0 100%; gap: 0; overflow-x: visible; }
         .navtabs .navtab { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; padding: 5px 2px 4px !important;
           border-radius: 16px; font-size: 11px; }

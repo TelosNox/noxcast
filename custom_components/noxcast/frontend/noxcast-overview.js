@@ -5,7 +5,7 @@
 // then every part is a slot that is written only when its content changed, and the live figures (PV power,
 // state of charge, rest of today) are text nodes set from the Home Assistant states. A new answer is fetched when
 // Noxcast's own sensor of the rest of today changes (Noxcast computed anew) and every few minutes besides.
-const { WS_SCHEMA, ask, errorText, esc, escId, kwh, num, hm, power, powerParts, hourCurve, hourStops, measuredRuns, smooth, smoothPath, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, errorText, esc, escId, kwh, num, hm, power, powerParts, hourCurve, hourStops, measuredRuns, smooth, smoothPath, tsRows, siteArg } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const RELOAD_MS = 5 * 60000;
 const PLAN_BAND = 0.1;          // "as forecast" while the measured hours so far are this close to their morning forecast
@@ -112,7 +112,7 @@ class NoxcastOverview extends HTMLElement {
     let error = null;
     try {
       // a request lost while the connection is rebuilt never answers: give up after 20 s and try again
-      const data = await ask(this._hass, { type: "noxcast/overview" });
+      const data = await ask(this._hass, { type: "noxcast/overview", ...siteArg(this.site) });
       if (!data) error = this._t.noEntry;
       else if (data.v !== WS_SCHEMA) error = this._t.outdated;
       else { this._data = data; this._loaded = Date.now(); }

@@ -454,6 +454,25 @@ not types of their own. Independent devices are systems of their own, side by si
   tab shows per setting "exact", "simplified" or "not yet" (`systems.effects`). What the migration cannot derive is
   asked through a repair; until answered it computes as before.
 
+## Several sites
+
+One config entry per site (`sites.py`, December 2026), each with its own location, household, systems, store and learned
+state. The alternative, a location per system within one entry, was rejected: house load, grid and feed-in limit belong
+to one household, so the surplus of one site would be set against the load of another.
+
+- The first entry is the Home Assistant location and stores no site, as before; a fixed unique ID keeps it single. Only
+  adding Noxcast once more asks for a site (`latitude`, `longitude`, `elevation`, `site_name` in the entry's data). Its
+  name is part of its device names, so the entity IDs of two sites do not collide; those of the first stay.
+- A single site shows nothing of this: no field in the setup, no choice in the panel or the card editors, no name in the
+  repairs. The one trace is a collapsed section in the two services, which Home Assistant cannot hide by condition.
+- The websocket commands take an optional `site` (entry ID). Without one they answer for the first site; a site that is
+  gone or not loaded gives an empty answer, never another site's numbers. `noxcast/sites` lists the sites.
+- Issue IDs of a further site end with `@<entry id>`, so equal problems do not replace each other.
+- Learned state belongs to the location to two decimals (about a kilometre): moving the pin further relearns.
+- One learning run at a time across sites (`LEARNING_TURN`), since all start at the same time of night and each holds
+  years of hours in memory.
+- Limit: days and hours follow the Home Assistant time zone at every site. No totals across sites.
+
 ## System swap
 
 Status: built (#356–#366), in use since the maintainer's own device switch in December 2026.

@@ -21,7 +21,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import archive as fc_archive
-from . import concepts, databasis, editor, flowchart, store, swapflow, systems, views
+from . import concepts, databasis, editor, flowchart, sites, store, swapflow, systems, views
 from .const import ARCHIVE_DAYS, CONF_GRID_INVERT, DOMAIN, EVAL_DAYS, LEARN_TIME, WS_SCHEMA_VERSION
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,6 +53,7 @@ WS_SWAP_FORM = f"{DOMAIN}/swap_form"
 WS_SWAP_SAVE = f"{DOMAIN}/swap_save"
 WS_SWAP_UNDO = f"{DOMAIN}/swap_undo"
 WS_FRONTEND = f"{DOMAIN}/frontend"
+WS_SITES = f"{DOMAIN}/sites"
 # the cache buster the panel was registered with (hass.data): a tab that runs another one has old scripts
 FRONTEND_KEY = f"{DOMAIN}_frontend"
 DIAG_DAYS = 30
@@ -63,6 +64,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
     """Register the websocket commands and, where the frontend is loaded, the panel and the day card."""
     websocket_api.async_register_command(hass, ws_learned)
     websocket_api.async_register_command(hass, ws_frontend)
+    websocket_api.async_register_command(hass, ws_sites)
     websocket_api.async_register_command(hass, ws_today)
     websocket_api.async_register_command(hass, ws_accuracy)
     websocket_api.async_register_command(hass, ws_backtest)
@@ -148,8 +150,16 @@ def _send(connection: websocket_api.ActiveConnection, msg: dict[str, Any], resul
     connection.send_result(msg["id"], None if result is None else {"v": WS_SCHEMA_VERSION, **result})
 
 
-def _coordinators(hass: HomeAssistant) -> list:
-    return [e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN)]
+# which site a command is about (its entry ID); without one the first, as for a card from before there were several
+_SITE = {vol.Optional("site"): str}
+
+
+def _entries(hass: HomeAssistant, msg: dict[str, Any]) -> list:
+    return sites.pick(hass, msg.get("site"))
+
+
+def _coordinators(hass: HomeAssistant, msg: dict[str, Any]) -> list:
+    return [e.runtime_data for e in _entries(hass, msg)]
 
 
 def _battery_names(entry) -> dict[str, str]:
@@ -166,6 +176,13 @@ def _local_date(ts: float) -> str:
     return dt_util.as_local(dt_util.utc_from_timestamp(ts)).date().isoformat()
 
 
+@websocket_api.websocket_command({vol.Required("type"): WS_SITES})
+@callback
+def ws_sites(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The sites to choose from; the panel and the card editors show a choice only from two on."""
+    _send(connection, msg, {"sites": [{"id": e.entry_id, "name": sites.name(hass, e)} for e in sites.entries(hass)]})
+
+
 @websocket_api.websocket_command({vol.Required("type"): WS_FRONTEND})
 @callback
 def ws_frontend(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -177,25 +194,26 @@ def ws_frontend(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     _send(connection, msg, {"version": hass.data.get(FRONTEND_KEY)})
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_LEARNED})
+@websocket_api.websocket_command({vol.Required("type"): WS_LEARNED, **_SITE})
 @callback
 def ws_learned(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Learned state of all arrays of all Noxcast entries (the site is the Home Assistant location)."""
-    coordinators = _coordinators(hass)
+    """Learned state of all arrays of a site, and where it is."""
+    coordinators = _coordinators(hass, msg)
+    where = coordinators[0].site if coordinators else hass.config
     arrays = [a for c in coordinators for a in views.learned_arrays(c.arrays, c.learned, c.last_learning, c.learning_changes)]
     _send(connection, msg, {
-        "latitude": hass.config.latitude, "longitude": hass.config.longitude,
+        "latitude": where.latitude, "longitude": where.longitude,
         "time_zone": hass.config.time_zone, "arrays": arrays,
         # which optional panel sections have something to show: the house load and the batteries
         "sections": {"load": any(c.house_load for c in coordinators), "battery": any(c.batteries for c in coordinators)},
     })
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_TODAY})
+@websocket_api.websocket_command({vol.Required("type"): WS_TODAY, **_SITE})
 @callback
 def ws_today(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Today per array for the day card: expected, held and morning forecast per hour, effects and tomorrow."""
-    coordinators = [c for c in _coordinators(hass) if c.data is not None]
+    coordinators = [c for c in _coordinators(hass, msg) if c.data is not None]
     # the day the data was computed for: just after midnight the new computation may still be running
     day_start = next((c.data.day_start for c in coordinators if c.data.day_start), None)
     day = dt_util.as_local(dt_util.utc_from_timestamp(day_start)).date() if day_start else dt_util.now().date()
@@ -209,12 +227,12 @@ def ws_today(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
     _send(connection, msg, result)
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_ACCURACY})
+@websocket_api.websocket_command({vol.Required("type"): WS_ACCURACY, **_SITE})
 @websocket_api.async_response
 async def ws_accuracy(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Day-ahead forecast archive for the accuracy view of the panel."""
     entries = []
-    for c in _coordinators(hass):
+    for c in _coordinators(hass, msg):
         # the page offers up to 90 days; the whole archive would only make the answer larger
         recent = fc_archive.recent(c.forecast_archive, dt_util.now().date() - timedelta(days=EVAL_DAYS))
         days = await hass.async_add_executor_job(views.accuracy_days, recent, c.site, dict(c.learned))
@@ -227,52 +245,52 @@ async def ws_accuracy(hass: HomeAssistant, connection: websocket_api.ActiveConne
     _send(connection, msg, {"time_zone": hass.config.time_zone, "entries": entries})
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_BACKTEST})
+@websocket_api.websocket_command({vol.Required("type"): WS_BACKTEST, **_SITE})
 @callback
 def ws_backtest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The last PV backtest for the accuracy view: past days with today's model, and unlearned days."""
-    _send(connection, msg, {"entries": [views.backtest_entry(c.arrays, c.pv_backtest) for c in _coordinators(hass)]})
+    _send(connection, msg, {"entries": [views.backtest_entry(c.arrays, c.pv_backtest) for c in _coordinators(hass, msg)]})
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_MODELS})
+@websocket_api.websocket_command({vol.Required("type"): WS_MODELS, **_SITE})
 @callback
 def ws_models(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The weather model comparison: the last result, a running or failed run, and whether one may start."""
     _send(connection, msg, {"now": dt_util.utcnow().timestamp(), "entries": [
         views.compare_entry(c.model_compare, c.compare_state, *c.compare_blocked(), c.weather_models, c.compare_candidates)
-        for c in _coordinators(hass)]})
+        for c in _coordinators(hass, msg)]})
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): WS_COMPARE})
+@websocket_api.websocket_command({vol.Required("type"): WS_COMPARE, **_SITE})
 @callback
 def ws_compare(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Start the weather model comparison; it asks Open-Meteo once per model, hence admins only."""
-    reasons = [c.async_start_compare() for c in _coordinators(hass)]
+    reasons = [c.async_start_compare() for c in _coordinators(hass, msg)]
     _send(connection, msg, {"started": any(r is None for r in reasons), "reasons": [r for r in reasons if r]})
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_LOAD})
+@websocket_api.websocket_command({vol.Required("type"): WS_LOAD, **_SITE})
 @callback
 def ws_load(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Load forecast for the panel: profiles, consumers, the forecast by part and the backtest."""
     entries = [views.load_entry(c.house_load, c.load_profile, c.consumers, c.consumer_profiles, c.consumer_models,
                                 c.data.load if c.data is not None else None, c.load_backtest, c.load_events,
                                 c.last_learning)
-               for c in _coordinators(hass) if c.house_load]
+               for c in _coordinators(hass, msg) if c.house_load]
     _send(connection, msg, {"now": dt_util.utcnow().timestamp(), "time_zone": hass.config.time_zone,
                                        "entries": entries})
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): WS_DIAGNOSTICS})
+@websocket_api.websocket_command({vol.Required("type"): WS_DIAGNOSTICS, **_SITE})
 @websocket_api.async_response
 async def ws_diagnostics(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Data quality for the panel: every sensor with unit, state and statistics coverage, learning runs, exclusions."""
     now = dt_util.utcnow()
     start = now - timedelta(days=DIAG_DAYS)
     entries = []
-    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+    for entry in _entries(hass, msg):
         c = entry.runtime_data
         roles = views.sensor_roles(c.arrays, c.house_load, c.consumers, c.batteries,
                                    _battery_names(entry))
@@ -296,7 +314,7 @@ async def ws_diagnostics(hass: HomeAssistant, connection: websocket_api.ActiveCo
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): WS_REMOVE_EXCLUSION, vol.Required("start"): str, vol.Required("end"): str})
+@websocket_api.websocket_command({vol.Required("type"): WS_REMOVE_EXCLUSION, **_SITE, vol.Required("start"): str, vol.Required("end"): str})
 @websocket_api.async_response
 async def ws_remove_exclusion(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Take an excluded period (its bounds as the diagnostics list them) back into learning, then relearn."""
@@ -305,7 +323,7 @@ async def ws_remove_exclusion(hass: HomeAssistant, connection: websocket_api.Act
         connection.send_error(msg["id"], "invalid_format", "start and end must be ISO timestamps")
         return
     removed = False
-    for c in _coordinators(hass):
+    for c in _coordinators(hass, msg):
         if await c.async_remove_exclusion(start.timestamp(), end.timestamp()):
             removed = True
             # a run takes minutes: answer now, the diagnostics show the new run once it is done
@@ -313,13 +331,13 @@ async def ws_remove_exclusion(hass: HomeAssistant, connection: websocket_api.Act
     _send(connection, msg, {"removed": removed})
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_BATTERY})
+@websocket_api.websocket_command({vol.Required("type"): WS_BATTERY, **_SITE})
 @websocket_api.async_response
 async def ws_battery(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Battery and surplus for the panel: the storage, PV and load per hour for what-if runs, the last 30 days."""
     now = dt_util.utcnow()
     entries = []
-    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+    for entry in _entries(hass, msg):
         c = entry.runtime_data
         if not c.batteries:
             continue
@@ -371,13 +389,13 @@ def _installation(entries: list, lang: str) -> dict[str, Any]:
     return {"entries": out}
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_INSTALLATION, vol.Optional("language"): str})
+@websocket_api.websocket_command({vol.Required("type"): WS_INSTALLATION, **_SITE, vol.Optional("language"): str})
 @callback
 def ws_installation(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The installation as entered (household, systems, arrays, batteries), how far each setting counts, and the
     flow diagram (flowchart.render)."""
     lang = (msg.get("language") or hass.config.language or "en")[:2]
-    _send(connection, msg, _installation(hass.config_entries.async_loaded_entries(DOMAIN), lang))
+    _send(connection, msg, _installation(_entries(hass, msg), lang))
 
 
 @websocket_api.require_admin
@@ -617,7 +635,7 @@ def _hours_view() -> Any:
             if not request["hass_user"].is_admin:
                 return web.Response(status=403)
             hass, sid = request.app["hass"], request.query.get("array", "")
-            c = next((c for c in _coordinators(hass) if sid in c.arrays), None)
+            c = next((e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN) if sid in e.runtime_data.arrays), None)
             if c is None:
                 return web.Response(status=404)
             if "day" in request.query:
@@ -662,22 +680,24 @@ def _diagram_view() -> Any:
     return InstallationDiagramView()
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_CARD})
+@websocket_api.websocket_command({vol.Required("type"): WS_CARD, **_SITE})
 @callback
 def ws_card_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The sensors the day card shows, as configured in the integration; the card only changes the display."""
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    entries = _entries(hass, msg)
     if not entries:
         _send(connection, msg, None)
         return
     entry = entries[0]
     c = entry.runtime_data
-    _send(connection, msg, views.card_config(
+    # next to a card of another site, the card says which one it shows
+    site = {"site": sites.name(hass, entry)} if len(sites.entries(hass)) > 1 else {}
+    _send(connection, msg, site | views.card_config(
         c.arrays, c.house_load, c.grid, entry.data.get(CONF_GRID_INVERT), systems.exports(entry.data, systems.systems_of(store.flat(entry))), c.batteries,
         _battery_names(entry), er.async_get(hass).async_get_entity_id("weather", DOMAIN, f"{entry.entry_id}_weather")))
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_DAY, vol.Optional("offset", default=0): vol.All(int, vol.Range(-ARCHIVE_DAYS, 2))})
+@websocket_api.websocket_command({vol.Required("type"): WS_DAY, **_SITE, vol.Optional("offset", default=0): vol.All(int, vol.Range(-ARCHIVE_DAYS, 2))})
 @websocket_api.async_response
 async def ws_day(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """A day in detail: offset 0 = today, negative = past days from the archive, up to 2 days ahead."""
@@ -686,7 +706,7 @@ async def ws_day(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     now = dt_util.utcnow().timestamp()
     result: dict[str, Any] = {"now": now, "time_zone": hass.config.time_zone, "date": day.isoformat(),
                               "offset": msg["offset"], "start": a, "end": b, "entries": []}
-    for c in _coordinators(hass):
+    for c in _coordinators(hass, msg):
         view = await hass.async_add_executor_job(views.day_view, c.site, c.arrays, dict(c.learned),
                                                  fc_archive.day(c.forecast_archive, day), c.data, a, b, now)
         view["archive_days"] = fc_archive.dates(c.forecast_archive)[:1]
@@ -705,11 +725,11 @@ async def _integration_version(hass: HomeAssistant) -> str:
     return str((await async_get_integration(hass, DOMAIN)).version)
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_OVERVIEW})
+@websocket_api.websocket_command({vol.Required("type"): WS_OVERVIEW, **_SITE})
 @websocket_api.async_response
 async def ws_overview(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """What is due today and in the days ahead, for the overview of the panel; None without a Noxcast entry."""
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    entries = _entries(hass, msg)
     if not entries:
         _send(connection, msg, None)
         return
@@ -736,11 +756,11 @@ def _next_learning(now: datetime) -> datetime:
         datetime.combine(local.date() + timedelta(days=1), time(*LEARN_TIME), tzinfo=local.tzinfo))
 
 
-@websocket_api.websocket_command({vol.Required("type"): WS_LEARNING})
+@websocket_api.websocket_command({vol.Required("type"): WS_LEARNING, **_SITE})
 @callback
 def ws_learning(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Learning runs and how far learning has come per array; None without a Noxcast entry."""
-    coordinators = _coordinators(hass)
+    coordinators = _coordinators(hass, msg)
     if not coordinators:
         _send(connection, msg, None)
         return
@@ -750,12 +770,12 @@ def ws_learning(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): WS_RELEARN})
+@websocket_api.websocket_command({vol.Required("type"): WS_RELEARN, **_SITE})
 @callback
 def ws_relearn(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Start learning in the background (it takes minutes); started is False while a run is already going."""
     started = False
-    for c in _coordinators(hass):
+    for c in _coordinators(hass, msg):
         if not c.learning_running:
             c.config_entry.async_create_background_task(hass, c.async_learn(), "noxcast relearn from the panel")
             started = True

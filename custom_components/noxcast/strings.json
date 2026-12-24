@@ -72,6 +72,34 @@
             }
           }
         }
+      },
+      "site": {
+        "title": "Another site",
+        "description": "Noxcast is already set up here. Add it again only for a second place with its own house or meter, for example a holiday home: the new site gets its own weather, household, arrays and learned values. Days and hours stay in the time zone of Home Assistant.\n\nMore modules or a battery at the same house belong to the existing entry instead (*Add system*, or the *Installation* tab of the Noxcast panel).",
+        "data": {
+          "site_name": "Name of the site",
+          "location": "Location",
+          "elevation": "Elevation"
+        },
+        "data_description": {
+          "site_name": "Appears in the Noxcast panel and in the names of the new devices and entities, e.g. Holiday home.",
+          "location": "Where the modules are.",
+          "elevation": "Height above sea level in m. Leave it empty and Noxcast looks it up."
+        }
+      },
+      "reconfigure_site": {
+        "title": "Site: name and location",
+        "description": "The household's settings follow on the next page. If the pin moves by more than about a kilometre, Noxcast learns the arrays anew from the history.",
+        "data": {
+          "site_name": "Name of the site",
+          "location": "Location",
+          "elevation": "Elevation"
+        },
+        "data_description": {
+          "site_name": "Appears in the Noxcast panel and in the names of the new devices and entities, e.g. Holiday home.",
+          "location": "Where the modules are.",
+          "elevation": "Height above sea level in m. Leave it empty and Noxcast looks it up."
+        }
       }
     },
     "error": {
@@ -80,7 +108,10 @@
       "sensor_state_class": "Power sensors need state_class 'measurement' so Home Assistant keeps long-term statistics.",
       "feed_in_limit_needed": "A feed-in rule limited to a power needs the limit in W.",
       "feed_in_pct_needed": "A feed-in rule limited to a share needs the limit in %.",
-      "invalid_value": "A value is missing or outside the allowed range."
+      "invalid_value": "A value is missing or outside the allowed range.",
+      "site_name_needed": "The site needs a name.",
+      "site_name_taken": "Another site already has this name.",
+      "elevation_unavailable": "The elevation could not be looked up. Enter it, or try again later."
     },
     "abort": {
       "already_configured": "Noxcast is already set up. Add PV arrays to the existing entry.",
@@ -636,12 +667,34 @@
         "note": {
           "name": "Note",
           "description": "Reason, for your own reference."
+        },
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The site this applies to. Empty: all sites."
+        }
+      },
+      "sections": {
+        "several_sites": {
+          "name": "Several sites",
+          "description": "Only if Noxcast is set up for more than one site."
         }
       }
     },
     "relearn": {
       "name": "Relearn",
-      "description": "Learn efficiency and shading again from history now."
+      "description": "Learn efficiency and shading again from history now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The site this applies to. Empty: all sites."
+        }
+      },
+      "sections": {
+        "several_sites": {
+          "name": "Several sites",
+          "description": "Only if Noxcast is set up for more than one site."
+        }
+      }
     }
   },
   "options": {
@@ -679,31 +732,31 @@
   },
   "issues": {
     "grid_sensor_needed": {
-      "title": "Noxcast needs the grid power sensor",
+      "title": "Noxcast needs the grid power sensor{site}",
       "description": "These systems may hold PV back: {systems}. They follow the house load or zero export without a battery to take the rest, or the household's feed-in limit. Only the power at the grid connection shows when they did. Without it, Noxcast cannot tell held-back PV from shade and may learn it as shade.\n\nIf the household in fact feeds in freely, set its feed-in rule to *Free* instead (integration page → ⋮ → Reconfigure). Otherwise such a device regulates by a meter at the grid connection, so the value exists. Select it as *Grid power* in the household's settings (integration page → ⋮ → Reconfigure). If a system feeds the rest in anyway, set that as its deviation from the feed-in rule."
     },
     "grid_without_statistics": {
-      "title": "The grid power sensor gives no statistics",
+      "title": "The grid power sensor gives no statistics{site}",
       "description": "The *Grid power* sensor {sensor} has given no long-term statistics in Home Assistant for days. Learning reads it to tell when a system held PV back or a full battery cut it; without its values such hours count only as \"at least this much\" or stay out, and shade is hardly learned there.\n\nThe sensor needs a state class (measurement) and must not be excluded from the recorder. This repair goes away at the next nightly learning run or restart after its statistics are back."
     },
     "no_arrays": {
-      "title": "Noxcast has no PV array yet",
+      "title": "Noxcast has no PV array yet{site}",
       "description": "Noxcast forecasts nothing until it knows at least one PV array. Add one under Settings → Devices & services → Noxcast → ⋮ → *Add system* and in the system's menu *Add PV array*: the modules measured together (usually one MPPT input) with their power sensor, tilt, azimuth and peak power. Noxcast then learns it from the history right away."
     },
     "missing_sensors": {
-      "title": "Noxcast is missing sensors",
+      "title": "Noxcast is missing sensors{site}",
       "description": "These entities are configured in Noxcast but do not exist: {sensors}.\n\nThey were probably renamed or removed. Select the new entities in the PV array, consumer or battery that uses them (Settings → Devices & services → Noxcast)."
     },
     "weather_unavailable": {
-      "title": "Noxcast gets no weather forecast",
+      "title": "Noxcast gets no weather forecast{site}",
       "description": "Open-Meteo could not be reached for more than a day, so Noxcast cannot update its forecast. Check the internet connection of Home Assistant. If you changed the weather models in the options, one of them may no longer be offered. The forecast sensors become unavailable a few hours after the last update."
     },
     "array_check": {
-      "title": "PV array {name}: configuration does not fit the measurements",
+      "title": "PV array {name}: configuration does not fit the measurements{site}",
       "description": "The measurements of **{name}** do not fit its configuration: peak power, tilt, azimuth or the power sensor may be wrong. In the Noxcast panel under *Learned*, the array shows what to check. Learned shade and efficiency stay questionable until it fits. After a correction, this report goes away with the next learning run (at night, or *Learn again now* in the panel)."
     },
     "limit_suggestion": {
-      "title": "PV array {name}: power seems to be limited at {peak} W",
+      "title": "PV array {name}: power seems to be limited at {peak} W{site}",
       "fix_flow": {
         "step": {
           "init": {
@@ -732,7 +785,7 @@
       }
     },
     "system_limit_suggestion": {
-      "title": "System {name}: output seems to be limited at {peak} W",
+      "title": "System {name}: output seems to be limited at {peak} W{site}",
       "fix_flow": {
         "step": {
           "init": {
@@ -761,19 +814,19 @@
       }
     },
     "battery_without_pv": {
-      "title": "Which PV arrays charge the battery {name}?",
+      "title": "Which PV arrays charge the battery {name}?{site}",
       "description": "The battery **{name}** sits before the output of a device with PV (system **{system}**), but no PV array belongs to that system, so Noxcast cannot tell which arrays charge it. After the update this happens to a battery whose former settings did not name its PV array.\n\nOpen the PV arrays behind this device under Settings → Devices & services → Noxcast and choose the system **{system}**. If the battery has its own inverter at the house grid instead, change the system to the template *Battery at the house grid*. Until then Noxcast computes as before."
     },
     "unentered_soc": {
-      "title": "Enter the battery of these state-of-charge sensors",
+      "title": "Enter the battery of these state-of-charge sensors{site}",
       "description": "Noxcast no longer has a list of battery state-of-charge sensors of its own. A battery now belongs to its system, and while it is full only the PV arrays it can curtail are left out of learning. After the update, these sensors belong to no battery that can curtail a PV array: **{sensors}**.\n\nUnder Settings → Devices & services → Noxcast, add the battery to the system it sits in, with this sensor as its state of charge, and make sure the PV arrays it charges belong to that system. This notice then goes away by itself. Until then, hours in which this battery was full count in learning as if the PV had not been curtailed. If the sensor belongs to no battery that can curtail PV, ignore this notice."
     },
     "battery_plan_invalid": {
-      "title": "The plan of the battery {name} cannot be read",
+      "title": "The plan of the battery {name} cannot be read{site}",
       "description": "Noxcast cannot read the attribute *plan* of {entity} at **{where}**. It leaves the whole plan out and shows the forecast without it rather than guessing.\n\nEach entry needs start and end as a point in time with time zone (e.g. 2026-12-15T02:00:00+01:00), end after start, and mode hold or charge. For charge, power_w (W, above 0) and target_soc (0–100) are optional; without power_w the battery needs a max. charge power in its settings. Windows must not overlap. This notice goes away as soon as the plan can be read."
     },
     "battery_plan_mixed": {
-      "title": "The batteries of {name} have different plans",
+      "title": "The batteries of {name} have different plans{site}",
       "description": "Noxcast simulates the batteries **{batteries}** as one storage, so they follow one plan. Select the same plan entity for each of them, or for none. Until then the forecast with plan leaves their plan out."
     }
   }

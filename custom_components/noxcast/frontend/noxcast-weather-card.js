@@ -10,17 +10,18 @@
 // temperature: sensor.outdoor_temp     # optional: measured outside values above the days
 // humidity: sensor.outdoor_humidity
 // name: Außen                          # label of the measured values
+// site: 01J…                         # several sites: which one (set in the visual editor); the first without it
 // look: noxcast                        # noxcast: the Noxcast panel look; plain: Home Assistant card
-const { WS_SCHEMA, ask, esc, num } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, askSites, esc, num, siteArg, siteGone } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const W_TEXT = {
-  de: { outside: "Außen", humidity: "Feuchte", kwh: "kWh", noWeather: "Noch kein Wetter von Noxcast",
+  de: { site: "Standort", outside: "Außen", humidity: "Feuchte", kwh: "kWh", noWeather: "Noch kein Wetter von Noxcast",
     days: "Tage", show_pv: "PV-Ertrag pro Tag", temperature: "Außentemperatur (optional)",
     humidity_s: "Außenfeuchte (optional)", name: "Bezeichnung der Außenwerte", look: "Aussehen",
     pv_bar: "Balken: Anteil am Ertrag bei klarem Himmel", line: "Linie am Zeilenrand", fill: "Zeilenhintergrund", none: "Kein Balken",
     pv_today: "PV-Ertrag heute", expected: "Erwartung (Ist + korrigierter Rest)", forecast: "Prognose vom Morgen",
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden" },
-  en: { outside: "Outside", humidity: "humidity", kwh: "kWh", noWeather: "No weather from Noxcast yet",
+  en: { site: "Site", outside: "Outside", humidity: "humidity", kwh: "kWh", noWeather: "No weather from Noxcast yet",
     days: "Days", show_pv: "PV yield per day", temperature: "Outside temperature (optional)",
     humidity_s: "Outside humidity (optional)", name: "Label of the outside values", look: "Look",
     pv_bar: "Bar: share of the clear-sky yield", line: "Line at the row edge", fill: "Row background", none: "No bar",
@@ -38,6 +39,9 @@ const W_COLOR = { sunny: "#F2B233", "clear-night": "#F2B233", partlycloudy: "#C2
 const W_REFRESH_MS = 15 * 60 * 1000;
 const W_RETRY_MS = [5000, 10000, 30000, 60000];
 
+// the sites to choose from in the form, which Home Assistant asks for without waiting: known since the first card
+let W_SITES = [];
+
 class NoxcastWeatherCard extends HTMLElement {
   static getStubConfig() { return { days: 5 }; }
 
@@ -45,6 +49,7 @@ class NoxcastWeatherCard extends HTMLElement {
     const t = W_TEXT[(document.documentElement.lang || "en").slice(0, 2)] || W_TEXT.en;
     return {
       schema: [
+        ...(W_SITES.length > 1 ? [{ name: "site", selector: { select: { mode: "dropdown", options: W_SITES.map((s) => ({ value: s.id, label: s.name })) } } }] : []),
         { name: "days", selector: { number: { min: 1, max: 10, step: 1, mode: "box" } } },
         { name: "show_pv", selector: { boolean: {} } },
         { name: "pv_bar", selector: { select: { mode: "dropdown", options: ["line", "fill", "none"].map((value) => ({ value, label: t[value] })) } } },
@@ -59,7 +64,12 @@ class NoxcastWeatherCard extends HTMLElement {
   }
 
   setConfig(config) {
+    const site = this._config && this._config.site;
     this._config = { days: 5, show_pv: true, pv_bar: "line", pv_today: "expected", look: "noxcast", ...(config || {}) };
+    if (this._hass && site !== this._config.site) {      // another site: nothing of the old one stays
+      this._srcWeather = this._days = this._pv = this._gone = this._siteName = null;
+      this._unsubscribe(); this._loadSource(); this._refresh();
+    }
     if (this._hass) { this._resubscribe(); this._render(); }
   }
 
@@ -71,7 +81,10 @@ class NoxcastWeatherCard extends HTMLElement {
     this._hass = hass;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._listenReady();
-    if (first) { this._loadSource(); this._refresh(); }
+    if (first) {
+      this._loadSource(); this._refresh();
+      askSites(hass).then((list) => { W_SITES = list; }).catch(() => {});
+    }
     // an outside sensor reports every minute or so: only its values are replaced then, rebuilding the card would
     // make the days and their icons flicker
     const sig = [this._config.temperature, this._config.humidity].map((id) => id && hass.states[id] && hass.states[id].state).join("|");
@@ -120,10 +133,16 @@ class NoxcastWeatherCard extends HTMLElement {
   async _loadSource() {
     clearTimeout(this._srcRetry);
     this._srcRetry = null;
+    const site = this._config.site;
     try {
-      const src = await ask(this._hass, { type: "noxcast/card_config" });
+      const src = await ask(this._hass, { type: "noxcast/card_config", ...siteArg(site) });
+      const gone = src ? null : await siteGone(this._hass, site);
+      if (site !== this._config.site) return;     // changed meanwhile: its own request is on the way
       this._srcWeather = (src && src.weather) || null;
+      this._siteName = (src && src.site) || null;
+      this._gone = gone;
     } catch (err) {
+      if (site !== this._config.site) return;
       this._srcWeather = null;
     }
     if (!this._srcWeather) this._retrySource();
@@ -143,8 +162,10 @@ class NoxcastWeatherCard extends HTMLElement {
     if (!this._hass || !this._config.show_pv) return;
     clearTimeout(this._pvRetry);
     this._pvRetry = null;
+    const site = this._config.site;
     try {
-      const today = await ask(this._hass, { type: "noxcast/today" });
+      const today = await ask(this._hass, { type: "noxcast/today", ...siteArg(site) });
+      if (site !== this._config.site) return;
       // right after a Home Assistant start Noxcast answers before its first computation, with no day: asked again
       // soon instead of showing the days without PV until the next regular refresh
       if (!today.day_start && !(today.days || []).length) throw new Error("Noxcast is still starting");
@@ -153,6 +174,7 @@ class NoxcastWeatherCard extends HTMLElement {
       this._tz = today.time_zone;
       this._pvTries = 0;
     } catch (err) {
+      if (site !== this._config.site) return;
       if (this.isConnected) {                    // Noxcast may still be starting
         clearTimeout(this._pvRetry);             // two requests may have failed at once: keep one retry
         this._pvRetry = setTimeout(() => { this._pvRetry = null; if (this.isConnected) this._refresh(); },
@@ -243,7 +265,7 @@ class NoxcastWeatherCard extends HTMLElement {
     }).join("");
     const head = `<div id="nx-head" class="slot">${this._head()}</div>`;
     const body = (this._outdated ? `<div class="muted">${t.outdated}</div>` : "")
-      + (this._entity ? `<div class="rows ${bar}">${rows}</div>` : `<div class="muted">${t.noWeather}</div>`);
+      + (this._entity ? `<div class="rows ${bar}">${rows}</div>` : `<div class="muted">${this._gone ? esc(this._gone) : t.noWeather}</div>`);
     this.shadowRoot.innerHTML = `<style>
       ha-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
       ha-card.nx { border-radius: 20px; border: var(--nx-edge-width, 2px) solid transparent;   /* edge width: set --nx-edge-width in a theme */
@@ -272,7 +294,7 @@ class NoxcastWeatherCard extends HTMLElement {
       .pv small { font-weight: 400; font-size: 11px; }
       .muted { color: var(--secondary-text-color); }
     </style>
-    <ha-card class="${c.look === "plain" ? "" : "nx"}">${head}${body}</ha-card>`;
+    <ha-card class="${c.look === "plain" ? "" : "nx"}">${this._siteName ? `<div class="lbl">${esc(this._siteName)}</div>` : ""}${head}${body}</ha-card>`;
   }
 }
 

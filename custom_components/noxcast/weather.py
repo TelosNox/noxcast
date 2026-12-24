@@ -9,6 +9,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from . import sites
 from .conditions import day_summary, hour_condition
 from .const import DOMAIN, WEATHER_DAYS
 from .coordinator import NoxcastConfigEntry, NoxcastCoordinator
@@ -18,7 +19,7 @@ from .solar import sun_position
 
 async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    device = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name="Noxcast", manufacturer="Noxcast",
+    device = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name=sites.device_name(entry), manufacturer="Noxcast",
                         entry_type=DeviceEntryType.SERVICE)
     async_add_entities([NoxcastWeather(entry.runtime_data, device)])
 

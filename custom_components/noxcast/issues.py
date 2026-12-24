@@ -11,7 +11,7 @@ from homeassistant.helpers import issue_registry as ir
 
 from . import plateau as pt
 from . import systems as sy
-from . import store, views
+from . import sites, store, views
 from .const import CONF_BATTERY_POWER, CONF_OUTPUT_LIMIT, CONF_PLAN_ENTITY, DOMAIN
 from .coordinator import NoxcastConfigEntry
 
@@ -180,6 +180,12 @@ def _translation_key(issue_id: str) -> str:
     return issue_id
 
 
+def _suffix(entry: NoxcastConfigEntry) -> str:
+    """What a further site's issue IDs end with, so that two sites with the same problem have an issue each. The
+    first site's IDs stay as they were: the user may have ignored one."""
+    return f"@{entry.entry_id}" if sites.has_own(entry) else ""
+
+
 @callback
 def async_update_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> None:
     """Create the issues that hold now and delete the ones that no longer do."""
@@ -187,21 +193,25 @@ def async_update_issues(hass: HomeAssistant, entry: NoxcastConfigEntry) -> None:
     keep = set(wanted)
     if not hass.is_running:               # sensors are not checked yet: an existing issue may still hold
         keep.add(MISSING_SENSORS)
+    # only next to other sites does the title say which one it is about
+    site = f" – {sites.name(hass, entry)}" if len(sites.entries(hass)) > 1 else ""
     for issue_id, (severity, placeholders) in wanted.items():
         # the fix flow (repairs.py) finds the array and the values again from the issue's data
         prefix = next((p for p in (LIMIT_SUGGESTION, SYSTEM_LIMIT_SUGGESTION) if issue_id.startswith(p)), None)
         limit = prefix is not None
         data = {"entry_id": entry.entry_id, "subentry_id": issue_id.removeprefix(prefix)} if prefix else None
-        ir.async_create_issue(hass, DOMAIN, issue_id, is_fixable=limit, is_persistent=False, severity=severity,
-                              translation_key=_translation_key(issue_id), translation_placeholders=placeholders,
+        ir.async_create_issue(hass, DOMAIN, issue_id + _suffix(entry), is_fixable=limit, is_persistent=False, severity=severity,
+                              translation_key=_translation_key(issue_id), translation_placeholders={**placeholders, "site": site},
                               data=data)
-    async_clear_issues(hass, keep=keep)
+    async_clear_issues(hass, entry, keep=keep)
 
 
 @callback
-def async_clear_issues(hass: HomeAssistant, keep: set[str] | None = None) -> None:
-    """Delete Noxcast's issues except those in keep."""
-    registry = ir.async_get(hass)
+def async_clear_issues(hass: HomeAssistant, entry: NoxcastConfigEntry, keep: set[str] | None = None) -> None:
+    """Delete the site's issues except those in keep; the other sites keep theirs."""
+    registry, suffix = ir.async_get(hass), _suffix(entry)
+    kept = {i + suffix for i in keep or ()}
     for domain, issue_id in list(registry.issues):
-        if domain == DOMAIN and issue_id not in (keep or set()):
+        own = issue_id.endswith(suffix) if suffix else "@" not in issue_id
+        if domain == DOMAIN and own and issue_id not in kept:
             ir.async_delete_issue(hass, DOMAIN, issue_id)

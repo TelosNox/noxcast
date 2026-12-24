@@ -12,5 +12,22 @@ exclude_period:
       required: false
       selector:
         text:
+    several_sites:
+      collapsed: true
+      fields:
+        config_entry_id:
+          required: false
+          selector:
+            config_entry:
+              integration: noxcast
 
 relearn:
+  fields:
+    several_sites:
+      collapsed: true
+      fields:
+        config_entry_id:
+          required: false
+          selector:
+            config_entry:
+              integration: noxcast

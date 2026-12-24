@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from . import battery as bt
 from . import load as lf
+from . import sites
 from .const import ATTR_SCHEMA_VERSION, CONF_PLAN_ENTITY, DOMAIN, MAX_FORECAST_DAYS, TOTAL, Series
 from .coordinator import NoxcastConfigEntry, NoxcastCoordinator
 from .shade import STEP_MIN, day_profile, shade_periods, shaded_minutes, unknown_periods
@@ -87,7 +88,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry,
         if old.domain == "sensor" and old.unique_id.endswith("_energy_remaining_today"):
             registry.async_remove(old.entity_id)
     forecasts = FORECASTS + tuple(d for d in LATER_DAYS if d.day_offset < coordinator.forecast_days)
-    total_device = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name="Noxcast", manufacturer="Noxcast",
+    total_device = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name=sites.device_name(entry), manufacturer="Noxcast",
                               entry_type=DeviceEntryType.SERVICE)
     async_add_entities([ForecastSensor(coordinator, d, TOTAL, total_device) for d in forecasts]
                        + [LastLearningSensor(coordinator, total_device), ForecastErrorSensor(coordinator, total_device)])
@@ -105,7 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry,
                               for sid, name in flexible for day in ("today", "tomorrow")])
 
     for sub_id, arr in coordinator.arrays.items():
-        device = DeviceInfo(identifiers={(DOMAIN, sub_id)}, name=f"Noxcast {arr.name}", manufacturer="Noxcast",
+        device = DeviceInfo(identifiers={(DOMAIN, sub_id)}, name=sites.device_name(entry, arr.name), manufacturer="Noxcast",
                             entry_type=DeviceEntryType.SERVICE)
         async_add_entities(
             [ForecastSensor(coordinator, d, sub_id, device) for d in forecasts]

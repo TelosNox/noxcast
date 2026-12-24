@@ -7,7 +7,7 @@
 // diagram add a part with the same form, drawn in the diagram before it is saved; a system's template is picked on
 // its picture. Removing a part shows first what goes with it and the diagram without it ("noxcast/part_remove").
 // Plain custom element, no build step. Data comes from the websocket command "noxcast/installation".
-const { WS_SCHEMA, ask, errorText, esc } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, errorText, esc, siteArg } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const INST_TEXT = {
   de: {
@@ -178,7 +178,7 @@ class NoxcastInstallation extends HTMLElement {
 
   async _load() {
     try {
-      const data = await ask(this._hass, { type: "noxcast/installation", language: this._lang });
+      const data = await ask(this._hass, { type: "noxcast/installation", ...siteArg(this.site), language: this._lang });
       if (data.v !== WS_SCHEMA) { this._data = null; this._error = this._t.outdated; this._render(); return; }
       this._data = data;
       this._error = null;

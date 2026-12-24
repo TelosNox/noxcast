@@ -1,6 +1,6 @@
 // Noxcast panel section "Forecast accuracy": day-ahead forecasts from the archive against what happened.
 // Plain custom element, no build step. Data comes from the websocket command "noxcast/accuracy".
-const { WS_SCHEMA, ask, errorText, esc, hm, hourCurve, hourStops, kwh, smoothPath } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, errorText, esc, hm, hourCurve, hourStops, kwh, smoothPath, siteArg } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const ACC_TEXT = {
   de: {
@@ -146,7 +146,7 @@ class NoxcastAccuracy extends HTMLElement {
   async _load() {
     try {
       // a request lost while the connection is rebuilt never answers: give up after 20 s and try again
-      const data = await ask(this._hass, { type: "noxcast/accuracy" });
+      const data = await ask(this._hass, { type: "noxcast/accuracy", ...siteArg(this.site) });
       if (data.v !== WS_SCHEMA) { this._data = null; this._error = this._t.outdated; this._render(); return; }
       this._data = data;
       this._error = null;
@@ -162,7 +162,7 @@ class NoxcastAccuracy extends HTMLElement {
 
   // the backtest comes separately and only adds a section: the tab works without it
   async _loadBacktest() {
-    const data = await ask(this._hass, { type: "noxcast/backtest" }).catch(() => null);
+    const data = await ask(this._hass, { type: "noxcast/backtest", ...siteArg(this.site) }).catch(() => null);
     this._bt = data && data.v === WS_SCHEMA ? data : null;
     if (this._bt) this._render();
   }
@@ -170,7 +170,7 @@ class NoxcastAccuracy extends HTMLElement {
   // the weather model comparison comes separately as well; while it runs, ask again every few seconds
   async _loadModels() {
     clearTimeout(this._mcPoll);
-    const data = await ask(this._hass, { type: "noxcast/weather_models" }).catch(() => null);
+    const data = await ask(this._hass, { type: "noxcast/weather_models", ...siteArg(this.site) }).catch(() => null);
     this._mc = data && data.v === WS_SCHEMA ? data : null;
     this._updateModels();
     const entry = this._mc && (this._mc.entries || [])[0];
@@ -181,7 +181,7 @@ class NoxcastAccuracy extends HTMLElement {
     this._mcStarting = true;
     this._updateModels();
     this._mcError = null;
-    const answer = await ask(this._hass, { type: "noxcast/compare_weather_models" }).catch((err) => { this._mcError = String((err && err.message) || err); });
+    const answer = await ask(this._hass, { type: "noxcast/compare_weather_models", ...siteArg(this.site) }).catch((err) => { this._mcError = String((err && err.message) || err); });
     if (answer && !answer.started) this._mcError = (answer.reasons || []).map((r) => this._t.mcRefused[r] || r).join(" ");
     this._mcStarting = false;
     this._loadModels();

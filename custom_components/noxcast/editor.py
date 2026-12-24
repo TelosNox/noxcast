@@ -18,7 +18,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.translation import async_get_translations
 
 from . import config_flow as cf
-from . import concepts, flowchart, store
+from . import concepts, flowchart, sites, store
 from . import systems as sy
 from .const import (
     CONF_NAME, CONF_PARENT, CONF_SYSTEM, CONF_TEMPLATE, CONF_UNENTERED_SOC, DOMAIN, SUBENTRY_ARRAY,
@@ -187,7 +187,7 @@ async def _check(hass: HomeAssistant, entry: ConfigEntry, kind: str, part: str |
     if kind == HOUSE:
         data = cf._flatten(user_input, cf.MAIN_SECTIONS)
         errors = await cf._validate_main(SimpleNamespace(hass=hass), data)
-        kept = {k: entry.data[k] for k in (CONF_UNENTERED_SOC,) if k in entry.data}
+        kept = {k: entry.data[k] for k in (CONF_UNENTERED_SOC, *sites.SITE_KEYS) if k in entry.data}
         return {**data, **kept}, errors
     if kind == SUBENTRY_SYSTEM:
         given = dict(user_input)

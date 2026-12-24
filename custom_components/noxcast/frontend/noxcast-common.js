@@ -15,6 +15,27 @@ export function ask(hass, msg, timeoutMs = 20000) {
 }
 const TIMEOUT = "timeout";
 
+// Several sites (config entries) in one Home Assistant: a request names the one it is about; without a name it is
+// about the first, which is all there is for most. site: its ID, as the panel's choice or a card's "site" has it
+export const siteArg = (site) => (site ? { site } : {});
+// the sites as [{id, name}]; empty from an integration that has no choice of sites yet (updated, not restarted)
+export async function askSites(hass) {
+  try {
+    return (await ask(hass, { type: "noxcast/sites" })).sites || [];
+  } catch (err) {
+    if (err && err.code === "unknown_command") return [];
+    throw err;
+  }
+}
+// why a card has nothing to show, when the site it was set to was removed; null while the site exists
+export async function siteGone(hass, site) {
+  if (!site) return null;
+  const list = await askSites(hass).catch(() => null);
+  if (!list || !list.length || list.some((s) => s.id === site)) return null;
+  return (hass.language || "en").startsWith("de") ? "Den Standort dieser Karte gibt es in Noxcast nicht mehr. Wähle in den Karteneinstellungen einen anderen."
+    : "The site of this card no longer exists in Noxcast. Choose another one in the card's settings.";
+}
+
 // a request without answer mostly means Home Assistant is starting or Noxcast is learning after a change of its
 // settings (the recorder answers the page only after the learning queries); the page asks again by itself
 const NO_ANSWER = {

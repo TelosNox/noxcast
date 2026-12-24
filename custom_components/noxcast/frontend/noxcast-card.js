@@ -24,10 +24,11 @@
 // flow_min_w: 10                       # a flow shows from this many watts (sensors drift by a few watts)
 // look: plain                          # plain: Home Assistant card; noxcast: the Noxcast panel look
 // legend: true                         # legend below the chart, only for what is shown
+// site: 01J…                         # several sites: which one (set in the visual editor); the first without it
 // font_scale: 1                        # text size, 0.8 to 1.6; all options are also in the visual editor
 // Tapping a figure opens the more-info dialog of its entity. With several entities behind it (PV arrays and
 // sensors, battery level and power) it first lists them with their current values.
-const { WS_SCHEMA, ask, errorText, esc, hm, kwh, measuredRuns, power, smooth: curve, smoothPath: line, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
+const { WS_SCHEMA, ask, askSites, errorText, esc, hm, kwh, measuredRuns, power, siteArg, siteGone, smooth: curve, smoothPath: line, tsRows } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const TEXT = {
   de: { pv: "PV", home: "Haus", grid: "Netz", battery: "Akku", tomorrow: "morgen", shade: "Schatten",
@@ -92,9 +93,13 @@ class NoxcastCard extends HTMLElement {
 
   // sensors come from the Noxcast configuration; the card config only changes how they are shown
   setConfig(config) {
+    const site = this._user && this._user.site;
     this._user = config || {};
+    const other = this._hass && site !== this._user.site;
+    if (other) { this._src = this._data = this._error = this._gone = null; this._wx = []; this._unsubWeather(); }   // another site: nothing of the old one stays
     this._config = this._merged();
     if (this._hass) this._renderAll();
+    if (other) { this._loadSource(); this._refresh(); }
   }
 
   _merged() {
@@ -104,11 +109,14 @@ class NoxcastCard extends HTMLElement {
   }
 
   async _loadSource() {
-    const wasPending = this._srcPending;
+    const wasPending = this._srcPending, site = this._user.site;
     try {
-      this._src = await ask(this._hass, { type: "noxcast/card_config" });
+      const src = await ask(this._hass, { type: "noxcast/card_config", ...siteArg(site) });
+      if (site !== this._user.site) return;       // changed meanwhile: its own request is on the way
+      this._src = src;
       this._srcPending = !this._src;              // null while Noxcast is still starting: asked again
     } catch (err) {
+      if (site !== this._user.site) return;
       // an older integration, or Noxcast not loaded yet: the card config alone, asked again after the next good refresh
       this._src = null;
       this._srcPending = true;
@@ -331,23 +339,29 @@ class NoxcastCard extends HTMLElement {
     if (this._loading) { this._again = true; return; }   // asked while loading (e.g. the sensors just arrived): once more after it
     this._loading = true;
     this._again = false;
+    const site = this._user.site;
     try {
-      const today = await ask(this._hass, { type: "noxcast/today" });
+      const today = await ask(this._hass, { type: "noxcast/today", ...siteArg(site) });
       // right after a Home Assistant start Noxcast answers before its first computation: no day, no arrays.
       // Asked again soon instead of showing an empty day until the next regular refresh
-      if (!today.day_start && !(today.arrays || []).length) throw new Error("Noxcast is still starting");
+      if (!today.day_start && !(today.arrays || []).length) {
+        this._gone = await siteGone(this._hass, site);
+        throw new Error(this._gone || "Noxcast is still starting");
+      }
       this._outdated = today.v !== WS_SCHEMA;
       const stats = await this._history();
+      if (site !== this._user.site) return;       // changed meanwhile: _again loads the new one
       // the day comes from Noxcast: just after midnight its new computation may still be running, then the
       // card keeps showing the day before and asks again shortly
       const dayStart = today.day_start ? today.day_start * 1000 : stats.dayStart;
       this._data = { today, ...stats, dayStart, loaded: Date.now() };
-      this._error = null;
+      this._error = this._gone = null;
       this._tries = 0;
       clearTimeout(this._retry);
       if (dayStart !== this._localMidnight(new Date()) && this.isConnected) this._retry = setTimeout(() => this._refresh(), LAG_RETRY_MS);
       if (this._srcPending) this._loadSource();
     } catch (err) {
+      if (site !== this._user.site) return;
       this._error = errorText(err, this._hass.language);
       clearTimeout(this._retry);
       if (this.isConnected) {
@@ -356,8 +370,8 @@ class NoxcastCard extends HTMLElement {
       }
     } finally {
       this._loading = false;
+      if (this._again) { this._again = false; setTimeout(() => this._refresh(), 0); }
     }
-    if (this._again) { this._again = false; setTimeout(() => this._refresh(), 0); }
     this._scheduleMidnight();
     this._renderBand();
   }
@@ -432,6 +446,7 @@ class NoxcastCard extends HTMLElement {
       .pop .w { white-space: nowrap; font-variant-numeric: tabular-nums; }
       .wx { margin-bottom: 6px; }       /* a little air, so the strip does not read as a lid on the chart */
       .muted { color: var(--secondary-text-color); }
+      .site { font-size: 12px; font-weight: 600; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #band { container-type: inline-size; }
       /* the numbers of the day: small caps labels over the values, like the key figures of the panel */
       .figs { display: grid; padding-top: 6px; }
@@ -476,7 +491,7 @@ class NoxcastCard extends HTMLElement {
       .tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
       .tip .v { justify-content: flex-end; font-variant-numeric: tabular-nums; }
     </style>
-    <ha-card class="${this._config.look === "noxcast" ? "nx" : ""}" style="--nx-scale:${this._scale};--nx-shade:${P.shade}"><div id="flow"></div><div id="band" class="divider"></div></ha-card>`;
+    <ha-card class="${this._config.look === "noxcast" ? "nx" : ""}" style="--nx-scale:${this._scale};--nx-shade:${P.shade}">${this._src && this._src.site ? `<div class="site">${esc(this._src.site)}</div>` : ""}<div id="flow"></div><div id="band" class="divider"></div></ha-card>`;
     this._sig = this._signature();
     this._renderFlow();
     this._renderBand();
@@ -833,7 +848,7 @@ class NoxcastCard extends HTMLElement {
     const el = this.shadowRoot && this.shadowRoot.getElementById("band");
     if (!el) return;
     const t = this._t, P = this._p;
-    if (!this._data) { el.innerHTML = `<div class="muted">${this._error && (this._tries || 0) > 2 ? esc(this._error) : "…"}</div>`; return; }
+    if (!this._data) { el.innerHTML = `<div class="muted">${this._error && (this._gone || (this._tries || 0) > 2) ? esc(this._error) : "…"}</div>`; return; }
     if (this._outdated) { el.innerHTML = `<div class="muted">${OUTDATED[this._lang.slice(0, 2)] || OUTDATED.en}</div>`; return; }
     const arrays = this._arrays();
     if (!arrays.length) { el.innerHTML = `<div class="muted">${t.noData}</div>`; return; }
@@ -1337,8 +1352,17 @@ const OBSOLETE_KEYS = ["flow", "icons", "groups", "battery_names"];
 class NoxcastCardEditor extends HTMLElement {
   setConfig(config) { this._config = config; this._render(); }
   set hass(hass) {
+    const first = !this._hass;
     this._hass = hass;
     this._render();
+    if (first) askSites(hass).then((list) => { this._sites = list; this._render(); }).catch(() => {});
+  }
+
+  // which site to show: only with several, or to choose anew when the card's site is gone
+  _siteField() {
+    const list = this._sites || [];
+    return list.length > 1 || (list.length && this._config.site) ? [{ name: "site", selector: { select: { mode: "dropdown",
+      options: list.map((s) => ({ value: s.id, label: s.name })) } } }] : [];
   }
 
   get _de() { return (this._hass.language || "en").startsWith("de"); }
@@ -1352,7 +1376,7 @@ class NoxcastCardEditor extends HTMLElement {
   _labels() {
     const de = this._de;
     return {
-      font_scale: de ? "Schriftgröße" : "Text size", legend: de ? "Legende anzeigen" : "Show legend",
+      site: de ? "Standort" : "Site", font_scale: de ? "Schriftgröße" : "Text size", legend: de ? "Legende anzeigen" : "Show legend",
       show_battery: de ? "Akku-Ladestandsprognose" : "Battery forecast", show_effects: de ? "Schattenverlust" : "Lost to shade",
       show_band: de ? "Spanne P10–P90" : "Range P10–P90", show_load: de ? "Hauslast" : "House load",
       show_clear: de ? "Klarer Himmel als Linie" : "Clear sky as a line",
@@ -1388,7 +1412,8 @@ class NoxcastCardEditor extends HTMLElement {
   _render() {
     if (!this._hass || !this._config) return;
     const c = this._config;
-    const shape = `${this._legacy()}/${this._de}`;
+    const siteField = this._siteField();
+    const shape = `${this._legacy()}/${this._de}/${siteField.length}`;
     if (this._shape === shape) {                       // only refresh hass, keeps the focus while typing
       for (const f of this.querySelectorAll("ha-form")) f.hass = this._hass;
       return;
@@ -1421,6 +1446,7 @@ class NoxcastCardEditor extends HTMLElement {
     const watts = (name) => ({ name, selector: { number: { min: 1, max: STEP_MAX_W, step: 1, mode: "box", unit_of_measurement: "W" } } });
     const hs = Array.isArray(c.home_steps) ? c.home_steps : HOME_STEPS, gs = Array.isArray(c.grid_steps) ? c.grid_steps : GRID_STEPS;
     this.querySelector("#main").appendChild(this._form([
+      ...siteField,
       group(de ? "Leistung jetzt" : "Power now", [
         { name: "labels", selector: opt([["icons", de ? "Symbole, die den Zustand zeigen" : "Icons that show the state"],
           ["text", de ? "Namen, Akku mit Leistung" : "Names, battery with power"]]) },
@@ -1443,6 +1469,7 @@ class NoxcastCardEditor extends HTMLElement {
         { name: "font_scale", selector: { number: { min: 0.8, max: 1.6, step: 0.1, mode: "slider" } } },
       ]),
     ], {
+      ...(siteField.length ? { site: c.site || this._sites[0].id } : {}),
       font_scale: Number(c.font_scale) || 1, legend: c.legend !== false, look: c.look || "plain", range: c.range || "production", y_axis: ["peak", "auto"].includes(c.y_axis) ? c.y_axis : "clear_sky",
       flow_style: c.flow_style || "chain", flow_speed: c.flow_speed || "normal", flow_min_w: c.flow_min_w ?? FLOW_MIN_W,
       labels: c.labels || (c.battery_style === "power" ? "text" : "icons"), sun_glow: !!c.sun_glow, battery_arrows: !!c.battery_arrows,
@@ -1450,6 +1477,8 @@ class NoxcastCardEditor extends HTMLElement {
       ...Object.fromEntries(shows.map((k) => [k, c[k] !== false])),
     }, (v) => {
       const n = { ...this._config };
+      // the first site is the default and needs no setting
+      if (siteField.length) { if (v.site && v.site !== this._sites[0].id) n.site = v.site; else delete n.site; }
       n.font_scale = v.font_scale; n.legend = v.legend;
       if (v.flow_style && v.flow_style !== "chain") n.flow_style = v.flow_style; else delete n.flow_style;
       delete n.battery_style;

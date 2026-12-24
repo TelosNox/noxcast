@@ -479,6 +479,35 @@ Entwicklungsanlage verdoppelte sich der Tagesfehler mehr als), und Himmelssicht,
 
 </details>
 
+### 7. Mehrere Standorte (optional)
+
+Zwei Häuser in einem Home Assistant, etwa Wohnung und Ferienhaus? Noxcast rechnet jeden Standort für sich. Mit nur einem
+Standort gibt es hier nichts einzustellen.
+
+<details><summary>Details</summary>
+
+Noxcast noch einmal hinzufügen (Einstellungen → Geräte & Dienste → *Integration hinzufügen* → **Noxcast**). Es fragt
+dann zuerst nach dem neuen Standort und danach nach seinem Haushalt:
+
+| Feld | Bedeutung |
+|---|---|
+| Name des Standorts | Steht im Panel und in den Namen der neuen Geräte und Entitäten, z. B. *Ferienhaus* |
+| Ort | Wo die Module stehen; Sonnenstand und Wetter gelten für diesen Ort |
+| Höhe | In m über dem Meeresspiegel. Bleibt sie leer, schlägt Noxcast sie bei Open-Meteo nach |
+
+- Jeder Standort hat seinen eigenen Haushalt, eigene Systeme, Akkus und gelernte Werte und seinen eigenen Eintrag als
+  Solarprognose im Energie-Dashboard. Zusammengerechnet wird nichts. Der erste Standort behält seine Entitäten und alles
+  Gelernte.
+- Ab dem zweiten Standort zeigt das Panel oben eine Auswahl, und die Karten bekommen die Einstellung *Standort* und
+  nennen ihn. Der erste Standort heißt dort wie dein Zuhause in Home Assistant, bis du seinen Eintrag umbenennst.
+- Name und Ort ändern: ⋮ → *Neu konfigurieren* am Eintrag des Standorts. Verschiebt sich der Ort um mehr als etwa einen
+  Kilometer, lernt Noxcast die PV-Gruppen neu aus dem Verlauf.
+- Tage und Stunden zählen an jedem Standort in der Zeitzone von Home Assistant.
+- Weitere Module oder ein Akku am selben Haus sind kein Standort, sondern ein [System](#2-systeme-wie-die-module-zum-haus-kommen)
+  im vorhandenen Eintrag.
+
+</details>
+
 ## Dashboard-Referenz
 
 ### Seitenleisten-Panel *Noxcast* (Gesamtübersicht)
@@ -549,6 +578,7 @@ Darstellung.
 | `look` | `plain` | `plain` (Home-Assistant-Karte) oder `noxcast` (Panel-Optik) |
 | `legend` | `true` | Legende unter dem Diagramm |
 | `font_scale` | `1` | 0,8–1,6 |
+| `site` | erster Standort | Nur bei [mehreren Standorten](#7-mehrere-standorte-optional): welchen die Karte zeigt. Am besten im visuellen Editor wählen |
 
 Alle Optionen stehen auch im visuellen Editor, gruppiert nach Leistung jetzt, Tagesdiagramm und Optik.
 
@@ -569,6 +599,7 @@ erwartet, aus Noxcasts eigenem Wetter – demselben, das die Prognose antreibt.
 | `pv_today` | `expected` | Ertrag heute als `expected` (Sensor „Erwartung heute“) oder `forecast` (Sensor „Prognose heute“) |
 | `temperature`, `humidity`, `name` | – | Optional gemessene Außenwerte über den Tagen |
 | `look` | `noxcast` | `noxcast` oder `plain` |
+| `site` | erster Standort | Nur bei [mehreren Standorten](#7-mehrere-standorte-optional): welchen die Karte zeigt |
 
 </details>
 
@@ -781,7 +812,8 @@ Noxcast meldet Probleme unter Einstellungen → System → Reparaturen und entfe
 | `noxcast.exclude_period` | Einen Zeitraum vom Lernen ausschließen (z. B. Abregelung im Urlaub, Wartung) |
 | `noxcast.relearn` | Jetzt neu aus dem Verlauf lernen |
 
-Beide brauchen einen Administrator, ebenso der Bereich *Diagnose* im Panel.
+Beide brauchen einen Administrator, ebenso der Bereich *Diagnose* im Panel. Bei mehreren Standorten wirken sie auf alle,
+außer du wählst unter *Mehrere Standorte* einen.
 
 ## So funktioniert es
 
@@ -1017,9 +1049,9 @@ ohne Korrektur, dazu die Verbraucher, die gerade laufen.
 
 ## Datenschutz
 
-Noxcast sendet nur deine Koordinaten an Open-Meteo. Alles andere bleibt in Home Assistant. Fehlermeldungen und Logs
+Noxcast sendet nur deine Koordinaten (die jedes Standorts) an Open-Meteo. Alles andere bleibt in Home Assistant. Fehlermeldungen und Logs
 nennen den Wetter-Host und seine Antwort, nicht die Anfrage, und enthalten deshalb weder deinen Standort noch einen
-API-Schlüssel. Der Diagnose-Download und der CSV-Export lassen Standort, API-Schlüssel und die Adressen deiner
+API-Schlüssel. Der Diagnose-Download und der CSV-Export lassen Standort und Namen weiterer Standorte, API-Schlüssel und die Adressen deiner
 eigenen Dienste weg und nennen Sensoren nur mit einem Ersatznamen (`sensor.entity_1`). Namen von Gruppen und Systemen
 und die Notizen ausgeschlossener Zeiträume bleiben, wie du sie vergeben hast, und der Verlauf der Stunden übers Jahr
 zeigt grob die Region: Sieh die Datei durch, bevor du sie veröffentlichst.

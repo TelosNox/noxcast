@@ -1159,7 +1159,7 @@ async def test_migration_to_systems(hass: HomeAssistant, hass_ws_client) -> None
     # 1.8: the household's old battery sensors go; one that no battery has waits for its battery
     assert "soc_sensors" not in entry.data and entry.data["unentered_soc_sensors"] == ["sensor.shed"]
     old = ir.async_get(hass).async_get_issue(DOMAIN, "unentered_soc")
-    assert old is not None and old.translation_placeholders == {"sensors": "sensor.shed"}
+    assert old is not None and old.translation_placeholders == {"site": "", "sensors": "sensor.shed"}
 
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "noxcast/installation"})

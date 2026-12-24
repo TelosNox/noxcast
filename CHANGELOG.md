@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.15.0b1] - 2026-12-24
+
 ### Added
 - Several sites in one Home Assistant, such as a home and a holiday home: add Noxcast once more and give the new site its
   name and location. Each site has its own weather, household, systems, batteries, learned values, entities and repairs.

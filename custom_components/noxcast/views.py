@@ -117,6 +117,12 @@ def satellite_state(la: LearnedArray | None, satellite: bool, failing: bool = Fa
     return "sparse" if la.satellite_hours < MIN_CLEAR_COVERAGE * la.samples else "ok"
 
 
+def usable_clear_hours(la: LearnedArray | None, satellite: bool) -> int | None:
+    """The clear hours learning can go by; None while the satellite filter cannot be used. Otherwise enough of them
+    would read as reached while the efficiency stays provisional, also when an outage of the archive is the reason shown."""
+    return la.clear_hours if la is not None and satellite_state(la, satellite) == "ok" else None
+
+
 def learning_status(arrays: dict, learned: dict[str, LearnedArray], last: datetime | None, seconds: float | None,
                     error: str | None, running: bool, next_run: datetime, satellite: bool,
                     satellite_failing: bool = False) -> dict:
@@ -129,7 +135,8 @@ def learning_status(arrays: dict, learned: dict[str, LearnedArray], last: dateti
         rows.append({"id": sid, "name": arr.name, "stage": learning_stage(la), "hours": la.samples if la else 0,
                      # whole days only: rounded up, 13.6 days would read as the 14 needed
                      "days": int(days), "coverage": round(la.coverage, 3) if la else 0.0,
-                     "clear": la.clear_hours if la else None, "satellite": satellite_state(la, satellite, satellite_failing)})
+                     "clear": usable_clear_hours(la, satellite),
+                     "satellite": satellite_state(la, satellite, satellite_failing)})
     return {"running": running, "last": last.isoformat() if last else None, "seconds": seconds, "error": error,
             "next": next_run.isoformat(), "arrays": rows,
             "thresholds": {"days": ac.EARLY_DAYS, "hours": ac.EARLY_HOURS, "clear": MIN_CLEAR_HOURS,

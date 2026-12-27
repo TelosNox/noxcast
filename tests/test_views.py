@@ -440,6 +440,20 @@ def test_learning_status_never_rounds_up_to_the_days_needed():
     assert out["arrays"][0]["days"] == 13 and out["arrays"][0]["stage"] == "early"
 
 
+def test_all_steps_reached_never_leaves_the_efficiency_provisional():
+    """Enough clear hours count only while the satellite filter can use them, also during an outage of the archive."""
+    def row(satellite_hours, failing, clear_filter):
+        la = model.LearnedArray(samples=400, first_sample=A - 30 * 86400, learned_at=A, clear_filter=clear_filter,
+                                satellite_hours=satellite_hours, clear_hours=60)
+        return views.learning_status({"r": SimpleNamespace(name="Roof")}, {"r": la}, None, None, None, False,
+                                     datetime(2026, 7, 2, 1, 30, tzinfo=TZ), True, failing)["arrays"][0]
+    for failing in (False, True):
+        few = row(100, failing, False)                                       # below 30 % of the hours
+        assert few["stage"] == "early" and few["clear"] is None
+        assert few["satellite"] == ("failing" if failing else "sparse")
+        assert row(300, failing, True)["clear"] == 60
+
+
 def test_satellite_state_names_why_clear_hours_are_missing():
     la = lambda hours: model.LearnedArray(samples=200, satellite_hours=hours)
     assert views.satellite_state(la(150), False) == "off"

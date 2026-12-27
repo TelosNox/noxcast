@@ -791,9 +791,8 @@ class NoxcastPanel extends HTMLElement {
     const line = (text) => `<p>${esc(text)}</p>`;
     let out = line(fill(t.stages[a.stage] || a.stage, { h: num(a.hours), d: num(a.days), c: pct(a.coverage) }));
     if (a.stage === "early") {
-      const clear = a.satellite === "ok" || a.satellite === "failing" ? a.clear : null;
-      out += step("days", a.days, th.days, num) + step("hours", a.hours, th.hours, num) + step("clear", clear, th.clear, num);
-      if (clear === null || clear < th.clear) out += `<p class="muted small">${esc(t.satellite[a.satellite])}</p>`;
+      out += step("days", a.days, th.days, num) + step("hours", a.hours, th.hours, num) + step("clear", a.clear, th.clear, num);
+      if (a.clear === null || a.clear < th.clear) out += `<p class="muted small">${esc(t.satellite[a.satellite])}</p>`;
     }
     if (a.stage === "early" || a.stage === "growing") {
       out += line(fill(t.mapGrows, { M: pct(th.coverage) })) + step("map", a.coverage, th.coverage, pct);

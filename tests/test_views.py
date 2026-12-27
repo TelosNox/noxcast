@@ -446,6 +446,8 @@ def test_satellite_state_names_why_clear_hours_are_missing():
     assert views.satellite_state(None, True) == views.satellite_state(la(None), True) == "unknown"
     assert views.satellite_state(la(59), True) == "sparse"                   # the filter needs 30 % of the hours
     assert views.satellite_state(la(60), True) == "ok"
+    assert views.satellite_state(la(60), True, True) == "failing"            # no clear hour can be added meanwhile
+    assert views.satellite_state(la(60), False, True) == "off"
 
 
 def _archive_day(day: date, fc: float, act: float | None, hours: int = 24, curtailed: int = 0) -> dict:

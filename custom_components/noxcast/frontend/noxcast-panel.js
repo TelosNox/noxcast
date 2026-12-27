@@ -87,6 +87,7 @@ const TEXT = {
       mapGrows: "Die Schattenkarte wächst, während die Sonne ihren Weg durchs Jahr nimmt. Ab {M} gilt sie als eingelernt:",
       satellite: { ok: "Klare Stunden kommen nur bei klarem Himmel dazu, im Winter also langsam.",
         off: "Klare Stunden erkennt Noxcast nur mit dem Satellitenfilter. Er ist in den Optionen ausgeschaltet; so bleibt der Wirkungsgrad vorläufig.",
+        failing: "Das Satellitenarchiv hat im letzten Lernlauf nicht geantwortet. Bis es wieder da ist, kommen keine klaren Stunden dazu.",
         sparse: "Für die meisten Stunden fehlen Satellitenwerte, deshalb lassen sich klare Stunden noch nicht erkennen.",
         unknown: "Klare Stunden sind noch nicht gezählt. Das geschieht im nächsten Lernlauf, sobald Satellitenwerte vorliegen." } },
     title: "Gelerntes", overview: "Alle Gruppen", map: "Karte", grid: "Jahresraster", pano: "Panorama",
@@ -214,6 +215,7 @@ const TEXT = {
       mapGrows: "The shading map grows as the sun's path moves through the year. From {M} it counts as learned:",
       satellite: { ok: "Clear hours are only added under a clear sky, so slowly in winter.",
         off: "Noxcast recognises clear hours only with the satellite filter. It is switched off in the options; this way the efficiency stays provisional.",
+        failing: "The satellite archive did not answer in the last learning run. Until it is back, no clear hours are added.",
         sparse: "Most hours have no satellite value, so clear hours cannot be recognised yet.",
         unknown: "Clear hours have not been counted yet. The next learning run does it once satellite values are available." } },
     title: "Learned", overview: "All arrays", map: "Map", grid: "Year grid", pano: "Panorama",
@@ -777,7 +779,9 @@ class NoxcastPanel extends HTMLElement {
   _renderStage(a, th) {
     const t = this._t.status, lang = this._lang;
     const fill = (str, o) => str.replace(/\{(\w)\}/g, (_, k) => o[k]);
-    const num = (v) => v.toLocaleString(lang), pct = (v) => `${Math.round(v * 100)} %`;
+    const num = (v) => v.toLocaleString(lang);
+    // rounded down, or 59.6 % would read as the 60 % needed; the small addend for values like 0.29 * 100 = 28.999…
+    const pct = (v) => `${Math.floor(v * 100 + 1e-6)} %`;
     const step = (key, value, need, show) => {
       const known = value !== null, done = known && value >= need, share = known ? Math.min(1, value / need) : 0;
       const text = known ? fill(done ? t.done : t.open, { v: show(value), n: show(need) }) : "–";
@@ -787,7 +791,7 @@ class NoxcastPanel extends HTMLElement {
     const line = (text) => `<p>${esc(text)}</p>`;
     let out = line(fill(t.stages[a.stage] || a.stage, { h: num(a.hours), d: num(a.days), c: pct(a.coverage) }));
     if (a.stage === "early") {
-      const clear = a.satellite === "ok" ? a.clear : null;
+      const clear = a.satellite === "ok" || a.satellite === "failing" ? a.clear : null;
       out += step("days", a.days, th.days, num) + step("hours", a.hours, th.hours, num) + step("clear", clear, th.clear, num);
       if (clear === null || clear < th.clear) out += `<p class="muted small">${esc(t.satellite[a.satellite])}</p>`;
     }
@@ -1927,7 +1931,7 @@ class NoxcastPanel extends HTMLElement {
       .stages { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 32px; }
       .stage h3 { margin: 0 0 4px; font-size: 15px; }
       .stage p { margin: 6px 0; line-height: 1.45; }
-      .step { display: grid; grid-template-columns: 16px 7.5em minmax(40px, 1fr) 8.5em; gap: 8px; align-items: center; margin: 4px 0; font-size: 14px; }
+      .step { display: grid; grid-template-columns: 14px 6.6em minmax(16px, 1fr) 7.9em; gap: 6px; align-items: center; margin: 4px 0; font-size: 14px; }
       .step .mark { color: var(--success-color, #43a047); font-weight: 700; }
       .step .track { height: 6px; border-radius: 3px; background: var(--divider-color); overflow: hidden; }
       .step .track i { display: block; height: 100%; border-radius: 3px; background: var(--primary-color); }

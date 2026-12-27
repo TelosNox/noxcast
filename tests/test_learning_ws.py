@@ -15,6 +15,7 @@ from custom_components.noxcast import panel
 def _coordinator(running: bool = False):
     c = SimpleNamespace(arrays={"r": SimpleNamespace(name="Roof")}, learned={}, last_learning=None,
                         last_learning_seconds=None, last_learning_error=None, learning_running=running, satellite_filter=True,
+                        archive_errors={},
                         async_learn=AsyncMock(return_value=True))
     c.config_entry = MagicMock()
     c.config_entry.async_create_background_task = lambda hass, coro, name: hass.async_create_task(coro)

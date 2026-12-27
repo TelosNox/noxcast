@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.15.0b2] - 2026-12-27
+
 ### Changed
 - While the efficiency of an array is still provisional, *Learned* shows what is reached and what is still missing:
   days, hours and clear hours, each with its own bar. The number of clear hours is new; it appears after the first

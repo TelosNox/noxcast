@@ -11,7 +11,7 @@ breaking changes.
 - While the efficiency of an array is still provisional, *Learned* shows what is reached and what is still missing:
   days, hours and clear hours, each with its own bar. The number of clear hours is new; it appears after the first
   learning run following the update. If no clear hours can be added, the page says why: the satellite filter is off,
-  its archive does not answer, or satellite values are missing. How far the shading map has grown has its own bar.
+  its archive does not answer, satellite values are missing or the sun is too low. How far the shading map has grown has its own bar.
 - *Learn again now* is called *Start a learning run now* and has moved to the end of the page. The text next to it says
   what it does: it evaluates the stored history again, just as every night, and deletes nothing.
 

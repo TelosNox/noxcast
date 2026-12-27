@@ -207,7 +207,7 @@ class LearnedArray:
     coverage: float = 0.0                                      # share of reachable cells learned
     samples: int = 0
     clear_filter: bool = False                                 # satellite pre-filter was applied
-    # what the satellite filter had to go by, for the panel: hours with a satellite value and the clear ones among
+    # what the satellite filter had to go by, for the panel: hours with a satellite value and enough sun, and the clear ones among
     # them; None: learned without satellite values, or stored before the counts existed
     satellite_hours: int | None = None
     clear_hours: int | None = None

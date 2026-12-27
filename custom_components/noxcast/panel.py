@@ -743,7 +743,7 @@ async def ws_overview(hass: HomeAssistant, connection: websocket_api.ActiveConne
                                _battery_names(entry))
     sensors = [(e, role, owner, (s.state if (s := hass.states.get(e)) else None)) for e, role, owner in roles]
     status = views.learning_status(c.arrays, c.learned, c.last_learning, c.last_learning_seconds, c.last_learning_error,
-                                   c.learning_running, _next_learning(now))
+                                   c.learning_running, _next_learning(now), c.satellite_filter)
     remaining = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_expected_remaining_today")
     result = views.overview_entry(c.arrays, c.data, c.consumers, c.forecast_days, dt_util.now().date(), _day_start,
                                   c.forecast_archive, status, sensors, c.batteries, remaining)
@@ -769,7 +769,8 @@ def ws_learning(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         return
     c = coordinators[0]
     _send(connection, msg, views.learning_status(c.arrays, c.learned, c.last_learning, c.last_learning_seconds,
-                                                 c.last_learning_error, c.learning_running, _next_learning(dt_util.utcnow())))
+                                                 c.last_learning_error, c.learning_running, _next_learning(dt_util.utcnow()),
+                                                 c.satellite_filter))
 
 
 @websocket_api.require_admin

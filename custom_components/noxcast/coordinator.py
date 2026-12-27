@@ -738,6 +738,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     def learning_running(self) -> bool:
         return self._learn_lock.locked()
 
+    @property
+    def satellite_filter(self) -> bool:
+        return bool(self._option(CONF_SATELLITE, True))
+
     async def async_learn(self, backtest: bool = False) -> bool:
         """Relearn all arrays from history. Keeps the previous state on failure.
 

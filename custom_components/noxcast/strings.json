@@ -753,7 +753,7 @@
     },
     "array_check": {
       "title": "PV array {name}: configuration does not fit the measurements{site}",
-      "description": "The measurements of **{name}** do not fit its configuration: peak power, tilt, azimuth or the power sensor may be wrong. In the Noxcast panel under *Learned*, the array shows what to check. Learned shade and efficiency stay questionable until it fits. After a correction, this report goes away with the next learning run (at night, or *Learn again now* in the panel)."
+      "description": "The measurements of **{name}** do not fit its configuration: peak power, tilt, azimuth or the power sensor may be wrong. In the Noxcast panel under *Learned*, the array shows what to check. Learned shade and efficiency stay questionable until it fits. After a correction, this report goes away with the next learning run (at night, or *Start a learning run now* in the panel)."
     },
     "limit_suggestion": {
       "title": "PV array {name}: power seems to be limited at {peak} W{site}",

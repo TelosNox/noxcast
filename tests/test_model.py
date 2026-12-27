@@ -124,6 +124,10 @@ def test_satellite_filter_and_agreement():
             sat[t] = cs_ghi * (1.0 if cloud == 1.0 else 0.3 + 0.5 * cloud)
     learned = model.learn(SITE, GEO, samples, now=START + 365 * 86400, satellite_ghi=sat)
     assert learned.clear_filter
+    assert model.MIN_CLEAR_HOURS <= learned.clear_hours < learned.satellite_hours <= learned.samples
+    few = model.learn(SITE, GEO, samples[:200], now=START + 365 * 86400, satellite_ghi=sat)
+    assert not few.clear_filter and few.clear_hours < model.MIN_CLEAR_HOURS       # counted also while too few
+    assert model.learn(SITE, GEO, samples, now=START + 365 * 86400).clear_hours is None
     assert abs(learned.efficiency - EFF) < 0.03
     assert learned.agreement is not None and learned.agreement > 0.8
 

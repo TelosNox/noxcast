@@ -753,7 +753,7 @@
     },
     "array_check": {
       "title": "PV-Gruppe {name}: Konfiguration passt nicht zu den Messwerten{site}",
-      "description": "Die Messwerte von **{name}** passen nicht zur Konfiguration: Spitzenleistung, Neigung, Azimut oder der Leistungssensor sind vielleicht falsch. Im Noxcast-Panel unter *Gelerntes* steht an der Gruppe, was zu prüfen ist. Bis es passt, sind gelernter Schatten und Wirkungsgrad fraglich. Nach einer Korrektur verschwindet die Meldung mit dem nächsten Lernlauf (nachts oder mit *Jetzt neu lernen* im Panel)."
+      "description": "Die Messwerte von **{name}** passen nicht zur Konfiguration: Spitzenleistung, Neigung, Azimut oder der Leistungssensor sind vielleicht falsch. Im Noxcast-Panel unter *Gelerntes* steht an der Gruppe, was zu prüfen ist. Bis es passt, sind gelernter Schatten und Wirkungsgrad fraglich. Nach einer Korrektur verschwindet die Meldung mit dem nächsten Lernlauf (nachts oder mit *Lernlauf jetzt starten* im Panel)."
     },
     "limit_suggestion": {
       "title": "PV-Gruppe {name}: Leistung scheint bei {peak} W begrenzt{site}",

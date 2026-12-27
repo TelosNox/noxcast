@@ -70,6 +70,17 @@ jobs:
   hacs:
     runs-on: ubuntu-latest
     steps:
+      # it downloads hacs.json from GitHub and calls the file invalid when only the download failed: a failure counts
+      # when it comes twice, which a real one does
       - uses: hacs/action@main
+        id: first
+        continue-on-error: true
+        with:
+          category: integration
+          comment: false
+      - if: steps.first.outcome == 'failure'
+        run: sleep 60
+      - if: steps.first.outcome == 'failure'
+        uses: hacs/action@main
         with:
           category: integration

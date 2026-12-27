@@ -1270,7 +1270,10 @@ async def test_reconfigure_reloads_once(hass: HomeAssistant, caplog: pytest.LogC
     assert entry.data["forecast_days"] == 4 and entry.data["unentered_soc_sensors"] == ["sensor.shed"]
     assert entry.state is config_entries.ConfigEntryState.LOADED
     assert reloads.call_count == 1
-    assert "update listener" not in caplog.text
+    # asyncio left out: on a slow machine it warns about a task that took long, by name, and Home Assistant names the
+    # reload's task "config entry update listener …"
+    logged = [caplog.handler.format(r) for r in caplog.records if r.name != "asyncio"]        # with tracebacks
+    assert logged and not [text for text in logged if "update listener" in text]
 
 
 async def test_open_meteo_failure_is_retried_and_logged_once(hass: HomeAssistant, caplog, freezer) -> None:

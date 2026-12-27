@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -112,8 +113,43 @@ async def test_a_further_site_has_its_own_place_names_and_data(hass: HomeAssista
     # a site that is gone is none, not another one
     assert await ask(client, "card_config", site="gone") is None
 
-    text = str(await diagnostics.async_get_config_entry_diagnostics(hass, hut))
-    assert "Holiday" not in text and "47.0" not in text                # the download names no place
+
+def places(text: str, *coordinates: float) -> list[str]:
+    """The forms of the coordinates a text holds: in full, or rounded or cut to at least one decimal."""
+    forms = {form for c in map(abs, coordinates) for n in range(1, 7)
+             for form in (f"{c:.{n}f}", f"{int(c * 10**n) / 10**n:.{n}f}")}
+    return sorted(f for f in forms if re.search(rf"(?<![\d.:]){re.escape(f)}(?!\d)", text))
+
+
+# a fixed time: the download is full of times and of watts that follow the sun, and any of them can look like a
+# coordinate ("11:30:47.03", "847.0") on some day
+@pytest.mark.freeze_time("2026-06-21 19:05:30")
+async def test_the_diagnostics_name_no_place(hass: HomeAssistant) -> None:
+    hut_at, home_at = (47.318642, 11.274913), (hass.config.latitude, hass.config.longitude)
+    home, hut = (await add(hass, {}))["result"], (await add(hass, {
+        **HUT, "location": dict(zip(("latitude", "longitude"), hut_at))}, {}))["result"]
+    for sensor in ARRAY["power_sensors"]:
+        hass.states.async_set(sensor, "0", {"unit_of_measurement": "W", "state_class": "measurement"})
+    for entry in (home, hut):
+        await system_flow(hass, entry, *INVERTER, "add_array", ARRAY)
+    assert (hut.runtime_data.site.latitude, hut.runtime_data.site.longitude) == hut_at
+    assert places(str(dict(hut.data)), *hut_at) and "Holiday" in str(dict(hut.data))      # there is something to leave out
+
+    for entry in (home, hut):
+        data = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+        assert data["own_site"] is (entry is hut) and data["arrays"] and data["forecast_archive"]
+        text = str(data)
+        assert "Holiday" not in text and hass.config.location_name not in text
+        assert places(text, *hut_at, *home_at) == []
+
+
+@pytest.mark.parametrize("leak", ["47.318642", "47.3186", "47.32", "47.31", "47.3", "-11.27", "[47.3, 11.3]", "at=47.32,11.27"])
+def test_places_finds_a_coordinate_in_every_form(leak: str) -> None:
+    assert places(f"{{'x': {leak}}}", 47.318642, -11.274913)
+
+
+def test_places_takes_no_time_or_power_for_a_coordinate() -> None:
+    assert places("11:30:47.318642 847.3 147.32 47.35 1.2026.47.3", 47.318642) == []
 
 
 async def test_the_site_form_says_what_is_wrong(hass: HomeAssistant, sources) -> None:

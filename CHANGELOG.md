@@ -7,6 +7,14 @@ breaking changes.
 
 ## Unreleased
 
+### Changed
+- *Learned* shows for each array what is reached and what is still missing until the efficiency is reliable: days,
+  hours and clear hours, each with its own bar, and separately how far the shading map has grown. The number of clear
+  hours is new; it appears after the first learning run following the update. If clear hours cannot be recognised, the
+  page says why: the satellite filter is off, or satellite values are missing.
+- *Learn again now* is called *Start a learning run now* and has moved to the end of the page. The text next to it says
+  what it does: it evaluates the stored history again, just as every night, and deletes nothing.
+
 ## [0.15.0b1] - 2026-12-24
 
 ### Added

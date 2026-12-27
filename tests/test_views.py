@@ -421,14 +421,31 @@ def test_learning_stage_steps():
 def test_learning_status_payload():
     arrays = {"r": SimpleNamespace(name="Roof"), "b": SimpleNamespace(name="Balcony")}
     learned = {"r": model.LearnedArray(samples=500, first_sample=A - 30 * 86400, learned_at=A, coverage=0.4,
-                                    clear_filter=True)}
+                                    clear_filter=True, satellite_hours=450, clear_hours=120)}
     nxt = datetime(2026, 7, 2, 1, 30, tzinfo=TZ)
-    out = views.learning_status(arrays, learned, datetime(2026, 7, 1, 1, 30, tzinfo=TZ), 95.0, None, False, nxt)
+    out = views.learning_status(arrays, learned, datetime(2026, 7, 1, 1, 30, tzinfo=TZ), 95.0, None, False, nxt, True)
     assert out["running"] is False and out["seconds"] == 95.0 and out["next"] == nxt.isoformat()
     assert out["arrays"] == [
-        {"id": "r", "name": "Roof", "stage": "growing", "hours": 500, "days": 30, "coverage": 0.4},
-        {"id": "b", "name": "Balcony", "stage": "waiting", "hours": 0, "days": 0, "coverage": 0.0}]
+        {"id": "r", "name": "Roof", "stage": "growing", "hours": 500, "days": 30, "coverage": 0.4,
+         "clear": 120, "satellite": "ok"},
+        {"id": "b", "name": "Balcony", "stage": "waiting", "hours": 0, "days": 0, "coverage": 0.0,
+         "clear": None, "satellite": "unknown"}]
     assert out["thresholds"] == {"days": 14, "hours": 100, "clear": 50, "coverage": 0.6}
+
+
+def test_learning_status_never_rounds_up_to_the_days_needed():
+    la = model.LearnedArray(samples=500, first_sample=A - 13.9 * 86400, learned_at=A)
+    out = views.learning_status({"r": SimpleNamespace(name="Roof")}, {"r": la}, None, None, None, False,
+                                datetime(2026, 7, 2, 1, 30, tzinfo=TZ), True)
+    assert out["arrays"][0]["days"] == 13 and out["arrays"][0]["stage"] == "early"
+
+
+def test_satellite_state_names_why_clear_hours_are_missing():
+    la = lambda hours: model.LearnedArray(samples=200, satellite_hours=hours)
+    assert views.satellite_state(la(150), False) == "off"
+    assert views.satellite_state(None, True) == views.satellite_state(la(None), True) == "unknown"
+    assert views.satellite_state(la(59), True) == "sparse"                   # the filter needs 30 % of the hours
+    assert views.satellite_state(la(60), True) == "ok"
 
 
 def _archive_day(day: date, fc: float, act: float | None, hours: int = 24, curtailed: int = 0) -> dict:

@@ -207,6 +207,10 @@ class LearnedArray:
     coverage: float = 0.0                                      # share of reachable cells learned
     samples: int = 0
     clear_filter: bool = False                                 # satellite pre-filter was applied
+    # what the satellite filter had to go by, for the panel: hours with a satellite value and the clear ones among
+    # them; None: learned without satellite values, or stored before the counts existed
+    satellite_hours: int | None = None
+    clear_hours: int | None = None
     steady_filter: bool = False                                # only steady hours for efficiency, D and R
     agreement: float | None = None                             # correlation satellite vs. installation
     first_sample: float | None = None
@@ -1260,6 +1264,8 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
                            temp_source=temp_source,
                            cells=cells, direction=direction, reflection=reflection, sky_view=sky_view,
                            samples=len(rows), clear_filter=clear_filter, steady_filter=steady_filter,
+                           satellite_hours=None if satellite_ghi is None else len(with_kt),
+                           clear_hours=None if satellite_ghi is None else sum(r[8] >= CLEAR_KT for r in with_kt),
                            first_sample=rows[0][0], learned_at=now, limit_cells=sorted(hidden), cell_info=info,
                            efficiency_source="typical" if typical[0] else "learned")
 

@@ -35,7 +35,7 @@ from . import plan as pl
 from .const import (TOTAL, Series, CONF_BATTERY_INVERT, CONF_BATTERY_POWER, CONF_CAPACITY, CONF_MAX_SOC, CONF_MAX_SOC_ENTITY,
                     CONF_MIN_SOC, CONF_MIN_SOC_ENTITY, CONF_RESERVE, CONF_SOC_SENSOR, START_SHARE_DEFAULT)
 from .intraday import STATISTICS_DELAY_S
-from .model import MIN_CLEAR_HOURS, LearnedArray, clearsky_weather, facade_cells
+from .model import MIN_CLEAR_COVERAGE, MIN_CLEAR_HOURS, LearnedArray, clearsky_weather, facade_cells
 from .model import certainty as model_certainty
 from .solar import Site
 
@@ -105,15 +105,27 @@ def learning_stage(la: LearnedArray | None) -> str:
     return "growing" if la.coverage < SETTLED_COVERAGE else "settled"
 
 
+def satellite_state(la: LearnedArray | None, satellite: bool) -> str:
+    """Whether clear hours can be told by satellite: off (option), unknown (not counted yet), sparse (too few hours
+    have a satellite value for the filter to be used), ok."""
+    if not satellite:
+        return "off"
+    if la is None or la.satellite_hours is None:
+        return "unknown"
+    return "sparse" if la.satellite_hours < MIN_CLEAR_COVERAGE * la.samples else "ok"
+
+
 def learning_status(arrays: dict, learned: dict[str, LearnedArray], last: datetime | None, seconds: float | None,
-                    error: str | None, running: bool, next_run: datetime) -> dict:
-    """Learning runs and, per array, how far learning has come."""
+                    error: str | None, running: bool, next_run: datetime, satellite: bool) -> dict:
+    """Learning runs and, per array, how far learning has come. satellite: the satellite filter is on."""
     rows = []
     for sid, arr in arrays.items():
         la = learned.get(sid)
         days = (la.learned_at - la.first_sample) / 86400 if la and la.learned_at and la.first_sample else 0
         rows.append({"id": sid, "name": arr.name, "stage": learning_stage(la), "hours": la.samples if la else 0,
-                     "days": round(days), "coverage": round(la.coverage, 3) if la else 0.0})
+                     # whole days only: rounded up, 13.6 days would read as the 14 needed
+                     "days": int(days), "coverage": round(la.coverage, 3) if la else 0.0,
+                     "clear": la.clear_hours if la else None, "satellite": satellite_state(la, satellite)})
     return {"running": running, "last": last.isoformat() if last else None, "seconds": seconds, "error": error,
             "next": next_run.isoformat(), "arrays": rows,
             "thresholds": {"days": ac.EARLY_DAYS, "hours": ac.EARLY_HOURS, "clear": MIN_CLEAR_HOURS,

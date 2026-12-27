@@ -76,11 +76,19 @@ const TEXT = {
     reload: "Neu laden",
     status: { title: "Lernstand", running: "Lernlauf läuft – das dauert einige Minuten.", last: "Letzter Lernlauf {t}, Dauer {d}",
       never: "Noch kein Lernlauf.", failed: "Letzter Lernlauf fehlgeschlagen: {e}", next: "Nächster automatisch {t}",
-      relearn: "Jetzt neu lernen", busy: "Läuft …",
-      stages: { waiting: "wartet auf den ersten Lernlauf",
-        early: "lernt noch: {h} Stunden aus {d} Tagen. Der Wirkungsgrad ist vorläufig, belastbar ab {D} Tagen und {H} Stunden, darunter {C} klare Stunden mit Satellitenabgleich. Ohne den Satellitenfilter in den Optionen bleibt er vorläufig.",
-        growing: "Wirkungsgrad belastbar ({h} Stunden aus {d} Tagen). Die Schattenkarte ist zu {c} gefüllt und wächst, während die Sonne ihren Weg durchs Jahr nimmt.",
-        settled: "eingelernt: {h} Stunden aus {d} Tagen, Schattenkarte zu {c} gefüllt." } },
+      relearn: "Lernlauf jetzt starten", busy: "Läuft …", relearnTitle: "Lernlauf von Hand",
+      relearnHelp: "Wertet den gespeicherten Verlauf neu aus, genau wie jede Nacht. Dabei wird nichts gelöscht, und schlägt der Lauf fehl, bleibt der bisherige Stand. Nötig ist das selten, etwa um nach einer Korrektur der Einstellungen nicht bis zur Nacht zu warten.",
+      stages: { waiting: "Wartet auf den ersten Lernlauf.",
+        early: "Der Wirkungsgrad ist noch vorläufig. Belastbar wird er, wenn alle drei Punkte erfüllt sind:",
+        growing: "Der Wirkungsgrad ist belastbar ({h} Stunden aus {d} Tagen).",
+        settled: "Eingelernt: {h} Stunden aus {d} Tagen, Schattenkarte zu {c} gefüllt." },
+      steps: { days: "Tage", hours: "Stunden", clear: "Klare Stunden", map: "Schattenkarte" },
+      done: "{v} (nötig: {n})", open: "{v} von {n}",
+      mapGrows: "Die Schattenkarte wächst, während die Sonne ihren Weg durchs Jahr nimmt. Ab {M} gilt sie als eingelernt:",
+      satellite: { ok: "Klare Stunden kommen nur bei klarem Himmel dazu, im Winter also langsam.",
+        off: "Klare Stunden erkennt Noxcast nur mit dem Satellitenfilter. Er ist in den Optionen ausgeschaltet; so bleibt der Wirkungsgrad vorläufig.",
+        sparse: "Für die meisten Stunden fehlen Satellitenwerte, deshalb lassen sich klare Stunden noch nicht erkennen.",
+        unknown: "Klare Stunden sind noch nicht gezählt. Das geschieht im nächsten Lernlauf, sobald Satellitenwerte vorliegen." } },
     title: "Gelerntes", overview: "Alle Gruppen", map: "Karte", grid: "Jahresraster", pano: "Panorama",
     panoKinds: { plane: "eigene Modulebene (Dach, Wand, Brüstung)", obstacle: "Hindernis, gemessen", facade: "Hindernis, aus der Horizontlinie",
       inferred: "Hindernis, nach unten ergänzt", partial: "Teilschatten", free: "frei", none: "noch keine Daten",
@@ -195,11 +203,19 @@ const TEXT = {
     reload: "Reload",
     status: { title: "Learning", running: "Learning run in progress – this takes a few minutes.", last: "Last learning run {t}, took {d}",
       never: "No learning run yet.", failed: "Last learning run failed: {e}", next: "Next one automatically {t}",
-      relearn: "Learn again now", busy: "Running …",
-      stages: { waiting: "waiting for the first learning run",
-        early: "still learning: {h} hours from {d} days. The efficiency is provisional, reliable from {D} days and {H} hours, {C} of them clear hours checked against the satellite. Without the satellite filter in the options it stays provisional.",
-        growing: "efficiency reliable ({h} hours from {d} days). The shading map is {c} filled and grows as the sun's path moves through the year.",
-        settled: "learned: {h} hours from {d} days, shading map {c} filled." } },
+      relearn: "Start a learning run now", busy: "Running …", relearnTitle: "Manual learning run",
+      relearnHelp: "Evaluates the stored history again, just as every night. Nothing is deleted, and if the run fails, the previous state stays. This is rarely needed, for example to not wait for the night after correcting the settings.",
+      stages: { waiting: "Waiting for the first learning run.",
+        early: "The efficiency is still provisional. It becomes reliable once all three points are met:",
+        growing: "The efficiency is reliable ({h} hours from {d} days).",
+        settled: "Learned: {h} hours from {d} days, shading map {c} filled." },
+      steps: { days: "Days", hours: "Hours", clear: "Clear hours", map: "Shading map" },
+      done: "{v} (needed: {n})", open: "{v} of {n}",
+      mapGrows: "The shading map grows as the sun's path moves through the year. From {M} it counts as learned:",
+      satellite: { ok: "Clear hours are only added under a clear sky, so slowly in winter.",
+        off: "Noxcast recognises clear hours only with the satellite filter. It is switched off in the options; this way the efficiency stays provisional.",
+        sparse: "Most hours have no satellite value, so clear hours cannot be recognised yet.",
+        unknown: "Clear hours have not been counted yet. The next learning run does it once satellite values are available." } },
     title: "Learned", overview: "All arrays", map: "Map", grid: "Year grid", pano: "Panorama",
     panoKinds: { plane: "the module's own plane (roof, wall, railing)", obstacle: "obstacle, measured", facade: "obstacle, from the horizon line",
       inferred: "obstacle, continued downwards", partial: "partial shade", free: "free", none: "no data yet",
@@ -702,12 +718,22 @@ class NoxcastPanel extends HTMLElement {
     const slot = this.shadowRoot && this.shadowRoot.getElementById("nx-status");
     if (!slot) return;
     const box = slot.querySelector(".status"), parts = this._statusParts();
-    if (!box || !parts) { slot.innerHTML = this._renderStatus(); return; }
+    if (!box || !parts) {
+      slot.innerHTML = this._renderStatus();
+      const again = this.shadowRoot.getElementById("nx-relearn");
+      if (again) again.innerHTML = this._renderRelearn();
+      return;
+    }
     // compared with what was written, not with innerHTML: the browser serialises escaped text differently
     const set = (sel, html) => { const el = box.querySelector(sel); if (el && el._nx !== html) { el.innerHTML = html; el._nx = html; } };
     set(".status-lines", parts.lines);
     set(".stages", parts.rows);
-    const button = box.querySelector(".btn");
+    const again = this.shadowRoot.getElementById("nx-relearn");
+    if (!again) return;
+    const button = again.querySelector(".btn");
+    if (!button) { again.innerHTML = this._renderRelearn(); return; }
+    const failed = again.querySelector(".bad");
+    if (failed.textContent !== parts.failed) failed.textContent = parts.failed;
     if (button && parts.button) {
       if (button.disabled !== parts.button.disabled) button.disabled = parts.button.disabled;
       if (button.textContent !== parts.button.text) button.textContent = parts.button.text;
@@ -733,10 +759,42 @@ class NoxcastPanel extends HTMLElement {
   _renderStatus() {
     const parts = this._statusParts();
     if (!parts) return "";
-    const b = parts.button;
-    const btn = b ? `<button class="btn" data-action="relearn" ${b.disabled ? "disabled" : ""}>${b.text}</button>` : "";
     return `<section class="card pad status"><h2>${this._t.status.title}</h2>
-      <p class="muted status-lines">${parts.lines}</p><ul class="stages">${parts.rows}</ul>${btn}</section>`;
+      <p class="muted status-lines">${parts.lines}</p><div class="stages">${parts.rows}</div></section>`;
+  }
+
+  // at the end of the page and with its explanation: next to the learning status it read like a reset
+  _renderRelearn() {
+    const parts = this._statusParts(), b = parts && parts.button, t = this._t.status;
+    if (!b) return "";
+    return `<section class="card pad status"><h2>${t.relearnTitle}</h2><p class="muted">${t.relearnHelp}</p>
+      <button class="btn" data-action="relearn" ${b.disabled ? "disabled" : ""}>${b.text}</button>
+      <div class="bad" role="alert">${esc(parts.failed)}</div></section>`;
+  }
+
+  // how far one array has come: what is reached and what is still missing, each with its own bar. No overall bar and
+  // no remaining time: clear hours depend on the weather, the map on the course of the year
+  _renderStage(a, th) {
+    const t = this._t.status, lang = this._lang;
+    const fill = (str, o) => str.replace(/\{(\w)\}/g, (_, k) => o[k]);
+    const num = (v) => v.toLocaleString(lang), pct = (v) => `${Math.round(v * 100)} %`;
+    const step = (key, value, need, show) => {
+      const known = value !== null, done = known && value >= need, share = known ? Math.min(1, value / need) : 0;
+      const text = known ? fill(done ? t.done : t.open, { v: show(value), n: show(need) }) : "–";
+      return `<div class="step${done ? " done" : ""}"><span class="mark" aria-hidden="true">${done ? "✓" : ""}</span><span>${t.steps[key]}</span>
+        <span class="track" aria-hidden="true"><i style="width:${(share * 100).toFixed(1)}%"></i></span><span class="val">${text}</span></div>`;
+    };
+    const line = (text) => `<p>${esc(text)}</p>`;
+    let out = line(fill(t.stages[a.stage] || a.stage, { h: num(a.hours), d: num(a.days), c: pct(a.coverage) }));
+    if (a.stage === "early") {
+      const clear = a.satellite === "ok" ? a.clear : null;
+      out += step("days", a.days, th.days, num) + step("hours", a.hours, th.hours, num) + step("clear", clear, th.clear, num);
+      if (clear === null || clear < th.clear) out += `<p class="muted small">${esc(t.satellite[a.satellite])}</p>`;
+    }
+    if (a.stage === "early" || a.stage === "growing") {
+      out += line(fill(t.mapGrows, { M: pct(th.coverage) })) + step("map", a.coverage, th.coverage, pct);
+    }
+    return `<div class="stage"><h3>${esc(a.name)}</h3>${out}</div>`;
   }
 
   // the parts of the status box that change while a run goes on
@@ -746,17 +804,13 @@ class NoxcastPanel extends HTMLElement {
     const t = this._t.status, lang = this._lang, tz = this._data.time_zone;
     const when = (iso) => new Date(iso).toLocaleString(lang, { timeZone: tz, weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
     const took = (sec) => sec == null ? "–" : sec < 90 ? `${Math.round(sec)} s` : `${Math.round(sec / 60)} min`;
-    const pct = (v) => `${Math.round(v * 100)} %`;
     const fill = (str, o) => str.replace(/\{(\w)\}/g, (_, k) => o[k]);
     const lines = [st.running ? t.running : st.last ? fill(t.last, { t: when(st.last), d: took(st.seconds) }) : t.never];
     if (st.error && !st.running) lines.push(`<span class="bad">${esc(fill(t.failed, { e: st.error }))}</span>`);
-    if (this._statusError) lines.push(`<span class="bad">${esc(this._statusError)}</span>`);
     lines.push(fill(t.next, { t: when(st.next) }));
-    const th = st.thresholds || {};
-    const rows = st.arrays.map((a) => `<li><b>${esc(a.name)}</b>: ${esc(fill(t.stages[a.stage] || a.stage,
-      { h: a.hours.toLocaleString(lang), d: a.days, c: pct(a.coverage), D: th.days, H: th.hours, C: th.clear }))}</li>`).join("");
+    const rows = st.arrays.map((a) => this._renderStage(a, st.thresholds)).join("");
     const admin = this._hass.user && this._hass.user.is_admin;
-    return { lines: lines.join("<br>"), rows, button: admin ? { disabled: !!st.running, text: st.running ? t.busy : t.relearn } : null };
+    return { lines: lines.join("<br>"), rows, failed: this._statusError || "", button: admin ? { disabled: !!st.running, text: st.running ? t.busy : t.relearn } : null };
   }
 
   // ------------------------------------------------------------ derived data per array
@@ -1014,7 +1068,7 @@ class NoxcastPanel extends HTMLElement {
         <div class="minis">${maps}</div>
       </section>`;
     }).join("");
-    return `<div class="stack"><div id="nx-status" class="status-slot">${this._renderStatus()}</div>${cards}${this._legend("shade")}</div>`;
+    return `<div class="stack"><div id="nx-status" class="status-slot">${this._renderStatus()}</div>${cards}${this._legend("shade")}<div id="nx-relearn" class="status-slot">${this._renderRelearn()}</div></div>`;
   }
 
   _renderArray(arr) {
@@ -1870,8 +1924,15 @@ class NoxcastPanel extends HTMLElement {
       .mapcard { padding: 12px; }
       .status h2 { margin: 0 0 6px; }
       .status p { margin: 0 0 8px; }
-      .stages { margin: 0; padding-left: 18px; }
-      .stages li { margin: 4px 0; }
+      .stages { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 32px; }
+      .stage h3 { margin: 0 0 4px; font-size: 15px; }
+      .stage p { margin: 6px 0; line-height: 1.45; }
+      .step { display: grid; grid-template-columns: 16px 7.5em minmax(40px, 1fr) 8.5em; gap: 8px; align-items: center; margin: 4px 0; font-size: 14px; }
+      .step .mark { color: var(--success-color, #43a047); font-weight: 700; }
+      .step .track { height: 6px; border-radius: 3px; background: var(--divider-color); overflow: hidden; }
+      .step .track i { display: block; height: 100%; border-radius: 3px; background: var(--primary-color); }
+      .step.done .track i { background: var(--success-color, #43a047); }
+      .step .val { text-align: right; font-variant-numeric: tabular-nums; }
       .bad { color: var(--error-color, #db4437); }
       .btn:disabled { opacity: .5; cursor: default; }
       .btn { margin-top: 12px; align-self: flex-start; min-height: 36px; padding: 0 14px; border-radius: 18px; cursor: pointer;

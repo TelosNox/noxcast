@@ -7,6 +7,28 @@ breaking changes.
 
 ## Unreleased
 
+## [0.15.0] - 2026-12-27
+
+All changes since 0.14.0: the pre-releases 0.15.0b1 and 0.15.0b2 (their single steps are listed below). Noxcast can be
+set up for several sites in one Home Assistant, and *Learned* shows what each array has reached and what is still
+missing until its efficiency is reliable.
+
+### Added
+- Several sites in one Home Assistant, such as a home and a holiday home: add Noxcast once more and give the new site its
+  name and location. Each site has its own weather, household, systems, batteries, learned values, entities and repairs.
+  The panel then offers a choice of the site, the cards have the setting *Site*, and the services
+  `noxcast.exclude_period` and `noxcast.relearn` can be limited to one. With a single site none of this shows. Before
+  going back to an older version, remove the further sites: it would compute them for the Home Assistant location.
+
+### Changed
+- While the efficiency of an array is still provisional, *Learned* shows what is reached and what is still missing:
+  days, hours and clear hours, each with its own bar. The number of clear hours is new; it appears after the first
+  learning run following the update. If no clear hours can be added, the page says why: the satellite filter is off,
+  its archive does not answer, satellite values are missing or the sun is too low. How far the shading map has grown
+  has its own bar.
+- *Learn again now* is called *Start a learning run now* and has moved to the end of the page. The text next to it says
+  what it does: it evaluates the stored history again, just as every night, and deletes nothing.
+
 ## [0.15.0b2] - 2026-12-27
 
 ### Changed

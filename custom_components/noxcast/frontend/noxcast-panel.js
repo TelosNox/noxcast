@@ -643,7 +643,7 @@ class NoxcastPanel extends HTMLElement {
     // without a name the request is about the Home Assistant location, which may be disabled ("first")
     this._site = found ? found.id : list[0].first ? null : list[0].id;
     if (found) storeSite(found.id);
-    if (this._site !== before) { this._sections = {}; this._cache = {}; this._bt = this._status = null; }
+    if (this._site !== before) { this._sections = {}; this._cache = {}; this._bt = this._status = this._statusError = null; }
     // the link has done its work: Home Assistant may build the panel anew at any time, and the address would then
     // undo a choice made since
     const url = new URL(window.location.href);

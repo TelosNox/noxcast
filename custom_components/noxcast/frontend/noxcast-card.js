@@ -1412,6 +1412,9 @@ class NoxcastCardEditor extends HTMLElement {
     if (!this._hass || !this._config) return;
     const c = this._config;
     const siteField = this._siteField();
+    // the site a card without the setting is about; none while the Home Assistant location is disabled: the choice
+    // then starts empty, and every site is written into the card
+    const home = ((this._sites || []).find((s) => s.first) || {}).id;
     const shape = `${this._legacy()}/${this._de}/${siteField.length}`;
     if (this._shape === shape) {                       // only refresh hass, keeps the focus while typing
       for (const f of this.querySelectorAll("ha-form")) f.hass = this._hass;
@@ -1468,7 +1471,7 @@ class NoxcastCardEditor extends HTMLElement {
         { name: "font_scale", selector: { number: { min: 0.8, max: 1.6, step: 0.1, mode: "slider" } } },
       ]),
     ], {
-      ...(siteField.length ? { site: c.site || this._sites[0].id } : {}),
+      ...(siteField.length ? { site: c.site || home } : {}),
       font_scale: Number(c.font_scale) || 1, legend: c.legend !== false, look: c.look || "plain", range: c.range || "production", y_axis: ["peak", "auto"].includes(c.y_axis) ? c.y_axis : "clear_sky",
       flow_style: c.flow_style || "chain", flow_speed: c.flow_speed || "normal", flow_min_w: c.flow_min_w ?? FLOW_MIN_W,
       labels: c.labels || (c.battery_style === "power" ? "text" : "icons"), sun_glow: !!c.sun_glow, battery_arrows: !!c.battery_arrows,
@@ -1476,8 +1479,7 @@ class NoxcastCardEditor extends HTMLElement {
       ...Object.fromEntries(shows.map((k) => [k, c[k] !== false])),
     }, (v) => {
       const n = { ...this._config };
-      // the first site is the default and needs no setting
-      if (siteField.length) { if (v.site && v.site !== this._sites[0].id) n.site = v.site; else delete n.site; }
+      if (siteField.length) { if (v.site && v.site !== home) n.site = v.site; else delete n.site; }
       n.font_scale = v.font_scale; n.legend = v.legend;
       if (v.flow_style && v.flow_style !== "chain") n.flow_style = v.flow_style; else delete n.flow_style;
       delete n.battery_style;

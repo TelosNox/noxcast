@@ -126,6 +126,8 @@ COMPARE_COOLDOWN = timedelta(days=7)      # after a successful run; a failed one
 COMPARE_PAUSE = 5.0                       # seconds between the models' requests, spreading them out
 WEATHER_MAX_AGE = timedelta(hours=24)    # a stored forecast stands in this long when Open-Meteo cannot be reached
 WEATHER_RETRY = (60, 180)                # seconds: a failed weather fetch is retried once within this range
+ARCHIVE_RETRIES = 2                      # a learning run asks each archive this many times again after an outage
+ARCHIVE_RETRY = (30, 60)                 # seconds: the pause before each of them
 DEFAULT_ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 DEFAULT_SATELLITE_URL = "https://satellite-api.open-meteo.com/v1/archive"
 DEFAULT_SATELLITE_MODEL = "satellite_radiation_seamless"

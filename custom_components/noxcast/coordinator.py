@@ -28,7 +28,7 @@ from .const import (
     TOTAL,
     CONF_API_KEY, CONF_ARCHIVE_TEMPERATURE, CONF_ARCHIVE_URL, CONF_SATELLITE, CONF_SATELLITE_MODEL, CONF_SATELLITE_URL,
     DEFAULT_ARCHIVE_URL, DEFAULT_SATELLITE_MODEL, DEFAULT_SATELLITE_URL, CONF_WEATHER_MODELS, DEFAULT_WEATHER_MODELS,
-    WEATHER_DAYS, WEATHER_MAX_AGE, WEATHER_RETRY, ARCHIVE_DAYS, ENSEMBLE_INTERVAL, EVAL_DAYS, ENSEMBLE_MODELS, ERROR_DAYS, CONF_AZIMUTH, CONF_HEATING, CONF_ORIENTATIONS, CONF_TEMP_COEFF, CONF_NAME, CONF_PEAK_POWER, CONF_POWER_SENSORS, CONF_SENSOR_LIMITS,
+    WEATHER_DAYS, WEATHER_MAX_AGE, WEATHER_RETRY, ARCHIVE_DAYS, ARCHIVE_RETRIES, ARCHIVE_RETRY, ENSEMBLE_INTERVAL, EVAL_DAYS, ENSEMBLE_MODELS, ERROR_DAYS, CONF_AZIMUTH, CONF_HEATING, CONF_ORIENTATIONS, CONF_TEMP_COEFF, CONF_NAME, CONF_PEAK_POWER, CONF_POWER_SENSORS, CONF_SENSOR_LIMITS,
     CONF_TILT, CONF_VALID_SINCE, DOMAIN,
     CONF_FORECAST_DAYS, FORECAST_DAYS, HISTORY_YEARS, MAX_FORECAST_DAYS, LEARN_TIME, POWER_UNIT_FACTORS, STALE_AFTER, STORAGE_VERSION, SUBENTRY_ARRAY, UPDATE_MINUTES,
     CONF_HOUSE_LOAD, CONF_BASE_LOAD, CONF_GRID, CONF_GRID_INVERT, CONF_DAY_TYPE, CONF_POWER_SENSOR, CONF_TIMING, SUBENTRY_CONSUMER,
@@ -68,7 +68,7 @@ from .solar import angle_of_incidence, sun_position
 from .sources import (
     async_archive_irradiance, async_archive_weather, async_hourly_statistics,
 )
-from .sources import SourceError, async_ensemble, async_open_meteo, async_power_factors, async_previous_runs
+from .sources import SourceError, async_ensemble, async_open_meteo, async_power_factors, async_previous_runs, transient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -668,15 +668,33 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                                   record: bool, fetch, names: tuple[str, ...]) -> dict | None:
         """The copy of one archive, brought up to date where possible: the missing hours in pieces (ac.chunks), each
         kept as it arrives. On a failure the error goes into errors under the name the panel shows (temperature,
-        satellite), the copy keeps the pieces that came, and a learning run that got none counts the night on it."""
+        satellite), the copy keeps the pieces that came, and a learning run that got none counts the night on it.
+
+        A learning run asks again after an outage: Open-Meteo's archive may answer 502 to the first request and have
+        the data moments later. The retries count per archive, not per piece, since other sites wait for their turn
+        to learn meanwhile. An export or the day view has someone waiting and takes the copy instead."""
+        label = "temperature" if kind == "weather" else kind
+        retries = ARCHIVE_RETRIES if record else 0
         entry = before = self.weather_archive.get(kind)
         since = ac.fetch_from(entry, key, start.timestamp())
         for a, b in ac.chunks(since, end.timestamp()):
+            # the last piece ends at end itself: the archives take dates, in end's time zone as before
+            piece = dt_util.utc_from_timestamp(a), end if b >= end.timestamp() else dt_util.utc_from_timestamp(b)
             try:
-                # the last piece ends at end itself: the archives take dates, in end's time zone as before
-                answer = await fetch(dt_util.utc_from_timestamp(a), end if b >= end.timestamp() else dt_util.utc_from_timestamp(b))
+                while True:
+                    try:
+                        answer = await fetch(*piece)
+                        break
+                    except Exception as err:  # noqa: BLE001
+                        if not retries or not transient(err):
+                            raise
+                        retries -= 1
+                        delay = random.uniform(*ARCHIVE_RETRY)      # not all installations at once
+                        _LOGGER.debug("Noxcast %s archive failed (%s); retrying in %.0f s", label, err, delay)
+                        await asyncio.sleep(delay)
+                        if self._unloaded:                          # nobody waits for the answer any more
+                            raise
             except Exception as err:  # noqa: BLE001
-                label = "temperature" if kind == "weather" else kind
                 errors[label] = str(err) or type(err).__name__
                 _LOGGER.warning("Noxcast %s archive unavailable: %s", label, err)
                 entry = ac.with_failure(entry, before, key, dt_util.utcnow().timestamp(), record)

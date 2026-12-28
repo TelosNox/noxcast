@@ -176,8 +176,32 @@ async def test_archive_weather_reads_temperature_and_snowfall_in_one_request(has
 async def test_archive_without_snowfall_still_gives_the_temperature(hass: HomeAssistant, aioclient_mock) -> None:
     url = "https://archive.example.test/v1/archive"
     times = [T.format(h)[:16] for h in range(2)]
-    aioclient_mock.get(url, params={"hourly": "temperature_2m,snowfall"}, exc=_failure(url))
+    aioclient_mock.get(url, params={"hourly": "temperature_2m,snowfall"}, status=400,
+                       json={"error": True, "reason": "Cannot initialize snowfall"})
     aioclient_mock.get(url, json={"hourly": {"time": times, "temperature_2m": [0, 2]}})
     day = datetime(2026, 10, 24, tzinfo=timezone.utc)
     temp, snow = await sources.async_archive_weather(hass, url, 12.345, 6.789, day, day)
     assert temp == {day.timestamp(): 1.0} and snow == {}
+
+
+@pytest.mark.parametrize("answer", [{"status": 502, "json": {"reason": "Bad Gateway"}},
+                                    {"status": 429, "json": {"reason": "Too many requests"}},
+                                    {"exc": aiohttp.ClientConnectionError()},
+                                    {"exc": TimeoutError()}])
+async def test_an_archive_outage_does_not_drop_the_snowfall(hass: HomeAssistant, aioclient_mock, answer) -> None:
+    """The temperature alone would be kept for good, without the snowfall of these hours."""
+    url = "https://archive.example.test/v1/archive"
+    aioclient_mock.get(url, **answer)
+    day = datetime(2026, 10, 24, tzinfo=timezone.utc)
+    with pytest.raises((sources.SourceError, TimeoutError)):
+        await sources.async_archive_weather(hass, url, 12.345, 6.789, day, day)
+    assert len(aioclient_mock.mock_calls) == 1
+
+
+def test_only_an_outage_is_worth_asking_again():
+    assert sources.transient(TimeoutError()) and sources.transient(sources.SourceError("no connection"))
+    assert sources.transient(sources.SourceError("bad gateway", 502))
+    assert not sources.transient(sources.SourceError("invalid", 400))
+    assert not sources.transient(sources.SourceError("limit", 429, True))
+    assert not sources.transient(sources.SourceError("limit", 503, True))
+    assert not sources.transient(KeyError("hourly"))

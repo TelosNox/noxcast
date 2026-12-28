@@ -41,6 +41,14 @@ class SourceError(Exception):
         self.limited = limited
 
 
+def transient(err: Exception) -> bool:
+    """Whether the same request may succeed a moment later: a server error, no connection or a timeout. A refusal
+    (4xx) stays one, and asking again at the request limit only uses up more of it."""
+    if isinstance(err, SourceError):
+        return not err.limited and (err.status is None or err.status >= 500)
+    return isinstance(err, TimeoutError)
+
+
 async def _reason(resp: aiohttp.ClientResponse) -> str:
     """Open-Meteo explains a refusal in the body ({"error": true, "reason": ...}); other sources may not."""
     try:
@@ -292,12 +300,15 @@ async def async_archive_weather(hass: HomeAssistant, url: str, latitude: float, 
                                 start: datetime, end: datetime, api_key: str | None = None) -> tuple[Series, Series]:
     """(air temperature in °C at the middle of each hour, snowfall in cm in the hour), both keyed by hour start
     (reanalysis archive, one request). An archive without snowfall gives an empty second series; one that refuses
-    the request for it is asked once more for the temperature alone, which learning needs more."""
+    the request for it is asked once more for the temperature alone, which learning needs more. An outage or the
+    request limit says nothing about snowfall and is raised: the local copy would lack the snowfall for good."""
     params = {"latitude": latitude, "longitude": longitude, "start_date": f"{start:%Y-%m-%d}",
               "end_date": f"{end:%Y-%m-%d}"}
     try:
         data = await _async_archive(hass, url, {**params, "hourly": "temperature_2m,snowfall"}, api_key)
-    except SourceError:
+    except SourceError as err:
+        if err.limited or transient(err):
+            raise
         data = await _async_archive(hass, url, {**params, "hourly": "temperature_2m"}, api_key)
     times = list(map(_parse_utc, data["time"]))
     instant = {ts: v for ts, v in zip(times, map(_number, data["temperature_2m"])) if ts is not None and v is not None}

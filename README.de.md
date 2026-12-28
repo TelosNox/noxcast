@@ -984,7 +984,8 @@ wie weit es reicht (`fine_archive`).
 Auch Lufttemperatur, Schneefall und Satellitenstrahlung vergangener Stunden werden aufbewahrt. Jede Nacht holt Noxcast
 nur die neuen Stunden und die letzten zwei Wochen noch einmal, die die Archive noch korrigieren. Eine andere
 Archiv-URL, ein anderes Satellitenmodell oder ein anderer Standort holt die ganze Historie neu, in Stücken von 120
-Tagen; was angekommen ist, bleibt, und die nächste Nacht macht dort weiter. Ist ein eingeschaltetes Archiv nicht
+Tagen; was angekommen ist, bleibt, und die nächste Nacht macht dort weiter. Antwortet ein eingeschaltetes Archiv
+nicht, fragt der Lernlauf im Abstand von 30 bis 60 Sekunden bis zu zweimal nach. Ist es auch dann nicht
 erreichbar, fällt der nächtliche Lernlauf aus: Die bisher gelernten Werte bleiben, und die Übersicht zeigt den Grund.
 Nach drei Nächten in Folge ohne jede Antwort des Archivs lernt Noxcast mit dem, was die lokale Kopie enthält, oder ohne
 das Archiv, wenn sie noch leer ist, und die Übersicht sagt das.

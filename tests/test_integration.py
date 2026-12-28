@@ -1403,14 +1403,34 @@ async def test_an_archive_outage_skips_learning_and_later_runs_fetch_only_new_ho
         learned = dict(c.learned)
         assert all(la.temp_source != "none" for la in learned.values())
 
-        archive.side_effect = SourceError("archive answered 500")
-        assert not await c.async_learn()
+        archive.side_effect = SourceError("archive answered 500", 500)
+        calls = archive.call_count
+        with patch("custom_components.noxcast.coordinator.ARCHIVE_RETRY", (0, 0)):
+            assert not await c.async_learn()
+            assert archive.call_count == calls + 3                   # asked twice again
+            # an export or the day view does not wait for a retry
+            end = dt_util.utcnow()
+            await c._async_archives(end - timedelta(days=30), end, record=False)
+            assert archive.call_count == calls + 4
         assert c.learned == learned                                  # nothing relearned without temperature
         assert "temperature archive unavailable" in c.last_learning_error and "temperature" in c.archive_errors
 
-        archive.side_effect = fake_weather
+        # a refusal is not asked again
+        archive.side_effect = SourceError("archive answered 400", 400)
+        calls = archive.call_count
+        assert not await c.async_learn() and archive.call_count == calls + 1
+
+        # one failed answer no longer costs the night
+        def once(*args):
+            archive.side_effect = fake_weather
+            raise SourceError("archive answered 502", 502)
+
+        archive.side_effect = once
         asked.clear()
-        assert await c.async_learn()
+        calls = archive.call_count
+        with patch("custom_components.noxcast.coordinator.ARCHIVE_RETRY", (0, 0)):
+            assert await c.async_learn()
+        assert archive.call_count == calls + 2
         assert c.last_learning_error is None and c.archive_errors == {}
         # only the latest days again, not the two years of history
         assert dt_util.utcnow() - asked[0] < timedelta(days=16)
@@ -1467,7 +1487,8 @@ async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_b
     for sensor in ARRAY["power_sensors"]:
         hass.states.async_set(sensor, "0", {"unit_of_measurement": "W", "state_class": "measurement"})
     models = {"icon_seamless": weather, "ecmwf_ifs": weather}
-    with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, models)),          patch("custom_components.noxcast.coordinator.async_power_factors", side_effect=fake_factors),          patch("custom_components.noxcast.coordinator.async_hourly_statistics", side_effect=fake_stats),          patch("custom_components.noxcast.coordinator.async_archive_weather", side_effect=fake_weather),          patch("custom_components.noxcast.coordinator.async_archive_irradiance", side_effect=fake_satellite):
+    with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, models)),          patch("custom_components.noxcast.coordinator.async_power_factors", side_effect=fake_factors),          patch("custom_components.noxcast.coordinator.async_hourly_statistics", side_effect=fake_stats),          patch("custom_components.noxcast.coordinator.async_archive_weather", side_effect=fake_weather),          patch("custom_components.noxcast.coordinator.async_archive_irradiance", side_effect=fake_satellite), \
+         patch("custom_components.noxcast.coordinator.ARCHIVE_RETRIES", 0):       # retries have their own test
         result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
         entry = (await hass.config_entries.flow.async_configure(result["flow_id"], {}))["result"]
         await hass.async_block_till_done()

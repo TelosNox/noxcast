@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.15.1] - 2026-12-28
+
 ### Fixed
 - The nightly learning run is no longer skipped because a weather archive fails to answer once. After a server error, a
   timeout or a lost connection it asks up to twice more, 30 to 60 seconds apart. A learning run can therefore take a few

@@ -102,3 +102,21 @@ def test_explanations_are_for_hours_only():
     history_ = ln.PvHistory({"pv1": five, "pv2": {t: v / 1000 for t, v in five.items()}}, {}, {}, {"pv2": 1000.0})
     learned = ln.learn_arrays(SITE, {"a": ARRAY}, history_, NOW, [], period=300.0)["a"]
     assert learned.samples and not learned.months
+
+
+def test_only_arrays_with_one_sensor_fill_edge_cells(monkeypatch):
+    """Several sensors tell a shadow edge from a cloud themselves; a swap counts with the sensors of every span."""
+    seen = []
+    learn = ln.learn
+    monkeypatch.setattr(ln, "learn", lambda *a, **k: seen.append(k["fill_edges"]) or learn(*a, **k))
+
+    def flag(sensors, old=None) -> bool:
+        swap = DAY0 + 15 * 86400
+        segments = (ln.Segment(swap, swap, old, device=False),) if old else ()
+        seen.clear()
+        ln.learn_array(SITE, ln.replace(ARRAY, sensors=sensors, segments=segments), history(), NOW, [])
+        assert len(set(seen)) == 1
+        return seen[0]
+
+    assert flag(("pv1",)) and flag(("pv1",), old=("pv2",))
+    assert not flag(("pv1", "pv2")) and not flag(("pv1",), old=("pv1", "pv2"))

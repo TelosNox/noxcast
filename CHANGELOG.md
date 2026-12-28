@@ -7,6 +7,13 @@ breaking changes.
 
 ## Unreleased
 
+### Changed
+- PV arrays with a single power sensor learn shade better where a shadow edge passes over the modules, such as that of a
+  tree or a house corner. Such hours were mostly left out because their power varies like under passing clouds, and the
+  forecast stayed too high there. On a roof measured this way in a test, the daily error fell from 11.0 to 9.3 %, on a
+  balcony with little of such shade it stayed about the same. The learned shade changes with the next nightly learning
+  run. Arrays with several power sensors stay as they are (#480).
+
 ## [0.15.1] - 2026-12-28
 
 ### Fixed

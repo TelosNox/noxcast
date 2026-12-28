@@ -355,6 +355,35 @@ def test_steady_filter_needs_enough_hours():
     assert not learned.steady_filter
 
 
+def test_single_sensor_learns_shade_from_unsteady_clear_hours():
+    """A shadow edge makes every hour of a cell unsteady: with one sensor its clear hours still count for the map."""
+    def edge(t: float) -> bool:
+        return solar.sun_position(SITE, t + 1800).azimuth < 120
+
+    samples, sat, _ = make_patchy_clear_samples(share=0.0)
+    samples = [(t, p * (0.3 if edge(t) and int(t // 86400) % 4 else 1.0)) for t, p in samples]
+    steady = {t for t, p in samples if p > 0 and not edge(t)}
+    args = dict(now=START + 260 * 86400, satellite_ghi=sat, steady=steady)
+    several = model.learn(SITE, GEO, samples, **args)
+    single = model.learn(SITE, GEO, samples, fill_edges=True, **args)
+    keys = [k for k in several.cells if int(k.split(",")[0]) in (9, 10) and int(k.split(",")[1]) >= 3]
+    assert keys
+    assert min(several.cells[k] for k in keys) > 0.8          # the P90 over all hours: hardly any shade
+    assert max(single.cells[k] for k in keys) < 0.35
+    assert abs(single.efficiency - several.efficiency) < 0.005
+    free = [k for k in several.cells if 13 <= int(k.split(",")[0]) <= 20]
+    assert free and all(abs(single.cells[k] - several.cells[k]) < 0.02 for k in free)
+
+
+def test_edge_rows_only_fill_cells_without_enough_steady_hours():
+    def row(t, az):
+        return (t, 0.0, 0.0, 0.0, az, 22.0)
+    dark = [row(t, 95.0) for t in range(5)]
+    free = [row(t, 155.0) for t in range(10, 20)]
+    calm = dark[:model.MIN_CELL_SAMPLES - 1] + free[:model.MIN_CELL_SAMPLES]
+    assert model._edge_rows(dark + free, calm, model.HOUR) == dark + free[:model.MIN_CELL_SAMPLES]
+
+
 def test_heating_depends_on_the_mounting():
     learned = model.LearnedArray(efficiency=0.9, temp_coeff=-0.004)
     hour = [model.WeatherHour(START + 170 * 86400 + 11 * 3600, 800.0, temp=30.0)]

@@ -29,8 +29,8 @@ Model:  P = peak_w · efficiency₂₅ · f_temp · (beam_poa · T(sun) · D(sun
   clouds pass over the installation, and such hours (cloud-edge peaks cut at the inverter limit,
   restarts, dropouts) only add noise. With several sensors per array one steady sensor is enough
   (a cloud reaches all of them, a shadow edge not), and sensors far apart mark a partial shadow.
-  With a single sensor nothing tells the two apart: there T also takes unsteady clear hours, in
-  the cells where steady ones are missing (_edge_rows).
+  With a single sensor nothing tells the two apart: there T also takes unsteady hours, very clear
+  ones and not at low sun, in the cells where steady ones are missing (fill_edges).
   On steady clear hours T is finally fitted so that the forecast, integrated over the sub-steps
   of each hour, meets the hourly means: an edge crossed within the hour is then placed by the
   shifting sun path over many days instead of being smeared over the hour.
@@ -57,7 +57,6 @@ import contextlib
 import functools
 import math
 import threading
-from collections import Counter
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -99,6 +98,10 @@ STEADY_BAND = 0.15               # steady hour: a sensor's minimum and maximum w
 SPLIT_RATIO = 0.6                # sensors of one array this far apart (relative to their peaks): a shadow on part of it
 SPLIT_MIN_SHARE = 0.05           # ... above this share of the sensor's peak (low light is noise)
 MIN_STEADY_HOURS = 30            # steady clear hours needed to learn efficiency, D and R from them alone
+# Unsteady hours for the shading map of an array with one sensor (fill_edges). Below this elevation the sun's own rise
+# and fall make nearly every hour unsteady, edge or not, and broken cloud passes for clear, so it would read as shade.
+EDGE_MIN_EL = 20.0
+EDGE_KT = 0.9                    # clearer than CLEAR_KT: no steady power vouches for these hours
 SHADE_CORE = 0.7                 # below: shade (temperature, haze and model errors do not reach this far)
 SHADE_FREE = 0.9                 # from here: free (dead band for temperature, haze and model errors)
 SHADE_NEAR_CELLS = 2             # 0.7-0.9 is shade only with a core within this many cells
@@ -964,7 +967,8 @@ def learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], no
       40 % of the expected output's maximum or of the limit, whichever is lower: above the limit every hour is a
       lower bound, so with a strong limit the efficiency is identifiable only from the hours below it.
     proofs: short clear periods whose measured light raises shading cells darker than it allows (_prove_free).
-    fill_edges: the array has a single power sensor, so steady misses its shadow edges (_edge_rows).
+    fill_edges: the array has a single power sensor, so steady misses its shadow edges: cells with too few steady
+      hours take the unsteady ones too (EDGE_MIN_EL, EDGE_KT).
 
     The sky view needs satellite irradiance. It and the other parameters depend on each other, so
     they are learned alternately until the sky view settles.
@@ -1029,19 +1033,6 @@ def learn_sky_view(site: Site, geo: ArrayGeometry, learned: LearnedArray, sample
     if hours < _periods(SKY_VIEW_MIN_HOURS, period) or free <= 0:
         return None
     return round(min(max(seen / free, SKY_VIEW_LIMITS[0]), SKY_VIEW_LIMITS[1]), 3)
-
-
-def _edge_rows(clear: list[tuple], calm: list[tuple], period: float) -> list[tuple]:
-    """The steady clear rows (calm), and in cells with too few of them for a value also the unsteady clear ones.
-
-    A shadow edge makes its hour unsteady by itself. Several sensors tell it from a cloud (steady_hours), a single
-    one cannot: its edge cells would keep the P90 over all hours, which is far too bright. A cloud in one of the
-    added hours is scaled out as far as the satellite saw it, and the median takes the rest.
-    """
-    cells = [_cell(r[4], r[5]) for r in calm]
-    enough = {c for c, n in Counter(cells).items() if n >= _periods(MIN_CELL_SAMPLES, period)}
-    steady = {r[0] for r in calm}
-    return [r for r in clear if r[0] in steady or _cell(r[4], r[5]) not in enough]
 
 
 def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], now: float, *,
@@ -1144,8 +1135,9 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
     darkened: set[str] = set()                           # cells whose recent hours are darker (a new obstacle)
     info: dict[str, list] = {}                           # key -> [hours, origin, spread] (LearnedArray.cell_info)
 
-    def cell_values(obs, q: float, origin: str, mark: bool = False) -> dict[str, float]:
-        """Quantile per cell; a cell the bounds hide gets 1.0 (no shade down to the limit) and goes to hidden."""
+    def cell_values(obs, q: float, origin: str, mark: bool = False, changes: bool = True) -> dict[str, float]:
+        """Quantile per cell; a cell the bounds hide gets 1.0 (no shade down to the limit) and goes to hidden.
+        changes: a few recent hours that differ clearly replace the value (a new obstacle, a tree cut)."""
         out = {}
         for (ai, ei), items in obs.items():
             if len(items) < _periods(MIN_CELL_SAMPLES, period):
@@ -1161,7 +1153,7 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
                 continue
             hidden.discard(key)
             recent = [(v, f) for v, _, a, f in items if a <= RECENT_DAYS]
-            if len(recent) >= _periods(3, period):
+            if changes and len(recent) >= _periods(3, period):
                 recent_value = censored_quantile([v for v, _ in recent], [1.0] * len(recent),
                                                  [f for _, f in recent], q)
                 if recent_value is None:
@@ -1214,9 +1206,17 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
                 efficiency, typical[0] = DEFAULT_EFFICIENCY, True
             cells = envelope()
         # only the clear hours tell a new obstacle: over all hours a cloudy recent season looks darker as well
-        # only this median: the fit below and the other parameters take the noise of unsteady hours for real
-        shade_rows = _edge_rows(basis, calm, period) if fill_edges and steady_filter else calm
-        cells.update(cell_values(observe(shade_rows, scaled=True), 0.5, "clear", mark=True))
+        steady_obs = observe(calm, scaled=True)
+        cells.update(cell_values(steady_obs, 0.5, "clear", mark=True))
+        if fill_edges and steady_filter:
+            # A shadow edge makes its hour unsteady like a cloud, and a single sensor cannot tell them apart: such
+            # cells would keep the P90 over all hours, far too bright. Only this median takes the unsteady hours: the
+            # fit below and the other parameters would take their noise for real, and three cloudy hours are no new
+            # obstacle.
+            unsteady = observe([r for r in basis if r[8] >= EDGE_KT], scaled=True)
+            cells.update(cell_values({c: items for c, items in unsteady.items() if c[1] * EL_STEP >= EDGE_MIN_EL
+                                      and len(steady_obs.get(c, ())) < _periods(MIN_CELL_SAMPLES, period)},
+                                     0.5, "clear", changes=False))
         if steady_filter:
             before = dict(cells)
             cells = _fit_cells(site, geo, calm, cells, lambda r: efficiency * f_temp(r), scale, period, hidden)

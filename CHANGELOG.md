@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.16.0b1] - 2026-12-28
+
 ### Changed
 - PV arrays with a single power sensor learn shade better where a shadow edge passes over the modules, such as that of a
   house corner or a tree. Such hours were mostly left out because their power varies like under passing clouds, and the

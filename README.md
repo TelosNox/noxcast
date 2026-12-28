@@ -860,8 +860,9 @@ temperature turn this irradiance into the clear-sky power of the array.
   and incomplete hours are left out. So are days on which an array delivered at most 2 % of a clear day (off,
   fully under snow or too dark for the inverter), and, with *Air temperature from archive*, the hours after a snowfall of
   at least 1 cm (in hours up to 3 °C; warmer it falls as rain) until the array delivers again, it thawed or a week has passed. Unsteady hours (passing clouds, restarts) do not count for efficiency, direction factor and reflection.
-  For shade they count only where steady ones are missing: a shadow edge passing over the modules makes the power vary
-  like a cloud. With several power sensors per array Noxcast tells the two apart by comparing them.
+  A shadow edge passing over the modules makes the power vary like a cloud, though. With several power sensors per array
+  Noxcast tells the two apart by comparing them. With a single one, very clear unsteady hours count for the shade where
+  steady ones are missing, from 20° sun elevation and with the *Satellite filter for clear hours* on.
   Hours at a *Power limit* count as "at least this much": the modules could have delivered more. Taken as measured,
   they would make efficiency and midday shade look too low; left out, only the clouded and shaded ones of the sunny
   hours would remain. A short peak at the limit, as at the edge of a cloud, does not count: an hour stays as measured

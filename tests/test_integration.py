@@ -1420,6 +1420,21 @@ async def test_an_archive_outage_skips_learning_and_later_runs_fetch_only_new_ho
         calls = archive.call_count
         assert not await c.async_learn() and archive.call_count == calls + 1
 
+        # reloaded during the pause: the run ends there and leaves the copy as it is
+        def unloaded(*args):
+            c._unloaded = True
+            raise SourceError("archive answered 502", 502)
+
+        archive.side_effect = unloaded
+        calls, copies = archive.call_count, dict(c.weather_archive)
+        with patch("custom_components.noxcast.coordinator.ARCHIVE_RETRY", (0, 0)), \
+             patch.object(c._weather_store, "async_delay_save") as saved, \
+             patch.object(c, "_prune_frozen") as pruned:
+            await c._async_nightly(dt_util.utcnow())
+        assert archive.call_count == calls + 1 and c.weather_archive == copies
+        assert not saved.called and not pruned.called and c.learned == learned
+        c._unloaded = False
+
         # one failed answer no longer costs the night
         def once(*args):
             archive.side_effect = fake_weather

@@ -533,7 +533,8 @@ def learn_array(site: Site, arr: ArrayConfig, history: PvHistory, now: float,
     samples, steady, floors = array_samples(arr, history, exclusions, keep, out.hours,
                                             site if period == HOUR else None)
     args = dict(air_temp=history.air_temp, satellite_ghi=history.satellite_ghi, datasheet_temp_coeff=arr.temp_coeff,
-                steady=steady, period=period, floors=floors, limit_w=arr.limit_w)
+                steady=steady, period=period, floors=floors, limit_w=arr.limit_w,
+                fill_edges=period == HOUR and all(len(view.sensors) == 1 for view, _, _ in spans(arr)))
     proofs = proof_periods(arr, history, exclusions, keep, out.hours) if period == HOUR else None
     result = learn(site, arr.geometry, samples, now, proofs=proofs, **args)
     ratios = learn_ratios(site, arr, result, samples, history, steady, floors, period)

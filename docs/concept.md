@@ -136,6 +136,16 @@ Consequences:
   (balcony 5.4 → 5.5 %, roof 5.7 %): these hours carry little energy. Hours with the sun behind
   the plane are still too high on that roof (diffuse light from the bright side of the sky is
   blocked by the house behind the wall); the isotropic diffuse model cannot show that.
+- **A single sensor per array** cannot tell a cloud from a shadow edge: both make the hour unsteady. Its edge
+  cells then had too few steady clear hours and kept the 90th percentile over all hours. For such arrays the
+  per-cell median therefore also takes the unsteady clear hours, but only in cells with too few steady ones
+  (`_edge_rows`). Efficiency, direction factor, reflection and the fit within the hour stay on steady hours.
+  Tested by adding up the two sensors of each array of the reference installation (hold-out, daily error): roof
+  11.0 → 9.3 % (95 % range of the change over weeks −2.6 to −0.8 points), its edge hours 91 → 38 %; balcony 6.1 →
+  6.2 % (−0.4 to +0.6). Taking the unsteady hours into the fit as well made the balcony worse (6.9 %). With several
+  sensors the gain was not certain (roof −0.6 to +0.1), so they keep the comparison above. String voltage (#480) was
+  considered as a further signal: it drops only when part of a string is bypassed, not when all of it is in shade, and
+  on the reference installation's single modules it showed no dip at the edges looked at.
 - **Shadow edges within the hour.** The per-cell estimate gives each hour to the cell of its
   mid-hour sun position; an edge crossed during the hour is smeared over about one and a half
   cells, and the forecast, which integrates over 10-minute sub-steps, smears it again. On steady

@@ -29,6 +29,8 @@ Model:  P = peak_w · efficiency₂₅ · f_temp · (beam_poa · T(sun) · D(sun
   clouds pass over the installation, and such hours (cloud-edge peaks cut at the inverter limit,
   restarts, dropouts) only add noise. With several sensors per array one steady sensor is enough
   (a cloud reaches all of them, a shadow edge not), and sensors far apart mark a partial shadow.
+  With a single sensor nothing tells the two apart: there T also takes unsteady clear hours, in
+  the cells where steady ones are missing (_edge_rows).
   On steady clear hours T is finally fitted so that the forecast, integrated over the sub-steps
   of each hour, meets the hourly means: an edge crossed within the hour is then placed by the
   shifting sun path over many days instead of being smeared over the hour.
@@ -55,6 +57,7 @@ import contextlib
 import functools
 import math
 import threading
+from collections import Counter
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -942,7 +945,7 @@ def learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], no
           air_temp: Series | None = None, satellite_ghi: Series | None = None,
           datasheet_temp_coeff: float | None = None, half_life_days: float = HALF_LIFE_DAYS,
           steady: set[float] | None = None, period: float = HOUR, floors: set[float] | None = None,
-          limit_w: float | None = None, proofs: Proofs | None = None) -> LearnedArray:
+          limit_w: float | None = None, proofs: Proofs | None = None, fill_edges: bool = False) -> LearnedArray:
     """Learn efficiency, temperature coefficient, shading map and sky view from (period start, mean power W) samples.
 
     air_temp: air temperature (°C) at the middle of each period.
@@ -961,6 +964,7 @@ def learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], no
       40 % of the expected output's maximum or of the limit, whichever is lower: above the limit every hour is a
       lower bound, so with a strong limit the efficiency is identifiable only from the hours below it.
     proofs: short clear periods whose measured light raises shading cells darker than it allows (_prove_free).
+    fill_edges: the array has a single power sensor, so steady misses its shadow edges (_edge_rows).
 
     The sky view needs satellite irradiance. It and the other parameters depend on each other, so
     they are learned alternately until the sky view settles.
@@ -968,7 +972,7 @@ def learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], no
     floors = floors or set()
     args = dict(air_temp=air_temp, satellite_ghi=satellite_ghi, datasheet_temp_coeff=datasheet_temp_coeff,
                 half_life_days=half_life_days, steady=steady, period=period, floors=floors, limit_w=limit_w,
-                proofs=proofs)
+                proofs=proofs, fill_edges=fill_edges)
     learned = _learn(site, geo, samples, now, sky_view=1.0, **args)
     if satellite_ghi is None:
         return learned
@@ -1027,11 +1031,24 @@ def learn_sky_view(site: Site, geo: ArrayGeometry, learned: LearnedArray, sample
     return round(min(max(seen / free, SKY_VIEW_LIMITS[0]), SKY_VIEW_LIMITS[1]), 3)
 
 
+def _edge_rows(clear: list[tuple], calm: list[tuple], period: float) -> list[tuple]:
+    """The steady clear rows (calm), and in cells with too few of them for a value also the unsteady clear ones.
+
+    A shadow edge makes its hour unsteady by itself. Several sensors tell it from a cloud (steady_hours), a single
+    one cannot: its edge cells would keep the P90 over all hours, which is far too bright. A cloud in one of the
+    added hours is scaled out as far as the satellite saw it, and the median takes the rest.
+    """
+    cells = [_cell(r[4], r[5]) for r in calm]
+    enough = {c for c, n in Counter(cells).items() if n >= _periods(MIN_CELL_SAMPLES, period)}
+    steady = {r[0] for r in calm}
+    return [r for r in clear if r[0] in steady or _cell(r[4], r[5]) not in enough]
+
+
 def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], now: float, *,
            air_temp: Series | None, satellite_ghi: Series | None,
            datasheet_temp_coeff: float | None, half_life_days: float, sky_view: float,
            steady: set[float] | None = None, period: float = HOUR, floors: set[float] = frozenset(),
-           limit_w: float | None = None, proofs: Proofs | None = None) -> LearnedArray:
+           limit_w: float | None = None, proofs: Proofs | None = None, fill_edges: bool = False) -> LearnedArray:
     rows = []
     for t, p in samples:
         beam, diff, az, el, cs_ghi = clearsky_hour(site, geo, t, sky_view, period)
@@ -1197,7 +1214,9 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
                 efficiency, typical[0] = DEFAULT_EFFICIENCY, True
             cells = envelope()
         # only the clear hours tell a new obstacle: over all hours a cloudy recent season looks darker as well
-        cells.update(cell_values(observe(calm, scaled=True), 0.5, "clear", mark=True))
+        # only this median: the fit below and the other parameters take the noise of unsteady hours for real
+        shade_rows = _edge_rows(basis, calm, period) if fill_edges and steady_filter else calm
+        cells.update(cell_values(observe(shade_rows, scaled=True), 0.5, "clear", mark=True))
         if steady_filter:
             before = dict(cells)
             cells = _fit_cells(site, geo, calm, cells, lambda r: efficiency * f_temp(r), scale, period, hidden)

@@ -7,6 +7,13 @@ breaking changes.
 
 ## Unreleased
 
+### Fixed
+- The nightly learning run is no longer skipped because a weather archive fails to answer once. After a server error, a
+  timeout or a lost connection it asks up to twice more, 30 to 60 seconds apart. A learning run can therefore take a few
+  minutes longer during an outage (#476).
+- An outage of the temperature archive no longer leaves gaps in the snowfall of past hours. Gaps from earlier versions
+  are not filled.
+
 ## [0.15.0] - 2026-12-27
 
 All changes since 0.14.0: the pre-releases 0.15.0b1 and 0.15.0b2 (their single steps are listed below). Noxcast can be

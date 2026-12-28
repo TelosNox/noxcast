@@ -966,8 +966,9 @@ yet; the diagnostics download shows how far it reaches (`fine_archive`).
 Air temperature, snowfall and satellite irradiance of past hours are kept as well. Each night Noxcast fetches only the
 new hours and the last two weeks again, which the archives still correct. Another archive URL, satellite model or
 location fetches the whole history anew, in pieces of 120 days; what arrived is kept, and the next night continues
-from there. If an archive that is switched on cannot be reached, the nightly learning run is skipped: the previous
-learned values stay, and the overview shows why. After three nights in a row without any of the archive, learning
+from there. If an archive that is switched on does not answer, the learning run asks up to twice more, 30 to 60 seconds
+apart. If it still cannot be reached, the nightly learning run is skipped: the previous learned values stay, and the
+overview shows why. After three nights in a row without any of the archive, learning
 goes on with what the local copy holds, or without the archive if it holds nothing yet, and the overview says so.
 
 </details>

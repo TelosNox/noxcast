@@ -140,11 +140,14 @@ Consequences:
   cells then had too few steady clear hours and kept the 90th percentile over all hours. For such arrays the
   per-cell median therefore also takes unsteady hours, but only in cells with too few steady ones, only very clear
   hours (clearness of at least 0.9 instead of 0.8, `EDGE_KT`) and only from 20° sun elevation (`EDGE_MIN_EL`).
-  Efficiency, direction factor, reflection and the fit within the hour stay on steady hours, and a few recent
-  unsteady hours do not count as a new obstacle. Tested by adding up the two sensors of each array of the reference
+  Efficiency, direction factor, reflection and the fit within the hour stay on steady hours. A change (a tree cut, a
+  new obstacle) needs six recent hours there instead of three (`EDGE_RECENT`): three may be clouds. In a simulation
+  a new tree then showed as fast as before, a cut one slightly slower. Tested by adding up the two sensors of each array of the reference
   installation (hold-out, daily error): roof 11.0 → 8.7 % (95 % range of the change over weeks −3.4 to −1.3 points),
   its edge hours 91 → 28 %; balcony 6.1 → 6.0 % (−0.4 to +0.3); the winter months unchanged. Two other ways to split
-  the days gave the same picture. The shade there comes from houses; trees are untested.
+  the days gave the same picture. That installation reported nothing below 12 W per module; without all hours in which
+  a module fell below it, the roof goes from 11.4 to 9.8 %, the balcony from 5.8 to 6.2 %. The limits were chosen on the same installation; its
+  shade comes from houses, trees are untested.
   Without the two limits (roof 9.3 %, balcony 6.2 %) the winter months got 0.2 to 0.4 points worse, and in a simulated
   year with broken clouds and no obstacle, December came out about 6 points too low: below 20° the sun's own rise and
   fall make nearly every hour unsteady, and broken cloud passes for clear. A simulated tree at low sun is learned from
@@ -167,7 +170,7 @@ Consequences:
   term between neighbouring cells was tried and dropped: it blurred a sharp synthetic wall edge
   and did not help on real data.
 - **Temperature and wind** come from the reanalysis archive; spatial resolution is sufficient.
-- The feature is **optional** (off by default). When the archive is unreachable, learning falls
+- The feature is **optional** (on by default). When the archive is unreachable, learning falls
   back to the percentile method and the diagnostics say so; the forecast never fails because of it.
 - A diagnostic reports the ongoing agreement (correlation) between archive and installation,
   because satellite quality varies by region (mountains, coastal fog).

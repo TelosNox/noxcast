@@ -102,6 +102,7 @@ MIN_STEADY_HOURS = 30            # steady clear hours needed to learn efficiency
 # and fall make nearly every hour unsteady, edge or not, and broken cloud passes for clear, so it would read as shade.
 EDGE_MIN_EL = 20.0
 EDGE_KT = 0.9                    # clearer than CLEAR_KT: no steady power vouches for these hours
+EDGE_RECENT = 6                  # and more of them than steady ones must show a change (tree cut, new obstacle)
 SHADE_CORE = 0.7                 # below: shade (temperature, haze and model errors do not reach this far)
 SHADE_FREE = 0.9                 # from here: free (dead band for temperature, haze and model errors)
 SHADE_NEAR_CELLS = 2             # 0.7-0.9 is shade only with a core within this many cells
@@ -1135,9 +1136,10 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
     darkened: set[str] = set()                           # cells whose recent hours are darker (a new obstacle)
     info: dict[str, list] = {}                           # key -> [hours, origin, spread] (LearnedArray.cell_info)
 
-    def cell_values(obs, q: float, origin: str, mark: bool = False, changes: bool = True) -> dict[str, float]:
+    def cell_values(obs, q: float, origin: str, mark: bool = False,
+                    min_recent: int = 3) -> dict[str, float]:
         """Quantile per cell; a cell the bounds hide gets 1.0 (no shade down to the limit) and goes to hidden.
-        changes: a few recent hours that differ clearly replace the value (a new obstacle, a tree cut)."""
+        min_recent: recent hours that replace the value when they differ clearly (a new obstacle, a tree cut)."""
         out = {}
         for (ai, ei), items in obs.items():
             if len(items) < _periods(MIN_CELL_SAMPLES, period):
@@ -1153,7 +1155,7 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
                 continue
             hidden.discard(key)
             recent = [(v, f) for v, _, a, f in items if a <= RECENT_DAYS]
-            if changes and len(recent) >= _periods(3, period):
+            if len(recent) >= _periods(min_recent, period):
                 recent_value = censored_quantile([v for v, _ in recent], [1.0] * len(recent),
                                                  [f for _, f in recent], q)
                 if recent_value is None:
@@ -1211,12 +1213,12 @@ def _learn(site: Site, geo: ArrayGeometry, samples: list[tuple[float, float]], n
         if fill_edges and steady_filter:
             # A shadow edge makes its hour unsteady like a cloud, and a single sensor cannot tell them apart: such
             # cells would keep the P90 over all hours, far too bright. Only this median takes the unsteady hours: the
-            # fit below and the other parameters would take their noise for real, and three cloudy hours are no new
-            # obstacle.
+            # fit below and the other parameters would take their noise for real. Three of them may be clouds, so a
+            # change needs more.
             unsteady = observe([r for r in basis if r[8] >= EDGE_KT], scaled=True)
             cells.update(cell_values({c: items for c, items in unsteady.items() if c[1] * EL_STEP >= EDGE_MIN_EL
                                       and len(steady_obs.get(c, ())) < _periods(MIN_CELL_SAMPLES, period)},
-                                     0.5, "clear", changes=False))
+                                     0.5, "clear", min_recent=EDGE_RECENT))
         if steady_filter:
             before = dict(cells)
             cells = _fit_cells(site, geo, calm, cells, lambda r: efficiency * f_temp(r), scale, period, hidden)

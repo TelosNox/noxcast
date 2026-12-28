@@ -874,9 +874,10 @@ vorhergesagten Lufttemperatur aus dieser Einstrahlung die Leistung der Gruppe be
   außen vor. Ebenso Tage, an denen eine PV-Gruppe höchstens 2 % eines klaren Tages geliefert hat (ausgefallen,
   ganz unter Schnee oder zu dunkel für den Wechselrichter), und mit dem Archiv (*Lufttemperatur aus Archiv*) die Stunden nach mindestens
   1 cm Schneefall (in Stunden bis 3 °C; wärmer fällt er als Regen), bis die Gruppe wieder liefert, es getaut hat oder eine Woche vorbei ist. Unruhige Stunden (durchziehende Wolken, Neustarts) zählen nicht für Wirkungsgrad, Richtungsfaktor und
-  Reflexion. Für den Schatten zählen sie nur, wo ruhige fehlen: Eine Schattenkante, die über die Module wandert,
-  lässt die Leistung schwanken wie eine Wolke. Bei mehreren Leistungssensoren je PV-Gruppe unterscheidet Noxcast
-  beides, indem es sie vergleicht. Stunden an einer *Leistungsgrenze* zählen als „mindestens so viel“: Die Module hätten mehr liefern
+  Reflexion. Allerdings lässt auch eine Schattenkante, die über die Module wandert, die Leistung schwanken wie eine Wolke.
+  Bei mehreren Leistungssensoren je PV-Gruppe unterscheidet Noxcast beides, indem es sie vergleicht. Bei nur einem
+  zählen sehr klare unruhige Stunden für den Schatten, wo ruhige fehlen, ab 20° Sonnenhöhe und mit eingeschaltetem
+  *Satellitenfilter für klare Stunden*. Stunden an einer *Leistungsgrenze* zählen als „mindestens so viel“: Die Module hätten mehr liefern
   können. Als Messwert genommen, ließen sie Wirkungsgrad und Mittagsschatten zu niedrig erscheinen; ohne sie blieben
   von den sonnigen Stunden nur die bewölkten und verschatteten übrig. Eine kurze Spitze an der Grenze, etwa am Rand
   einer Wolke, zählt nicht: Eine Stunde bleibt Messwert, wenn ihr Mittel unter 80 % der Grenze blieb und 90 %

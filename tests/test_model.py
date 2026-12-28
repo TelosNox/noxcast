@@ -396,23 +396,29 @@ def test_single_sensor_fills_only_cells_that_lack_steady_clear_hours():
     assert learned[0].steady_filter and learned[0].cells == learned[1].cells
 
 
-def test_a_few_recent_unsteady_hours_are_no_new_obstacle():
+def test_a_change_needs_enough_recent_unsteady_hours():
+    """A few may be clouds; more of them are a new obstacle, or a tree cut."""
     samples, sat, _ = make_patchy_clear_samples(share=0.0)
-    now = START + 260 * 86400
+    now, days = START + 260 * 86400, model.RECENT_DAYS
 
     def edge(t: float) -> bool:
         return solar.sun_position(SITE, t + 1800).azimuth < 120
     steady = {t for t, p in samples if p > 0 and not edge(t)}
-    recent = [(t, p * (0.3 if edge(t) and t > now - 40 * 86400 else 1.0)) for t, p in samples]
+    recent = [(t, p * (0.3 if edge(t) and t > now - days * 86400 else 1.0)) for t, p in samples]
     base, dimmed = (model.learn(SITE, GEO, s, now=now, satellite_ghi=sat, steady=steady, fill_edges=True)
                     for s in (samples, recent))
     ages = {}
     for t, p in samples:
         sun = solar.sun_position(SITE, t + 1800)
-        if p > 0 and edge(t) and sun.elevation >= model.EDGE_MIN_EL:
-            ages.setdefault(model._key(*model._cell(sun.azimuth, sun.elevation)), []).append(t > now - 40 * 86400)
-    few = [k for k, v in ages.items() if k in base.cells and 3 <= sum(v) < 0.2 * len(v)]
+        # not the cells next to the edge: the fit within the hour moves them with the steady hours beside it
+        if p > 0 and sun.azimuth < 110 and sun.elevation >= model.EDGE_MIN_EL:
+            ages.setdefault(model._key(*model._cell(sun.azimuth, sun.elevation)), []).append(t > now - days * 86400)
+    few = [k for k, v in ages.items() if k in base.cells and 3 <= sum(v) < model.EDGE_RECENT]
+    many = [k for k, v in ages.items() if k in base.cells and sum(v) >= model.EDGE_RECENT]
+    # at least one cell where the median over all hours alone would not show it
+    assert any(sum(ages[k]) < 0.4 * len(ages[k]) for k in many)
     assert few and all(dimmed.cells[k] > base.cells[k] - 0.1 for k in few)
+    assert many and all(dimmed.cells[k] < base.cells[k] - 0.3 for k in many)
 
 
 def test_heating_depends_on_the_mounting():

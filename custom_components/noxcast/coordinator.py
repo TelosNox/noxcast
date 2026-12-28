@@ -77,6 +77,10 @@ class ArchiveUnavailable(Exception):
     """An archive learning is set up with could not be fetched; learning keeps its previous state."""
 
 
+class LearningStopped(Exception):
+    """The site was reloaded or removed while its learning run waited for an archive: the stores are its successor's."""
+
+
 DAY_TABLE_SECONDS = 600
 
 __all__ = ["ArrayConfig", "ConsumerConfig", "NoxcastConfigEntry", "NoxcastCoordinator", "NoxcastData"]
@@ -500,7 +504,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     async def _async_nightly(self, _now: datetime) -> None:
         await self._async_record_fine()
         await self.async_learn(backtest=True)
-        self._prune_frozen()
+        if not self._unloaded:       # the successor may have frozen hours this one does not know
+            self._prune_frozen()
 
     @property
     def frozen_writable(self) -> bool:
@@ -692,8 +697,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                         delay = random.uniform(*ARCHIVE_RETRY)      # not all installations at once
                         _LOGGER.debug("Noxcast %s archive failed (%s); retrying in %.0f s", label, err, delay)
                         await asyncio.sleep(delay)
-                        if self._unloaded:                          # nobody waits for the answer any more
-                            raise
+                        if self._unloaded:
+                            raise LearningStopped from None
+            except LearningStopped:
+                raise
             except Exception as err:  # noqa: BLE001
                 errors[label] = str(err) or type(err).__name__
                 _LOGGER.warning("Noxcast %s archive unavailable: %s", label, err)
@@ -774,6 +781,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             start = time.monotonic()
             try:
                 inputs = await self._async_learn()
+            except LearningStopped:
+                return True
             except ArchiveUnavailable as err:        # the archive's outage, logged already: no traceback
                 self.last_learning_error = str(err)
                 _LOGGER.warning("Noxcast learning skipped: %s", err)

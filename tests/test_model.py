@@ -414,7 +414,9 @@ def test_a_change_needs_enough_recent_unsteady_hours():
         if p > 0 and sun.azimuth < 110 and sun.elevation >= model.EDGE_MIN_EL:
             ages.setdefault(model._key(*model._cell(sun.azimuth, sun.elevation)), []).append(t > now - days * 86400)
     few = [k for k, v in ages.items() if k in base.cells and 3 <= sum(v) < model.EDGE_RECENT]
-    many = [k for k, v in ages.items() if k in base.cells and sum(v) >= 2 * model.EDGE_RECENT]
+    many = [k for k, v in ages.items() if k in base.cells and sum(v) >= model.EDGE_RECENT]
+    # at least one cell where the median over all hours alone would not show it
+    assert any(sum(ages[k]) < 0.4 * len(ages[k]) for k in many)
     assert few and all(dimmed.cells[k] > base.cells[k] - 0.1 for k in few)
     assert many and all(dimmed.cells[k] < base.cells[k] - 0.3 for k in many)
 

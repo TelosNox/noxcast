@@ -145,7 +145,8 @@ Consequences:
   a new tree then showed as fast as before, a cut one slightly slower. Tested by adding up the two sensors of each array of the reference
   installation (hold-out, daily error): roof 11.0 → 8.7 % (95 % range of the change over weeks −3.4 to −1.3 points),
   its edge hours 91 → 28 %; balcony 6.1 → 6.0 % (−0.4 to +0.3); the winter months unchanged. Two other ways to split
-  the days gave the same picture. The limits were chosen on the same installation; its
+  the days gave the same picture. That installation reported nothing below 12 W per module; without all hours in which
+  a module fell below it, the roof goes from 11.4 to 9.8 %, the balcony from 5.8 to 6.2 %. The limits were chosen on the same installation; its
   shade comes from houses, trees are untested.
   Without the two limits (roof 9.3 %, balcony 6.2 %) the winter months got 0.2 to 0.4 points worse, and in a simulated
   year with broken clouds and no obstacle, December came out about 6 points too low: below 20° the sun's own rise and

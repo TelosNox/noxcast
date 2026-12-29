@@ -109,7 +109,8 @@ CONF_ARCHIVE_URL = "archive_url"
 CONF_SATELLITE = "satellite"
 CONF_SATELLITE_URL = "satellite_url"
 CONF_SATELLITE_MODEL = "satellite_model"
-CONF_API_KEY = "api_key"
+CONF_API_KEY = "api_key"                 # of the temperature archive only
+CONF_SATELLITE_API_KEY = "satellite_api_key"
 CONF_WEATHER_MODELS = "weather_models"   # Open-Meteo models; several are averaged hour by hour
 # day-ahead hindcast 12/2025-10/2026 (230 days): the mean of ICON and ECMWF IFS beat every single model,
 # their errors run in opposite directions (ICON too low, IFS too high)

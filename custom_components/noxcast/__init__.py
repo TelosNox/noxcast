@@ -1,7 +1,9 @@
 """Noxcast – transparent PV generation forecast."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import timedelta
+from typing import Any
 
 import probatio as vol
 
@@ -15,7 +17,10 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 from homeassistant.util.ulid import ulid_now
 
-from .const import CONF_SATELLITE, CONF_WEATHER_MODELS, DISCONTINUED_MODELS, DOMAIN, SERVICE_EXCLUDE_PERIOD, SERVICE_RELEARN
+from .const import (
+    CONF_API_KEY, CONF_ARCHIVE_URL, CONF_SATELLITE, CONF_SATELLITE_API_KEY, CONF_SATELLITE_URL, CONF_WEATHER_MODELS,
+    DEFAULT_ARCHIVE_URL, DEFAULT_SATELLITE_URL, DISCONTINUED_MODELS, DOMAIN, SERVICE_EXCLUDE_PERIOD, SERVICE_RELEARN,
+)
 from .coordinator import NoxcastConfigEntry, NoxcastCoordinator
 from . import issues, sites, store, systems
 from .panel import async_setup_panel
@@ -80,20 +85,36 @@ def replace_discontinued(models: list[str]) -> list[str]:
     return list(dict.fromkeys(DISCONTINUED_MODELS.get(m, m) for m in models))
 
 
+def split_api_key(options: Mapping[str, Any]) -> dict[str, Any]:
+    """The options with a key per archive instead of one sent to both. An archive at its default address needs none, so
+    the key belongs to the other one; with both or neither changed nobody can tell, and both keep it."""
+    out = dict(options)
+    if not (key := out.get(CONF_API_KEY)):
+        return out
+    own_archive = (out.get(CONF_ARCHIVE_URL) or DEFAULT_ARCHIVE_URL) != DEFAULT_ARCHIVE_URL
+    own_satellite = (out.get(CONF_SATELLITE_URL) or DEFAULT_SATELLITE_URL) != DEFAULT_SATELLITE_URL
+    if own_satellite or not own_archive:
+        out[CONF_SATELLITE_API_KEY] = key
+    if own_satellite and not own_archive:
+        del out[CONF_API_KEY]
+    return out
+
+
 def _apply(hass: HomeAssistant, entry: NoxcastConfigEntry, changes: systems.Changes) -> None:
     """The parts with the changes made, stored nested (store.async_store); nothing happens without changes."""
     store.async_store(hass, entry, systems.apply(store.flat(entry), changes))
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) -> bool:
-    """1.1 -> 1.9: Open-Meteo is the only weather source, Noxcast's own weather entity feeds the cards (1.3),
+    """1.1 -> 1.11: Open-Meteo is the only weather source, Noxcast's own weather entity feeds the cards (1.3),
     the ICON models Open-Meteo discontinues become ICON (icon_seamless, 1.4), the installation becomes
     systems (1.5, see systems.migrate), and each system of the top level one entry with its parts inside
     (1.6, store.async_store; the devices and entities of the arrays move along), and "when the battery is full"
     a deviation from the household's feed-in rule (1.7, systems.feed_in_rules), and the household's old
     state-of-charge sensors gone (1.8, systems.drop_old_soc), and the household's "full" level a margin per
     battery (1.9, systems.drop_soc_full), and the satellite filter on (1.10: it was off by default, and learning
-    without it overestimates the efficiency; switched off by hand, it comes back on once)."""
+    without it overestimates the efficiency; switched off by hand, it comes back on once), and a
+    key per archive (1.11, split_api_key)."""
     if entry.version > 1:
         return False
     if entry.minor_version < 3:
@@ -129,6 +150,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) ->
         # off was the default nobody chose, and saving the options stored it; who needs it off sees it in the
         # satellite agreement (arraycheck hint "satellite") and switches it off again
         hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_SATELLITE: True}, minor_version=10)
+    if entry.minor_version < 11:
+        hass.config_entries.async_update_entry(entry, options=split_api_key(entry.options), minor_version=11)
     return True
 
 

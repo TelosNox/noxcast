@@ -26,7 +26,7 @@ from homeassistant.util.hass_dict import HassKey
 from .const import (
     Series,
     TOTAL,
-    CONF_API_KEY, CONF_ARCHIVE_TEMPERATURE, CONF_ARCHIVE_URL, CONF_SATELLITE, CONF_SATELLITE_MODEL, CONF_SATELLITE_URL,
+    CONF_API_KEY, CONF_ARCHIVE_TEMPERATURE, CONF_ARCHIVE_URL, CONF_SATELLITE, CONF_SATELLITE_API_KEY, CONF_SATELLITE_MODEL, CONF_SATELLITE_URL,
     DEFAULT_ARCHIVE_URL, DEFAULT_SATELLITE_MODEL, DEFAULT_SATELLITE_URL, CONF_WEATHER_MODELS, DEFAULT_WEATHER_MODELS,
     WEATHER_DAYS, WEATHER_MAX_AGE, WEATHER_RETRY, ARCHIVE_DAYS, ARCHIVE_RETRIES, ARCHIVE_RETRY, ENSEMBLE_INTERVAL, EVAL_DAYS, ENSEMBLE_MODELS, ERROR_DAYS, CONF_AZIMUTH, CONF_HEATING, CONF_ORIENTATIONS, CONF_TEMP_COEFF, CONF_NAME, CONF_PEAK_POWER, CONF_POWER_SENSORS, CONF_SENSOR_LIMITS,
     CONF_TILT, CONF_VALID_SINCE, DOMAIN,
@@ -631,7 +631,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         ac.GIVE_UP_NIGHTS nights in a row without any of an archive learning goes on with what the copy holds, so that an archive that keeps
         failing does not freeze the learned state for good. The errors become archive_errors (panel, sensor
         attribute). With False (export, day view) the copy stands in for a failed fetch and archive_errors stay."""
-        lat, lon, api_key = self.site.latitude, self.site.longitude, self._option(CONF_API_KEY) or None
+        lat, lon = self.site.latitude, self.site.longitude
+        # a key each: the archives may belong to different providers
+        key, satellite_key = self._option(CONF_API_KEY) or None, self._option(CONF_SATELLITE_API_KEY) or None
         errors: dict[str, str] = {}
         if record:
             self.archive_errors = errors
@@ -640,14 +642,14 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             url = self._option(CONF_ARCHIVE_URL) or DEFAULT_ARCHIVE_URL
             entry = await self._async_archive_copy(
                 "weather", [url, lat, lon], start, end, errors, record,
-                lambda a, b: async_archive_weather(self.hass, url, lat, lon, a, b, api_key), ("temperature", "snowfall"))
+                lambda a, b: async_archive_weather(self.hass, url, lat, lon, a, b, key), ("temperature", "snowfall"))
             temp, snow = ac.series(entry, "temperature") or None, ac.series(entry, "snowfall") or None
         if self._option(CONF_SATELLITE, True):
             url = self._option(CONF_SATELLITE_URL) or DEFAULT_SATELLITE_URL
             model = self._option(CONF_SATELLITE_MODEL) or DEFAULT_SATELLITE_MODEL
             entry = await self._async_archive_copy(
                 "satellite", [url, model, lat, lon], start, end, errors, record,
-                lambda a, b: async_archive_irradiance(self.hass, url, model, lat, lon, a, b, api_key), ("ghi",))
+                lambda a, b: async_archive_irradiance(self.hass, url, model, lat, lon, a, b, satellite_key), ("ghi",))
             sat = ac.series(entry, "ghi") or None
         if temp is not None or sat is not None or errors:
             self._weather_store.async_delay_save(lambda: self.weather_archive, 10)

@@ -99,7 +99,7 @@ def _privacy():
 def test_redaction_keeps_the_structure_and_removes_what_identifies_a_home():
     diag = {
         "config": {"soc_sensors": ["sensor.home_battery_soc"], "house_load": "sensor.house_power"},
-        "options": {"api_key": "abc", "archive_url": "http://192.168.1.20:5000/v1/archive",      # privacy-ok
+        "options": {"api_key": "abc", "satellite_api_key": "abc", "archive_url": "http://192.168.1.20:5000/v1/archive",      # privacy-ok
                     "satellite_url": "https://satellite-api.open-meteo.com/v1/archive"},
         "arrays": {"x": {"sensors": ["sensor.pv1", "sensor.pv10"], "latitude": 48.1234}},       # privacy-ok
         "limits": {"detected": {"sensor.pv1": {"w": 600}}},

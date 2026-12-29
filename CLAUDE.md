@@ -43,6 +43,8 @@ optional parts of the same integration. See `docs/concept.md`.
 - Functional core, imperative shell (`docs/concept.md`, Architecture): computations are pure functions without Home
   Assistant imports; the coordinator, `panel.py` and the other shell modules only fetch, store and publish.
   `tests/test_boundaries.py` enforces this. A new module is part of the core unless it is added to `SHELL` there.
+- Only `sources.py` reaches the network, and only Open-Meteo or an address the user entered. `tests/test_network.py`
+  enforces this for Python and the frontend. A PR that adds to its lists says why.
 - Comments explain why, not what.
 - `ruff check .` must pass (CI job `lint`, rules pinned in `pyproject.toml`). Lines may exceed 120 characters where
   splitting hurts readability; the limit is not enforced.
@@ -91,7 +93,7 @@ Noxcast is delivered in releases. HACS offers users the latest release, not the 
 
 ### How a release runs
 1. Before the release PR, the `noxcast-review` skill (`.claude/skills/noxcast-review`) reviews everything since the
-   last tag, split by area, in fresh subagents: compatibility, physics, explainability, texts, privacy, correctness.
+   last tag, split by area, in fresh subagents: compatibility, physics, explainability, texts, privacy, correctness, security.
    Findings are fixed in PRs of their own. Its `## Review` section goes into the release PR; the hook refuses a PR
    from a `release/...` branch without it.
 2. A release PR makes changes 1 and 2 of "What a release contains" and contains nothing else.

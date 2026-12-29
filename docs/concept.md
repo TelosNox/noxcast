@@ -1096,7 +1096,8 @@ segment might better count only for sky view, reflection and facade.
   sum of all arrays has the key `TOTAL`. Learned state carries `LEARNED_VERSION`: it is only a cache of
   the history, so another version is relearned at startup instead of migrated.
 - Boundaries as tests (`tests/test_boundaries.py`): the core does not import Home Assistant; load,
-  battery and plan see PV only as a series.
+  battery and plan see PV only as a series. `tests/test_network.py`: only `sources.py` reaches the network, no
+  unknown address, package or action of another integration.
 - Transparent storage: learned parameters as readable, versioned files; diagnostic export.
 - Backtesting harness (`backtest.py`): replay history and test on unlearned days, see below. Every
   model change must prove itself there; users see how good the forecast is for their system.

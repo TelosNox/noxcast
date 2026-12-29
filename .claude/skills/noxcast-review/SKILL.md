@@ -1,6 +1,6 @@
 ---
 name: noxcast-review
-description: Review everything a Noxcast release contains since the last tag, against the rules tests cannot check (compatibility, physics, explainability, texts for users, privacy, correctness). Use when preparing a release or pre-release, before its release PR is created.
+description: Review everything a Noxcast release contains since the last tag, against the rules tests cannot check (compatibility, physics, explainability, texts for users, privacy, correctness, security). Use when preparing a release or pre-release, before its release PR is created.
 ---
 
 # Noxcast release review
@@ -35,9 +35,10 @@ each with file:line, the concrete scenario that goes wrong, and how sure it is. 
 
 | Area | Files | Points |
 |---|---|---|
-| Model | `model.py`, `shade.py`, `solar.py`, `effects.py`, `fine.py`, `conditions.py`, `band.py`, `intraday.py`, `learning.py`, `forecasting.py`, `weather.py`, `sources.py`, `load.py`, `battery.py`, `plan.py`, `flows.py`, `backtest.py`, `arraycheck.py`, `events.py` | B, C, F, and A for learned and stored data |
-| Interface | `const.py`, `__init__.py`, `coordinator.py`, `archive.py`, `config_flow.py`, `sensor.py`, `binary_sensor.py`, `image.py`, `services.yaml`, `views.py`, `panel.py`, `explain.py`, `diagnostics.py`, `issues.py`, `energy.py`, `manifest.json`, and any file in `custom_components/` the table does not name | A, C, F |
-| Frontend and texts | `frontend/*.js`, `visual.py`, `brand/`, `strings.json`, `translations/`, `README*.md`, `CHANGELOG.md` | A (card options and payloads), D, F |
+| Model | `model.py`, `shade.py`, `solar.py`, `effects.py`, `fine.py`, `conditions.py`, `band.py`, `intraday.py`, `learning.py`, `forecasting.py`, `weather.py`, `sources.py`, `load.py`, `battery.py`, `plan.py`, `flows.py`, `backtest.py`, `arraycheck.py`, `events.py` | B, C, F, G, and A for learned and stored data |
+| Interface | `const.py`, `__init__.py`, `coordinator.py`, `archive.py`, `config_flow.py`, `sensor.py`, `binary_sensor.py`, `image.py`, `services.yaml`, `views.py`, `panel.py`, `explain.py`, `diagnostics.py`, `issues.py`, `energy.py`, `manifest.json`, and any file in `custom_components/` the table does not name | A, C, F, G |
+| Frontend and texts | `frontend/*.js`, `visual.py`, `brand/`, `strings.json`, `translations/`, `README*.md`, `CHANGELOG.md` | A (card options and payloads), D, F, G |
+| Tooling | `.github/`, `.githooks/`, `.claude/`, `tests/test_network.py`, `tests/test_access.py`, `blueprints/`, `requirements_test.txt` | G |
 | Whole release | the list of merged PRs, their descriptions (`gh pr view <n>`), the full diff | A in sum, D for the changelog as a whole, E, the backtest sections |
 
 **A. Compatibility** (`CLAUDE.md`, Compatibility)
@@ -80,6 +81,25 @@ each with file:line, the concrete scenario that goes wrong, and how sure it is. 
   await), state that survives where it should not, errors swallowed silently, and interactions between PRs of the
   release that each looked fine alone.
 
+**G. Security**
+Read the diff as if its author wanted to hide something. `tests/test_network.py` finds only the open ways out of Home
+Assistant, not disguised ones.
+- Network: every new or changed request, its address and exactly what it sends. Only the location, dates and weather
+  parameters go to Open-Meteo; an address the user entered gets the same and nothing more. No measured values,
+  names, entity IDs, version or installation ID to anyone.
+- Reach into Home Assistant: actions of other integrations called, states or files read or written that the
+  function does not need, new HTTP views without `requires_auth`, websocket commands that change something, start a
+  request or show the raw history without `require_admin`.
+- Hidden code: text run as code, encoded or assembled strings, addresses put together from parts, imports by name,
+  behaviour that depends on a date, a place or a user without a reason in the PR.
+- Frontend: names, notes, error texts and other values from outside go through `esc` before they become HTML; nothing
+  is loaded from another server.
+- Dependencies and tooling: new `requirements`, new or changed workflow actions and their permissions, hooks. An
+  entry added to the lists in `tests/test_network.py` needs its reason in the PR.
+
+This review is done by the same kind of model that writes the code. It is no independent audit, and no text for
+users may call it one.
+
 **Backtest sections.** Every merged PR that changed the PV model (the files in `PV_MODEL` of
 `.claude/hooks/guard.py`) has a `## Backtest` section with numbers or a reason. A missing one is a finding; a reason
 like "export too short" goes to the maintainer as an open point.
@@ -93,9 +113,11 @@ a `## Review` section into the release PR's description:
 ```
 ## Review
 Range: v0.1.0b4..main, 15 PRs
-- Model (B, C, F, A): band could exceed clear sky on snow days – fixed in #181
-- Interface (A, C, F): nothing found
-- Frontend and texts (A, D, F): changelog entry of #174 described the code – rewritten in #182
+- Model (B, C, F, G, A): band could exceed clear sky on snow days – fixed in #181
+- Interface (A, C, F, G): nothing found
+- Frontend and texts (A, D, F, G): changelog entry of #174 described the code – rewritten in #182
+- Tooling (G): nothing changed
+- Security: no new address, no new data sent; lists in test_network.py unchanged
 - Whole release: not breaking; STORAGE_VERSION unchanged; backtest sections complete
 - Not followed: None case of the archive – the coordinator never passes None (coordinator.py:412)
 Open for the maintainer: #175 has no backtest numbers (export too short)

@@ -457,7 +457,7 @@ mean at 95 % of *Max charge power*) counts as "at least this much" where the res
 | Weather models | `icon_seamless` + `ecmwf_ifs`, averaged hour by hour; any Open-Meteo model can be added |
 | Air temperature from archive | On: needed to learn the temperature loss |
 | Satellite filter | On: uses satellite irradiance to pick clear hours for learning and to split the forecast error into weather and model |
-| Archive URLs, satellite model, API key | Open-Meteo; change only for self-hosted or commercial access |
+| Archive URLs, satellite model, API key per archive | Open-Meteo; change only for self-hosted or commercial access. A key goes only to its own archive |
 
 <details><summary>Details</summary>
 

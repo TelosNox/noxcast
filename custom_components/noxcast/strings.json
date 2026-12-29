@@ -709,13 +709,15 @@
           "satellite": "Satellite filter for clear hours",
           "satellite_url": "Satellite archive URL",
           "satellite_model": "Satellite model",
-          "api_key": "API key"
+          "api_key": "Temperature archive API key",
+          "satellite_api_key": "Satellite archive API key"
         },
         "data_description": {
           "weather_models": "Open-Meteo models, averaged hour by hour. Default ICON + ECMWF IFS: in a day-ahead test over ten months their mean beat every single model. With several models each one is also archived on its own, so the accuracy panel can compare them. \"Compare weather models\" in the accuracy panel shows which models suit your installation.",
           "archive_temperature": "Needed to learn the temperature loss and to leave out hours with snow on the modules. Without it, efficiency absorbs the average temperature.",
           "satellite": "Uses satellite irradiance to select clear hours for learning. On by default: without it, the efficiency is estimated from all hours and comes out too high. Switch it off only if the satellite agreement sensor stays below 0.8.",
-          "api_key": "Only for commercial or self-hosted access."
+          "api_key": "Only for commercial or self-hosted access. Sent to this archive only.",
+          "satellite_api_key": "Only for commercial or self-hosted access. Sent to this archive only."
         }
       }
     },

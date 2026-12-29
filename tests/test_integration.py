@@ -14,7 +14,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from custom_components.noxcast import diagnostics, model, plan, solar
+from custom_components.noxcast import async_migrate_entry, diagnostics, model, plan, solar
 from custom_components.noxcast.const import DOMAIN, WS_SCHEMA_VERSION
 from custom_components.noxcast.sources import SourceError
 
@@ -314,7 +314,7 @@ async def test_options_test_archive_on_save(hass: HomeAssistant) -> None:
         options = {"weather_models": ["icon_seamless", "ecmwf_ifs"], "archive_temperature": True,
                    "archive_url": "https://archive.invalid/v1/archive",
                    "satellite": True, "satellite_url": "https://satellite.invalid/v1/archive",
-                   "satellite_model": "satellite_radiation_seamless"}
+                   "satellite_model": "satellite_radiation_seamless", "api_key": "T", "satellite_api_key": "S"}
         both = {"icon_seamless": weather, "ecmwf_ifs": weather}
         with patch("custom_components.noxcast.config_flow.async_open_meteo", return_value=(weather, {"icon_seamless": weather})):
             partial = await hass.config_entries.options.async_configure(flow["flow_id"], options)
@@ -328,14 +328,15 @@ async def test_options_test_archive_on_save(hass: HomeAssistant) -> None:
             uncovered = await hass.config_entries.options.async_configure(flow["flow_id"], options)
         assert uncovered["errors"] == {"satellite_url": "satellite_empty"}      # no coverage: says to switch it off
         with patch("custom_components.noxcast.config_flow.async_open_meteo", return_value=(weather, both)), \
-             patch("custom_components.noxcast.config_flow.async_archive_temperature", return_value={1.0: 12.0}), \
-             patch("custom_components.noxcast.config_flow.async_archive_irradiance", return_value={1.0: 500.0}), \
+             patch("custom_components.noxcast.config_flow.async_archive_temperature", return_value={1.0: 12.0}) as weather_test, \
+             patch("custom_components.noxcast.config_flow.async_archive_irradiance", return_value={1.0: 500.0}) as satellite_test, \
              patch("custom_components.noxcast.coordinator.async_archive_weather", return_value=({}, {})), \
              patch("custom_components.noxcast.coordinator.async_archive_irradiance", return_value={}):
             done = await hass.config_entries.options.async_configure(flow["flow_id"], options)
             await hass.async_block_till_done()
     assert done["type"] is FlowResultType.CREATE_ENTRY
     assert hass.config_entries.async_get_entry(entry.entry_id).options["satellite"] is True
+    assert weather_test.call_args.args[-1] == "T" and satellite_test.call_args.args[-1] == "S"      # each its own key
 
 
 async def test_change_during_reload_is_not_lost(hass: HomeAssistant) -> None:
@@ -378,9 +379,42 @@ async def test_migration_drops_the_weather_source(hass: HomeAssistant) -> None:
     with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, {})):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    assert entry.minor_version == 10
+    assert entry.minor_version == 11
     assert dict(entry.data) == {"feed_in_mode": "none"}
     assert dict(entry.options) == {"satellite": True}             # off was the old default: on since 1.10
+
+
+@pytest.mark.parametrize(("urls", "archive", "satellite"), [
+    ({"archive_url": "https://archive.invalid/v1"}, "K", None),
+    ({"satellite_url": "https://satellite.invalid/v1"}, None, "K"),
+    ({"archive_url": "https://archive.invalid/v1", "satellite_url": "https://satellite.invalid/v1"}, "K", "K"),
+    ({}, "K", "K"),
+])
+async def test_migration_gives_the_key_to_the_archive_it_belongs_to(hass: HomeAssistant, urls, archive, satellite) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    entry = MockConfigEntry(domain=DOMAIN, version=1, minor_version=10, unique_id=DOMAIN, title="Noxcast", data={},
+                            options={"api_key": "K", **urls})
+    entry.add_to_hass(hass)
+    assert await async_migrate_entry(hass, entry)
+    assert entry.minor_version == 11
+    assert (entry.options.get("api_key"), entry.options.get("satellite_api_key")) == (archive, satellite)
+
+
+async def test_each_archive_gets_only_its_own_key(hass: HomeAssistant) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.noxcast.coordinator import NoxcastCoordinator
+
+    entry = MockConfigEntry(domain=DOMAIN, version=1, minor_version=11, unique_id=DOMAIN, title="Noxcast", data={},
+                            options={"api_key": "T", "satellite_api_key": "S"})
+    entry.add_to_hass(hass)
+    c, now = NoxcastCoordinator(hass, entry), dt_util.utcnow()
+    with patch("custom_components.noxcast.coordinator.async_archive_weather", return_value=({}, {})) as weather, \
+         patch("custom_components.noxcast.coordinator.async_archive_irradiance", return_value={}) as irradiance:
+        await c._async_archives(now - timedelta(days=2), now, record=False)
+    assert {call.args[-1] for call in weather.call_args_list} == {"T"}
+    assert {call.args[-1] for call in irradiance.call_args_list} == {"S"}
 
 
 async def test_migration_replaces_discontinued_icon_models(hass: HomeAssistant) -> None:
@@ -394,7 +428,7 @@ async def test_migration_replaces_discontinued_icon_models(hass: HomeAssistant) 
     with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, {})) as fetch:
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    assert entry.minor_version == 10 and entry.options["weather_models"] == ["icon_seamless", "ecmwf_ifs"]
+    assert entry.minor_version == 11 and entry.options["weather_models"] == ["icon_seamless", "ecmwf_ifs"]
     assert fetch.call_args.args[-1] == ["icon_seamless", "ecmwf_ifs"]
 
 
@@ -1142,7 +1176,7 @@ async def test_migration_to_systems(hass: HomeAssistant, hass_ws_client) -> None
     with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, {})):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    assert entry.minor_version == 10 and entry.data["feed_in_mode"] == "free" and "feed_in" not in entry.data
+    assert entry.minor_version == 11 and entry.data["feed_in_mode"] == "free" and "feed_in" not in entry.data
     kept = er.async_get(hass).async_get(legacy.entity_id)
     assert kept is not None and kept.id == legacy.id and kept.config_subentry_id in entry.subentries
     assert dr.async_get(hass).async_get(device.id).config_subentry_id == kept.config_subentry_id

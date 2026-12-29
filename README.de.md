@@ -464,7 +464,7 @@ Grenze. Einzelheiten stehen unter [Lernen](#lernen-nachts-aus-der-langzeitstatis
 | Wettermodelle | `icon_seamless` + `ecmwf_ifs`, stundenweise gemittelt; jedes Open-Meteo-Modell kann dazukommen |
 | Lufttemperatur aus Archiv | An: nötig, um den Temperaturverlust zu lernen |
 | Satellitenfilter | An: wählt mit der Satellitenstrahlung klare Stunden zum Lernen aus und teilt den Prognosefehler in Wetter und Modell |
-| Archiv-URLs, Satellitenmodell, API-Schlüssel | Open-Meteo; nur für selbst gehosteten oder kommerziellen Zugang ändern |
+| Archiv-URLs, Satellitenmodell, API-Schlüssel je Archiv | Open-Meteo; nur für selbst gehosteten oder kommerziellen Zugang ändern. Ein Schlüssel geht nur an sein eigenes Archiv |
 
 <details><summary>Details</summary>
 

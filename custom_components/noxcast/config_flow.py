@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.ulid import ulid_now
 
 from .const import (
-    CONF_API_KEY, CONF_ARCHIVE_TEMPERATURE, CONF_ARCHIVE_URL, CONF_SATELLITE, CONF_SATELLITE_MODEL, CONF_SATELLITE_URL,
+    CONF_API_KEY, CONF_ARCHIVE_TEMPERATURE, CONF_ARCHIVE_URL, CONF_SATELLITE, CONF_SATELLITE_API_KEY, CONF_SATELLITE_MODEL, CONF_SATELLITE_URL,
     CONF_WEATHER_MODELS, DEFAULT_ARCHIVE_URL, DEFAULT_SATELLITE_MODEL, DEFAULT_SATELLITE_URL, DEFAULT_WEATHER_MODELS,
     WEATHER_MODEL_OPTIONS,
     CONF_AZIMUTH, CONF_HEATING, CONF_ORIENTATIONS, CONF_TEMP_COEFF, CONF_NAME, CONF_PEAK_POWER, CONF_POWER_SENSORS, CONF_SENSOR_LIMITS, CONF_UNENTERED_SOC,
@@ -292,11 +292,12 @@ async def _async_site_data(hass: HomeAssistant, user_input: dict[str, Any], entr
 
 class NoxcastConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
-    MINOR_VERSION = 10             # 1.2: Open-Meteo is the only weather source, 1.3: own weather entity,
+    MINOR_VERSION = 11             # 1.2: Open-Meteo is the only weather source, 1.3: own weather entity,
                                    # 1.4: discontinued ICON models replaced, 1.5: systems, 1.6: one entry per
                                    # system with its parts inside, 1.7: feed-in deviation per system,
                                    # 1.8: the household's old state-of-charge sensors gone, 1.9: the household's
-                                   # "full" level gone, 1.10: satellite filter on (migrations in __init__)
+                                   # "full" level gone, 1.10: satellite filter on, 1.11: a key per archive
+                                   # (migrations in __init__)
 
     _site: dict[str, Any] | None = None    # a further site's name and location, before the household is asked
 
@@ -526,12 +527,14 @@ def _options_schema(d: dict[str, Any]) -> vol.Schema:
         vol.Required(CONF_ARCHIVE_TEMPERATURE, default=d.get(CONF_ARCHIVE_TEMPERATURE, True)): selector.BooleanSelector(),
         vol.Required(CONF_ARCHIVE_URL, default=d.get(CONF_ARCHIVE_URL, DEFAULT_ARCHIVE_URL)):
             selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.URL)),
+        vol.Optional(CONF_API_KEY, description={"suggested_value": d.get(CONF_API_KEY)}):
+            selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
         vol.Required(CONF_SATELLITE, default=d.get(CONF_SATELLITE, True)): selector.BooleanSelector(),
         vol.Required(CONF_SATELLITE_URL, default=d.get(CONF_SATELLITE_URL, DEFAULT_SATELLITE_URL)):
             selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.URL)),
         vol.Required(CONF_SATELLITE_MODEL, default=d.get(CONF_SATELLITE_MODEL, DEFAULT_SATELLITE_MODEL)):
             selector.TextSelector(),
-        vol.Optional(CONF_API_KEY, description={"suggested_value": d.get(CONF_API_KEY)}):
+        vol.Optional(CONF_SATELLITE_API_KEY, description={"suggested_value": d.get(CONF_SATELLITE_API_KEY)}):
             selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
     })
 
@@ -552,7 +555,8 @@ class NoxcastOptionsFlow(OptionsFlow):
         """One test request per enabled archive (a few days, so it stays cheap)."""
         end = dt_util.utcnow() - timedelta(days=7)
         start = end - timedelta(days=1)
-        site, key = sites.site_of(self.hass, self.config_entry), data.get(CONF_API_KEY) or None
+        site = sites.site_of(self.hass, self.config_entry)
+        key, satellite_key = data.get(CONF_API_KEY) or None, data.get(CONF_SATELLITE_API_KEY) or None
         lat, lon = site.latitude, site.longitude
         if not data.get(CONF_WEATHER_MODELS):
             return {CONF_WEATHER_MODELS: "models_required"}
@@ -571,7 +575,7 @@ class NoxcastOptionsFlow(OptionsFlow):
         if data[CONF_SATELLITE]:
             try:
                 if not await async_archive_irradiance(self.hass, data[CONF_SATELLITE_URL], data[CONF_SATELLITE_MODEL],
-                                                      lat, lon, start, end, key):
+                                                      lat, lon, start, end, satellite_key):
                     return {CONF_SATELLITE_URL: "satellite_empty"}
             except Exception:  # noqa: BLE001
                 return {CONF_SATELLITE_URL: "satellite_failed"}

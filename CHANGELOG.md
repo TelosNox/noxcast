@@ -7,6 +7,12 @@ breaking changes.
 
 ## Unreleased
 
+### Fixed
+- An API key entered under *Weather and learning sources* is no longer sent to both the temperature and the satellite
+  archive. Each archive has its own key now, sent only there. An existing key moves to the archive whose address you
+  changed. If you changed both addresses or neither, both archives keep it: if they belong to different providers,
+  remove the key where it does not belong. Without a key nothing changes.
+
 ## [0.16.0b1] - 2026-12-28
 
 ### Changed

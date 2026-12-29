@@ -178,7 +178,7 @@ Consequences:
 **Sources are configurable** under advanced options, with Open-Meteo as default: archive URL
 for irradiance (`https://satellite-api.open-meteo.com/v1/archive`), irradiance model
 (`satellite_radiation_seamless`), archive URL for temperature/wind
-(`https://archive-api.open-meteo.com/v1/archive`) and an optional API key. This allows
+(`https://archive-api.open-meteo.com/v1/archive`) and an optional API key for each of the two archives. This allows
 self-hosted Open-Meteo instances, commercial access and model changes without an update. A
 different response format still needs a new source adapter; each source sits behind its own
 small interface. URLs are validated with a test request when saved.

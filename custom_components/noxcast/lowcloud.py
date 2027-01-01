@@ -37,6 +37,7 @@ OFF_SHARE = 0.9          # share of the resamples in which the rule does worse, 
 ON_SHARE = 0.5           # share below which a rule that is off is switched on again
 BLOCK_DAYS = 5           # days resampled together: the same weather often lasts several days
 RESAMPLES = 2000
+SOLSTICE = 1797854400.0  # 2026-12-21 12:00 UTC; the sun's noon elevation at the solstices is the same every year
 LIT = 20.0               # W/m² clear-sky irradiance from which an hour has to be complete
 
 
@@ -45,6 +46,11 @@ def dark_season(site: Site, ts: float) -> bool:
     moves it by a quarter of an hour at most, which changes the elevation by less than 0.2°."""
     noon = 43200.0 - site.longitude * 240.0
     return sun_position(site, round((ts - noon) / 86400.0) * 86400.0 + noon).elevation < LOW_NOON
+
+
+def has_dark_season(site: Site) -> bool:
+    """Whether the rule can ever apply at this place: not in the far south of Europe, where the winter sun stays higher."""
+    return any(dark_season(site, ts) for ts in (SOLSTICE, SOLSTICE + 182.6 * 86400.0))
 
 
 def capped(site: Site, weather: list[WeatherHour]) -> list[WeatherHour]:
@@ -82,32 +88,45 @@ def _day_error(site: Site, day: Day) -> tuple[float, float, float] | None:
     return (abs(plain - measured), abs(ruled - measured), measured) if measured > 0 else None
 
 
+def _counted(site: Site, days: list[Day]) -> list[tuple[float, tuple[float, float, float]]]:
+    """(first hour, _day_error) of every day that counts."""
+    out = []
+    for d in days:
+        try:
+            errors = _day_error(site, d)
+        except (TypeError, ValueError, AttributeError, LookupError):
+            continue                                  # a damaged archive day must not stop the check of all others
+        if errors:
+            out.append((d.hours[0].ts, errors))
+    return out
+
+
 def judge(site: Site, days: list[Day], previous: dict | None = None) -> dict:
     """Whether the rule helps at this place: {"version", "active", "days", "needed", "without", "with", "worse"}.
 
     days: the archived days, by date; previous: the last verdict. without / with: daily error of the irradiance relative to
-    the satellite's; worse: share of the resampled days in which the rule does worse. The three are None and the rule
-    stays on while there are fewer than MIN_DAYS days of the dark season. A day counts half after a year (HALF_LIFE_DAYS, as
-    in learning), since the weather models change: the winter that runs outweighs the last one. Between ON_SHARE and OFF_SHARE the last
-    verdict holds, so the rule does not flip from night to night.
+    the satellite's; worse: share of the resampled days in which the rule does worse. The three are None and the last
+    verdict holds (without one the rule is on) while there are fewer than MIN_DAYS days of the dark season. A day counts
+    half after a year (HALF_LIFE_DAYS, as in learning), since the weather models change: the winter that runs outweighs
+    the last one. Between ON_SHARE and OFF_SHARE the last verdict holds, so the rule does not flip from night to night.
     """
-    dated = [(d.hours[0].ts, r) for d in days if (r := _day_error(site, d))]
+    dated = _counted(site, days)
     rows = [tuple(v * 0.5 ** ((dated[-1][0] - ts) / 86400.0 / HALF_LIFE_DAYS) for v in r) for ts, r in dated]
-    out = {"version": VERSION, "active": True, "days": len(rows), "needed": MIN_DAYS, "without": None, "with": None, "worse": None}
+    was = active(previous)
+    out = {"version": VERSION, "active": was, "days": len(rows), "needed": MIN_DAYS, "without": None, "with": None, "worse": None}
     if len(rows) < MIN_DAYS:
         return out
     blocks = [sum(w - p for p, w, _ in rows[i:i + BLOCK_DAYS]) for i in range(0, len(rows), BLOCK_DAYS)]
     rng = random.Random(0)
     worse = sum(sum(rng.choices(blocks, k=len(blocks))) > 0 for _ in range(RESAMPLES)) / RESAMPLES
     measured = sum(m for _, _, m in rows)
-    was = active(previous)
     return {**out, "active": worse < (OFF_SHARE if was else ON_SHARE), "worse": round(worse, 3),
             "without": round(sum(p for p, _, _ in rows) / measured, 4), "with": round(sum(w for _, w, _ in rows) / measured, 4)}
 
 
 def active(verdict: dict | None) -> bool:
     """Whether the rule applies; without a verdict it does."""
-    return verdict is None or bool(verdict["active"])
+    return verdict is None or bool(verdict.get("active", True))
 
 
 def valid(verdict: dict | None) -> dict | None:

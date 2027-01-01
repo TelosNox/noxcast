@@ -1,4 +1,5 @@
 """The irradiance under a closed deck of low cloud (lowcloud.py), and its way into the archive and the day view."""
+from dataclasses import replace
 from datetime import date
 
 from conftest import load
@@ -135,3 +136,21 @@ def test_the_running_winter_outweighs_the_last_one():
     both = lowcloud.judge(SITE, last + now)
     # the source says 60 % of the clear sky: no error last winter, 0.35 of the clear sky this one; a year halves the weight
     assert both["days"] == 100 and abs(both["without"] - 0.35 / (0.25 + 0.5 * 0.6)) < 0.03
+
+
+def test_too_few_days_keep_the_last_verdict():
+    off = lowcloud.judge(SITE, _days(50, lambda d: 0.6))
+    later = lowcloud.judge(SITE, _days(20, lambda d: 0.6), off)
+    assert not later["active"] and later["worse"] is None and later["days"] == 20
+
+
+def test_a_damaged_day_is_left_out():
+    days = _days(50, lambda d: 0.3)
+    days[3].hours[12] = replace(days[3].hours[12], wx=None)
+    days[4].hours[12] = replace(days[4].hours[12], ghi="x")
+    assert lowcloud.judge(SITE, days)["days"] == 48
+
+
+def test_where_the_rule_can_apply():
+    assert lowcloud.has_dark_season(SITE) and lowcloud.has_dark_season(solar.Site(-45.0, 170.0))
+    assert not lowcloud.has_dark_season(solar.Site(36.0, -5.0))

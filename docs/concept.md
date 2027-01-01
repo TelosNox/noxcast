@@ -1160,7 +1160,8 @@ but 18 % too high in November and 15 % in December. (Looking only at days that t
 also in the unbiased summer: that is selection, not a fault.)
 
 The excess sits under low cloud. `lowcloud.py` holds the forecast irradiance of an hour with at least 80 % forecast low
-cloud at 30 % of the clear sky, while the sun stays below 28° at noon. It acts on the clouds, only downwards, on the mean
+cloud at 30 % of the clear sky, while the sun stays below 28° at noon
+(1 November to 9 February at 47.6° N, mid October to end of February at 53.5° N). It acts on the clouds, only downwards, on the mean
 of the models and on each model in the archive. The archive keeps the source's values (`reported`) next to the satellite's.
 
 Checked with the released code on the 12 UTC runs of the day before (Open-Meteo single-runs API) at 13 DWD stations;

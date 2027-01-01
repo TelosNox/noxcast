@@ -3,8 +3,8 @@
 Under a forecast deck of low cloud the irradiance of ICON and ECMWF IFS is too high in the dark season, measured at 13
 DWD stations (docs/concept.md, Closed low cloud). So the forecast irradiance of these hours is held at CLEARNESS of a clear sky.
 
-Only in the dark season, while the sun stays below LOW_NOON at noon (in Germany from the end of October to mid
-February): a low deck is thick then and lasts all day. Under a higher sun the models were about right for the same
+Only in the dark season, while the sun stays below LOW_NOON at noon (in Germany from mid or end of October to
+February, longer in the north): a low deck is thick then and lasts all day. Under a higher sun the models were about right for the same
 cloud cover, and the rule would have made those hours a quarter to a half too dark.
 
 It changes the clouds, not the PV output, and only ever downwards: an hour the models already see darker keeps their

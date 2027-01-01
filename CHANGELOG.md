@@ -7,6 +7,32 @@ breaking changes.
 
 ## Unreleased
 
+## [0.16.0] - 2027-01-01
+
+All changes since 0.15.1: the pre-releases 0.16.0b1 and 0.16.0b2 (their single steps are listed below). Arrays with a
+single power sensor learn shade better, and the energy dashboard shows the forecast of past days too.
+
+### Added
+- The energy dashboard of Home Assistant shows the forecast line for past days too, as far back as Noxcast has archived
+  forecasts (up to 400 days). Past days show the forecast from the evening before, today and the coming days the current
+  one. So the line of a day can change after midnight.
+
+### Changed
+- PV arrays with a single power sensor learn shade better where a shadow edge passes over the modules, such as that of a
+  house corner or a tree. Such hours were mostly left out because their power varies like under passing clouds, and the
+  forecast stayed too high there. Tested on one installation with the shade of houses: the daily error of a roof fell
+  from about 11 to 9–10 %, that of a balcony stayed at about 6 %. How much it helps with trees is still open. In return,
+  a cut tree shows somewhat more slowly at such shadow edges. Shade at low sun (below 20°, in Central Europe all day in
+  midwinter) is learned as before. It needs the *Satellite filter for clear hours* and takes effect with the next nightly
+  learning run. Arrays with several power sensors stay as they are (#480).
+
+### Fixed
+- An API key entered under *Weather and learning sources* is no longer sent to both the temperature and the satellite
+  archive. Each archive has its own key now, sent only there. An existing key moves to the archive whose address you
+  changed. If you changed both addresses or neither, both archives keep it: if they belong to different providers,
+  remove the key where it does not belong, and renew it if the other provider should not know it. Without a key nothing
+  changes.
+
 ## [0.16.0b2] - 2027-01-01
 
 ### Added

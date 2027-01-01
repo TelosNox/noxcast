@@ -104,8 +104,9 @@ def test_day_view_of_a_past_day():
         base = roof["steps"].get(t, {}).get("result", 0.0)
         assert abs(base + sum(parts.values()) - actual.get(float(t), 0.0)) < 0.5
     assert {k: v[:2] for k, v in view["weather"].items()} == {
-        "t": [1782878400.0, 1782882000.0], "ghi": [0.0, 30.0], "clear": [84.6, 234.6], "temp": [None, 15.0]}
-    empty = {"t": [], "ghi": [], "clear": [], "temp": []}
+        "t": [1782878400.0, 1782882000.0], "ghi": [0.0, 30.0], "clear": [84.6, 234.6], "temp": [None, 15.0],
+        "reported": [None, None]}
+    empty = {"t": [], "ghi": [], "clear": [], "temp": [], "reported": []}
     assert views.day_view(SITE, {}, {}, None, None, start, start + 86400, start + 5 * 86400) == \
         {"arrays": [], "band": {"t": [], "p10": [], "p90": []}, "history": [], "weather": empty}
 

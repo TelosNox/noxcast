@@ -694,8 +694,10 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
     # forecasts of the day as they were at each snapshot: {"at": snapshot time, "t", "wh"}
     history = [{"at": s, **columns(snap, "wh")} for s, snap in (archive_day.history if archive_day else [])]
     return {"arrays": out, "band": band, "history": history,
-            "weather": columns(((t, round(g, 1), round(c, 1), weather[t].temp) for t, (g, c) in sorted(sky.items())),
-                               "ghi", "clear", "temp")}
+            # reported: the weather source's irradiance in an hour lowered under a closed low cloud deck (lowcloud.py)
+            "weather": columns(((t, round(g, 1), round(c, 1), weather[t].temp,
+                                 round(weather[t].reported[0], 1) if weather[t].reported else None)
+                                for t, (g, c) in sorted(sky.items())), "ghi", "clear", "temp", "reported")}
 
 
 def day_pv(view: dict) -> Series:

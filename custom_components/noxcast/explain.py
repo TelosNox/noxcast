@@ -99,7 +99,8 @@ def with_limit(steps: dict[float, dict], capped: dict[float, float]) -> dict[flo
 
 def archived_weather(day: Day | None) -> list[WeatherHour]:
     """The weather a day-ahead forecast was made from (irradiance and temperature), by hour."""
-    return [WeatherHour(h.ts, h.ghi or 0.0, None, None, h.temp) for h in day.hours] if day else []
+    return [WeatherHour(h.ts, h.ghi or 0.0, None, None, h.temp, reported=tuple(h.reported) if h.reported else None)
+            for h in day.hours] if day else []
 
 
 def replay(site: Site, geometries: dict[str, ArrayGeometry], learned: dict[str, LearnedArray],

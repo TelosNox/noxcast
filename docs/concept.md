@@ -1152,6 +1152,39 @@ switches on until it shows a gain. The sun returns to the archive's first positi
 before that the hours tested are mostly positions only half of the data has seen. The download of the
 diagnostics shows how far the archive reaches (`fine_archive`).
 
+### Closed low cloud
+
+Forecasts for dull days were too high for several users. The weather models are the larger part of it: against measured
+irradiance at 26 DWD stations the day-ahead mean of ICON and ECMWF IFS was within about 5 % from March to October 2026,
+but 18 % too high in November and 15 % in December. (Looking only at days that turned out dull always shows too much,
+also in the unbiased summer: that is selection, not a fault.)
+
+The excess sits under low cloud. `lowcloud.py` holds the forecast irradiance of an hour with at least 80 % forecast low
+cloud at 30 % of the clear sky, while the sun stays below 28° at noon. It acts on the clouds, only downwards, on the mean
+of the models and on each model in the archive. The archive keeps the source's values (`reported`) next to the satellite's.
+
+Checked with the released code on the 12 UTC runs of the day before (Open-Meteo single-runs API) at 13 DWD stations;
+daily error and bias of the irradiance:
+
+| Weather, period | days | without | with |
+|---|---|---|---|
+| Mean, November and December 2026 | 60 | 32.4 % / +18.5 % | 27.6 % / +7.4 % |
+| Mean, September and October 2026 | 61 | 10.8 % / +0.1 % | 10.9 % / -0.1 % |
+| IFS alone, January to March 2026 | 45 | 19.9 % / +11.3 % | 19.8 % / +8.0 % |
+
+- **Why only under a low sun:** from March to October the models were about right for the same cloud cover, and the rule
+  made the hours it touched a quarter to a half too dark.
+- **Limits:** one early winter, Germany only, day-ahead only; older ICON runs are not available, so January to March rests
+  on IFS alone. The 30 % was fixed beforehand from one installation at a threshold of 90 %. The 80 % was chosen on
+  November and December and was no worse in January and February. The days after tomorrow use the same rule unchecked.
+- **Sharper variants:** a limit falling steadily from 50 or 70 % low cloud gained another 1 to 2 points in November and
+  December and lost 2 to 3 in February. Regressions fitted on November raised the error of September and October from 11 to 15 %
+  and more.
+- **A limit learned from the last weeks** was worse than the fixed one (29.7 against 29.1 %, at the 90 % threshold) with
+  the satellite as reference, since the satellite itself reads too bright under thick cloud. With ground measurements,
+  which an installation does not have, it gained half a point.
+- The model comparison does not use the rule: the previous-runs archive has no low cloud cover.
+
 ### Weather model comparison
 
 The archive holds only the models that were configured, so it cannot say whether another model would

@@ -58,6 +58,7 @@ from . import hindcast as hc
 from . import learning as ln
 from . import learnchange as lc
 from . import load as lf
+from . import lowcloud
 from . import plan as pl
 from . import plateau as pt
 from . import swap as sw
@@ -1521,6 +1522,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         def split(series: list[WeatherHour]) -> dict[float, tuple[float | None, float | None]]:
             return {w.start: (w.dni, w.dhi) for w in series if a <= w.start < b}
 
+        def reported(series: list[WeatherHour]) -> dict[float, tuple[float, float | None, float | None]]:
+            return {w.start: w.reported for w in series if a <= w.start < b and w.reported}
+
         # the band as published with this forecast (surplus() has set it), tomorrow only
         band = result.band or {}
         hour_band = {t: r for t, r in (band.get("hours") or {}).items() if a <= t < b}
@@ -1533,7 +1537,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                                {sid: {t: explain.packed(st) for t, st in h.items()} for sid, h in (steps or {}).items()},
                                models, ens, split(weather),
                                {name: split(series) for name, series in (alt_weather or {}).items()},
-                               hour_band, (band.get("days") or {}).get(1)):
+                               hour_band, (band.get("days") or {}).get(1), reported(weather),
+                               {name: reported(series) for name, series in (alt_weather or {}).items()}):
             fc_archive.prune(archive, dt_util.now().date() - timedelta(days=ARCHIVE_DAYS))
             self.forecast_archive = archive
             self._archive_store.async_delay_save(self._archive_data, 300)
@@ -1925,6 +1930,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         day_start = dt_util.start_of_local_day().timestamp()
         day_end = dt_util.start_of_local_day(local_now.date() + timedelta(days=1)).timestamp()
         horizon = dt_util.start_of_local_day(local_now.date() + timedelta(days=self.forecast_days)).timestamp()
+        # after the fetch, so the stored answer that stands in during an outage stays what the source reported
+        weather, per_model = await self.hass.async_add_executor_job(
+            lambda: (lowcloud.capped(self.site, weather), {m: lowcloud.capped(self.site, h) for m, h in per_model.items()}))
         outlook = [w for w in weather if w.start >= day_start]
         lead = [w for w in weather if w.start < day_start]    # the past days: their snow may still lie today
         weather = [w for w in outlook if w.start < horizon]

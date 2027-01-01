@@ -250,7 +250,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self.last_learning_seconds: float | None = None  # duration of the last successful run, fetches included
         self.last_learning_error: str | None = None
         self.archive_errors: dict[str, str] = {}         # archive name -> error of the last learning run
-        self._today = fc.Today()                  # today's hours, morning fix and held values between updates
+        self._today = fc.Today()                  # today's hours and held values between updates
         self._factors: dict[str, float] | None = None
         # last Open-Meteo answer: (fetched at, mean of the models, each model); stands in during outages
         self._weather: tuple[float, list[WeatherHour], dict[str, list[WeatherHour]]] | None = None
@@ -346,29 +346,14 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                     self._today.hours[sub_id] = {float(t): float(v) for t, v in hours.items() if float(t) >= day_start}
             if (cached := stored.get("weather")) and cached.get("at") == self._site_key():
                 self._weather = (float(cached["fetched"]), [_weather_hour(r) for r in cached["mean"]], {})
-            morning = {} if moved else stored.get("morning") or {}
-            fixed = dt_util.parse_datetime(morning.get("fixed") or "")
-            if fixed and dt_util.as_local(fixed).date() == dt_util.now().date():
-                self._today.morning_fixed = fixed
-                self._today.morning = {sid: {float(t): float(v) for t, v in hours.items()}
-                                       for sid, hours in morning.get("hours", {}).items() if sid in self.arrays}
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Stored Noxcast state could not be read; relearning from history", exc_info=True)
             self.learned, self._today.hours = {}, {}
-        # only for the day view: unreadable steps must not cost what was learned
-        if self._today.morning_fixed is not None:
-            try:
-                self._today.morning_steps = {
-                    sid: {float(t): explain.unpacked(v) for t, v in hours.items()}
-                    for sid, hours in (stored.get("morning") or {}).get("steps", {}).items() if sid in self.arrays}
-            except Exception:  # noqa: BLE001
-                _LOGGER.warning("Stored derivation of the morning forecast could not be read", exc_info=True)
-                self._today.morning_steps = {}
-            try:
-                late = {sid: dt_util.parse_datetime(v) for sid, v in ((stored.get("morning") or {}).get("late") or {}).items()}
-                self._today.morning_late = {sid: t for sid, t in late.items() if t and sid in self._today.morning}
-            except Exception:  # noqa: BLE001
-                _LOGGER.warning("Stored fix times of arrays added later could not be read", exc_info=True)
+        # unreadable, it must not cost what was learned: these arrays then keep the next forecast for the rest of the day
+        try:
+            self._today.day, self._today.first = fc.first_from_store({} if moved else stored.get("first") or {}, self.arrays)
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Stored first forecast of today could not be read", exc_info=True)
         try:
             self.forecast_archive = fc_archive.from_store(await self._archive_store.async_load())
         except Exception:  # noqa: BLE001
@@ -410,7 +395,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         entry.async_on_unload(self._set_unloaded)
         entry.async_on_unload(async_track_time_change(
             self.hass, self._async_nightly, hour=LEARN_TIME[0], minute=LEARN_TIME[1], second=0))
-        # aligned to the clock, so day change (00:00) and morning fix (06:00) happen on time
+        # aligned to the clock, so the day change (00:00) happens on time
         entry.async_on_unload(async_track_time_change(
             self.hass, self._async_scheduled_refresh, minute=UPDATE_MINUTES, second=0))
         entry.async_on_unload(async_at_started(self.hass, self._async_started))
@@ -738,11 +723,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                      "models": {sid: {k: m.as_dict() for k, m in ms.items() if m} for sid, ms in self.consumer_models.items()},
                      "events": self.load_events}
             if self.load_profile else None,
-            "morning": {"fixed": today.morning_fixed.isoformat() if today.morning_fixed else None,
-                        "hours": {sid: {str(t): v for t, v in h.items()} for sid, h in today.morning.items()},
-                        "steps": {sid: {str(t): explain.packed(st) for t, st in h.items()}
-                                  for sid, h in today.morning_steps.items()},
-                        "late": {sid: t.isoformat() for sid, t in today.morning_late.items()}},
+            # only arrays without a forecast from the day before; the others take theirs from the archive
+            "first": fc.first_to_store(today),
             # only the mean: the single models serve the archive, which can skip an outage
             "weather": {"fetched": self._weather[0], "mean": [_weather_row(w) for w in self._weather[1]],
                         **({"at": at} if (at := self._site_key()) is not None else {})}
@@ -1509,6 +1491,14 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     def _archive_data(self) -> dict:
         return fc_archive.to_store(self.forecast_archive)
 
+    def _day_ahead(self, day: date, day_start: float, day_end: float) -> dict[str, fc.Fixed]:
+        """Today's forecast as the archive keeps it from the day before, per array."""
+        try:
+            return fc.day_ahead_of(fc_archive.day(self.forecast_archive, day), self.arrays, day_start, day_end)
+        except Exception as err:  # noqa: BLE001 – a damaged day must not stop the forecast: today's first one stands in
+            _LOGGER.debug("Archived forecast of today could not be read: %s", err)
+            return {}
+
     def _archive_forecast(self, weather: list[WeatherHour], result: NoxcastData,
                           alt: dict[str, tuple[dict, dict]] | None = None,
                           alt_weather: dict[str, list[WeatherHour]] | None = None,
@@ -1949,7 +1939,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         learned = dict(self.learned)        # the same model for the forecast and its archived steps
         result, self._today, alt_forecasts = await self.hass.async_add_executor_job(
             fc.pv, self.site, self.arrays, learned, weather, models, self._today, actual, running, utc_now,
-            local_now, day_start, day_end, frozenset(), self.installation, limited, curtailed, lead, counted)
+            local_now, day_start, day_end, frozenset(), self.installation, limited, curtailed, lead, counted,
+            self._day_ahead(local_now.date(), day_start, day_end))
         result.updated, result.weather_fetched = utc_now, dt_util.utc_from_timestamp(fetched)
         result.outlook = outlook
 

@@ -57,13 +57,13 @@ def hourly_attribute(hours: Series, offset: int) -> dict[str, float]:
 @dataclass(frozen=True, kw_only=True)
 class ForecastDescription(SensorEntityDescription):
     value: Callable[[Series], float | None]
-    series: str = "forecast"            # forecast (latest), morning (fixed in the morning), expected (actual + corrected)
+    series: str = "forecast"            # forecast (latest), day_ahead (made the day before), expected (actual + corrected)
     day_offset: int | None = None       # day of the hourly attribute
 
 
 FORECASTS = (
     ForecastDescription(key="energy_today", translation_key="energy_today", value=lambda h: day_energy(h, 0),
-                        series="morning", day_offset=0),
+                        series="day_ahead", day_offset=0),
     ForecastDescription(key="energy_expected_today", translation_key="energy_expected_today",
                         value=lambda h: day_energy(h, 0), series="expected", day_offset=0),
     ForecastDescription(key="energy_tomorrow", translation_key="energy_tomorrow", value=lambda h: day_energy(h, 1), day_offset=1),
@@ -167,7 +167,7 @@ class ForecastSensor(NoxcastEntity, SensorEntity):
         attrs = {"schema_version": ATTR_SCHEMA_VERSION,
                  "hourly": hourly_attribute(self._hours(), self.entity_description.day_offset),
                  "quarter_hourly": hourly_attribute(quarters, self.entity_description.day_offset)}
-        if self.entity_description.series == "morning" and data is not None:
+        if self.entity_description.series == "day_ahead" and data is not None:
             fixed = data.fixed_at(self._sub_id)
             attrs["fixed_at"] = fixed.isoformat() if fixed else None
         if self.entity_description.series == "expected" and data is not None and self._sub_id is not TOTAL:

@@ -8,14 +8,14 @@
 const { WS_SCHEMA, ask, errorText, esc, escId, kwh, num, hm, power, powerParts, hourCurve, hourStops, measuredRuns, smooth, smoothPath, tsRows, siteArg } = await import(new URL("./noxcast-common.js" + new URL(import.meta.url).search, import.meta.url).href);
 
 const RELOAD_MS = 5 * 60000;
-const PLAN_BAND = 0.1;          // "as forecast" while the measured hours so far are this close to their morning forecast
+const PLAN_BAND = 0.1;          // "as forecast" while the measured hours so far are this close to their day-ahead forecast
 
 const OV_TEXT = {
   de: {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden", noEntry: "Noxcast ist noch nicht eingerichtet.",
     notLoaded: "Dieser Standort läuft gerade nicht. Den Grund zeigt Home Assistant unter Einstellungen > Geräte & Dienste > Noxcast.",
     today: "Heute", expected: "Erwartet heute", sofar: "Bis jetzt", rest: "Rest heute", power: "Leistung jetzt",
-    morning: "Prognose am Morgen {v}", range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · Morgenprognose dafür {v} kWh", forecastPart: "davon verglichen {a} kWh · Morgenprognose dafür {v} kWh",
+    dayAhead: "Prognose Vortag {v}", first: "erste Prognose heute {v}", range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · Prognose dafür {v} kWh", forecastPart: "davon verglichen {a} kWh · Prognose dafür {v} kWh",
     noActual: "noch keine Messwerte für heute", noValues: "Messwerte fehlen: {n}", hourFc: "erwartet diese Stunde {v}", peak: "stärkste Stunde {t}",
     asPlanned: "Wie vorhergesagt", sunnier: "Sonniger als vorhergesagt", dimmer: "Trüber als vorhergesagt",
     lForecast: "Prognose", lActual: "Ist", lExpected: "Erwartet", lBand: "Spanne (Wolken)", lClear: "Klarer Himmel", now: "jetzt",
@@ -40,7 +40,7 @@ const OV_TEXT = {
     outdated: "Noxcast was updated – please reload the page", noEntry: "Noxcast is not set up yet.",
     notLoaded: "This site is not running at the moment. Home Assistant shows the reason under Settings > Devices & services > Noxcast.",
     today: "Today", expected: "Expected today", sofar: "So far", rest: "Rest of today", power: "Power now",
-    morning: "morning forecast {v}", range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · morning forecast for it {v} kWh", forecastPart: "{a} kWh of it compared · morning forecast for that {v} kWh",
+    dayAhead: "day-ahead forecast {v}", first: "first forecast today {v}", range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · forecast for it {v} kWh", forecastPart: "{a} kWh of it compared · forecast for that {v} kWh",
     noActual: "no measurements for today yet", noValues: "Measurements missing: {n}", hourFc: "expected this hour {v}", peak: "strongest hour {t}",
     asPlanned: "As forecast", sunnier: "Sunnier than forecast", dimmer: "Duller than forecast",
     lForecast: "Forecast", lActual: "Actual", lExpected: "Expected", lBand: "Range (clouds)", lClear: "Clear sky", now: "now",
@@ -187,21 +187,21 @@ class NoxcastOverview extends HTMLElement {
   _fill() {
     if (!this.shadowRoot.getElementById("ov")) return;
     const d = this._data, t = this._t;
-    const hours = tsRows(d.today, "forecast", "morning", "expected", "actual", "clear", "p10", "p90", "judged", "judged_forecast")
+    const hours = tsRows(d.today, "forecast", "day_ahead", "expected", "actual", "clear", "p10", "p90", "judged", "judged_forecast")
       .map(([ts, fc, mo, ex, act, clear, p10, p90, ja, jf]) => ({ ts, fc, mo, ex, act, clear, p10, p90, ja, jf }));
     this._hours = hours;
     const today = this._today();
-    // expected today, with the morning forecast, the range and clear sky
+    // expected today, with the day-ahead forecast, the range and clear sky
     const k = (wh) => kwh(wh, this._lang), k2 = (wh) => kwh(wh, this._lang, 2);
     this._set("s-exp", today ? `${k2(today.expected_wh ?? today.wh)} <span class="muted unit">kWh</span>` : "–");
     const sub = [];
-    if (today && today.morning_wh != null) sub.push(fill(t.morning, { v: k(today.morning_wh) }));
+    if (today && today.day_ahead_wh != null) sub.push(fill(d.first ? t.first : t.dayAhead, { v: k(today.day_ahead_wh) }));
     if (today && today.p10 != null) sub.push(fill(t.range, { a: k(today.p10), b: k(today.p90) }));
     if (today && today.clear_free_wh) sub.push(fill(t.clear, { v: k(today.clear_free_wh) }));
     this._set("s-exp-sub", esc(sub.join(" · ")));
-    // so far: the measured full hours against the morning forecast, the reference the day is judged by; the
+    // so far: the measured full hours against the day-ahead forecast, the reference the day is judged by; the
     // latest forecast follows the measured hours and would call nearly every day "as forecast". The headline counts
-    // everything measured; the comparison only arrays measured completely in the hour and with a morning value (an
+    // everything measured; the comparison only arrays measured completely in the hour and with a day-ahead value (an
     // array added later has none early on), so a failed sensor does not read as a dull day
     const measured = hours.filter((h) => h.act != null);
     const done = measured.filter((h) => h.jf != null);
@@ -218,7 +218,7 @@ class NoxcastOverview extends HTMLElement {
     const nowTs = Date.now() / 1000, cur = hours.find((h) => h.ts <= nowTs && nowTs < h.ts + 3600);
     const peak = hours.reduce((m, h) => ((h.ex ?? h.fc ?? 0) > ((m && (m.ex ?? m.fc)) ?? 0) ? h : m), null);
     const powerSub = [];
-    // the corrected expectation of this hour, the value the chart draws; the morning forecast only without one
+    // the corrected expectation of this hour, the value the chart draws; the latest forecast only without one
     const curW = cur ? cur.ex ?? cur.fc : null;
     if (curW != null) powerSub.push(fill(t.hourFc, { v: power(curW, this._lang) }));
     if (peak && (peak.ex ?? peak.fc) > 0) powerSub.push(fill(t.peak, { t: `${this._hm(peak.ts)}–${this._hm(peak.ts + 3600)}` }));

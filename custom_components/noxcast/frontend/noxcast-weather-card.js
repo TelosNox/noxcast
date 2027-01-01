@@ -6,7 +6,7 @@
 // days: 5                              # 1 to 10; days beyond the Noxcast horizon show weather only
 // show_pv: true                        # PV yield per day where Noxcast has a forecast
 // pv_bar: line                         # share of the clear-sky yield: line (row edge), fill (row background), none
-// pv_today: expected                   # today: expected (actual + corrected rest) or forecast (fixed in the morning)
+// pv_today: expected                   # today: expected (actual + corrected rest) or forecast (made the day before)
 // temperature: sensor.outdoor_temp     # optional: measured outside values above the days
 // humidity: sensor.outdoor_humidity
 // name: Außen                          # label of the measured values
@@ -19,13 +19,13 @@ const W_TEXT = {
     days: "Tage", show_pv: "PV-Ertrag pro Tag", temperature: "Außentemperatur (optional)",
     humidity_s: "Außenfeuchte (optional)", name: "Bezeichnung der Außenwerte", look: "Aussehen",
     pv_bar: "Balken: Anteil am Ertrag bei klarem Himmel", line: "Linie am Zeilenrand", fill: "Zeilenhintergrund", none: "Kein Balken",
-    pv_today: "PV-Ertrag heute", expected: "Erwartung (Ist + korrigierter Rest)", forecast: "Prognose vom Morgen",
+    pv_today: "PV-Ertrag heute", expected: "Erwartung (Ist + korrigierter Rest)", forecast: "Prognose vom Vortag",
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden" },
   en: { site: "Site", outside: "Outside", humidity: "humidity", kwh: "kWh", noWeather: "No weather from Noxcast yet",
     days: "Days", show_pv: "PV yield per day", temperature: "Outside temperature (optional)",
     humidity_s: "Outside humidity (optional)", name: "Label of the outside values", look: "Look",
     pv_bar: "Bar: share of the clear-sky yield", line: "Line at the row edge", fill: "Row background", none: "No bar",
-    pv_today: "PV yield today", expected: "Expected (actual + corrected rest)", forecast: "Forecast from the morning",
+    pv_today: "PV yield today", expected: "Expected (actual + corrected rest)", forecast: "Forecast from the day before",
     outdated: "Noxcast was updated – please reload the page" },
 };
 
@@ -220,10 +220,10 @@ class NoxcastWeatherCard extends HTMLElement {
   _num(v, d = 0) { return num(v, this._lang, d); }
 
   // today the same number as the sensor "expected today" or "forecast today", so the card does not show a third one;
-  // the running weather forecast only until the morning forecast or the expected curve exists
+  // the running weather forecast only until the day-ahead forecast or the expected curve exists
   _wh(pv, isToday) {
     if (!isToday) return pv.wh;
-    const v = this._config.pv_today === "forecast" ? pv.morning_wh : pv.expected_wh;
+    const v = this._config.pv_today === "forecast" ? pv.day_ahead_wh : pv.expected_wh;
     return v == null ? pv.wh : v;
   }
 

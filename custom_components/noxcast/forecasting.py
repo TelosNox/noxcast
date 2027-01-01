@@ -2,22 +2,23 @@
 
 Pure functions, no Home Assistant imports. The coordinator fetches the weather, today's measurements and
 the recent load, reads the current states (batteries, running consumers), calls these and publishes the
-result. What one update hands to the next (today's hours, the morning fix, held values) is a `Today`.
+result. What one update hands to the next (today's hours, held values, a forecast fixed today) is a `Today`.
 """
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, tzinfo
+from datetime import date, datetime, tzinfo
 
 from . import band as bd
 from . import battery as bt
 from . import curtailment as ct
 from . import load as lf
 from . import plan as pl
-from .explain import hour_steps
-from .const import MORNING_HOUR, TOTAL, Series
+from .archive import Day
+from .explain import LIMIT_TOLERANCE_WH, archived_steps, hour_steps, packed, unpacked
+from .const import TOTAL, Series
 from .effects import day_effects, unshaded
 from .intraday import Partial, clearness_shift, expected_hours, held_forecast
 from .learning import ArrayConfig, ConsumerConfig, counted_sum, highest, scaled_sum
@@ -34,8 +35,11 @@ class NoxcastData:
     """Hourly Wh per array (subentry_id) and as total (key TOTAL)."""
 
     forecast: dict[str | None, Series] = field(default_factory=dict)   # weather forecast, 3 days
-    morning: dict[str | None, Series] = field(default_factory=dict)    # today, fixed in the morning
-    morning_steps: dict[str, dict[float, dict]] = field(default_factory=dict)  # how each morning hour came about
+    # today as forecast the day before (see Fixed): what the day is measured against, unchanged all day
+    day_ahead: dict[str | None, Series] = field(default_factory=dict)
+    day_ahead_steps: dict[str, dict[float, dict]] = field(default_factory=dict)  # how each of its hours came about
+    fixed: dict[str, datetime | None] = field(default_factory=dict)  # per array when that forecast was made
+    first: set[str] = field(default_factory=set)   # arrays without one from the day before: their first of today
     expected: dict[str | None, Series] = field(default_factory=dict)   # today: actual + corrected rest
     clear: dict[str | None, Series] = field(default_factory=dict)      # clear-sky output over the horizon
     # the same without the learned shade: the top of the card's and the overview's charts, above forecast plus shade
@@ -43,8 +47,6 @@ class NoxcastData:
     held: dict[str, Series] = field(default_factory=dict)  # today: latest forecast, held once the hour began
     correction: dict[str, float | None] = field(default_factory=dict)              # intraday clearness shift
     effects: dict[str, dict] = field(default_factory=dict)        # today per array: loss, gain (Wh/h), periods
-    morning_fixed: datetime | None = None
-    morning_late: dict[str, datetime] = field(default_factory=dict)       # arrays fixed later (added that day)
     updated: datetime | None = None
     day_start: float | None = None            # local midnight of the day these values were computed for
     weather_fetched: datetime | None = None                                # last successful Open-Meteo answer
@@ -68,11 +70,11 @@ class NoxcastData:
     # fixed limits shared by several arrays: (arrays, W) or (arrays, W, shares), their sum capped last
     # (curtailment.cap_group)
     caps: list[tuple] = field(default_factory=list)
-    # forecast, morning and expected before the cap, by the same keys (arrays and TOTAL); empty without limits
+    # forecast, day_ahead and expected before the cap, by the same keys (arrays and TOTAL); empty without limits
     uncapped: dict[str, dict[str | None, Series]] = field(default_factory=dict)
     # per limited array: hour start -> clear-sky power at the sub-steps, the shape the cap follows
     profiles: dict[str, dict[float, list[float]]] = field(default_factory=dict, repr=False)
-    # forecast, morning and expected in 15-minute steps (Wh per step), by the same keys; see quarter_hours
+    # forecast, day_ahead and expected in 15-minute steps (Wh per step), by the same keys; see quarter_hours
     quarters: dict[str, dict[str | None, Series]] = field(default_factory=dict, repr=False)
 
     @property
@@ -89,12 +91,24 @@ class NoxcastData:
         return self.forecast.get(TOTAL, {})
 
     def fixed_at(self, sub_id: str | None) -> datetime | None:
-        """When the morning values of an array were fixed; for the total the last of its arrays."""
-        if self.morning_fixed is None:
-            return None
+        """When today's fixed forecast of an array was made; for the total the last of its arrays."""
         if sub_id is TOTAL:
-            return max([self.morning_fixed, *self.morning_late.values()])
-        return self.morning_late.get(sub_id, self.morning_fixed)
+            return max((at for at in self.fixed.values() if at), default=None)
+        return self.fixed.get(sub_id)
+
+
+@dataclass
+class Fixed:
+    """An array's forecast for today that stays the same all day, so the day is measured against one value.
+
+    It is the last forecast made the day before (day_ahead_of): what "tomorrow" showed last, and what the day is
+    compared with once it is past. An array without one (just added, a new installation, no update the day before)
+    keeps its first forecast of today."""
+
+    at: datetime | None                 # when it was made
+    raw: Series                         # before fixed limits
+    steps: dict[float, dict]            # explain.hour_steps, before fixed limits too
+    hours: Series | None = None         # as published, after fixed limits; None until the first cap
 
 
 @dataclass
@@ -102,11 +116,49 @@ class Today:
     """Carried from one update to the next (and stored): per array Wh per hour start."""
 
     hours: dict[str, Series] = field(default_factory=dict)     # forecast since midnight, past hours kept
-    morning: dict[str, Series] = field(default_factory=dict)   # today's forecast as fixed in the morning
-    morning_fixed: datetime | None = None
     held: dict[str, Series] = field(default_factory=dict)      # see intraday.held_forecast
-    morning_steps: dict[str, dict[float, dict]] = field(default_factory=dict)  # explain.hour_steps of the morning fix
-    morning_late: dict[str, datetime] = field(default_factory=dict)   # arrays fixed after morning_fixed
+    first: dict[str, Fixed] = field(default_factory=dict)      # arrays without a forecast from the day before
+    day: date | None = None                                    # the local day `first` belongs to
+
+
+def day_ahead_of(day: Day | None, arrays, a: float, b: float) -> dict[str, Fixed]:
+    """The forecast for the day [a, b) as it was made the day before, from the archive, for the arrays that have one.
+
+    The archive holds the published values and the steps before the cap. Where a fixed limit took something, the
+    result of the steps is the value before it."""
+    out = {}
+    for sid in arrays if day else ():
+        hours = [h for h in day.hours if a <= h.ts < b and sid in h.forecast]
+        if not hours:
+            continue
+        steps = archived_steps(hours, sid)
+        published = {h.ts: float(h.forecast[sid]) for h in hours}
+        raw = {t: steps[t]["result"] if t in steps and steps[t]["result"] > v + LIMIT_TOLERANCE_WH else v
+               for t, v in published.items()}
+        out[sid] = Fixed(datetime.fromisoformat(day.issued) if day.issued else None, raw, steps, published)
+    return out
+
+
+def first_to_store(today: Today) -> dict:
+    """Today.first as plain JSON values."""
+    def series(hours: Series) -> dict[str, float]:
+        return {str(t): v for t, v in hours.items()}
+    return {"day": today.day.isoformat() if today.day else None, "arrays": {
+        sid: {"at": f.at.isoformat() if f.at else None, "raw": series(f.raw), "hours": series(f.hours or f.raw),
+              "steps": {str(t): packed(st) for t, st in f.steps.items()}} for sid, f in today.first.items()}}
+
+
+def first_from_store(stored: dict, arrays) -> tuple[date | None, dict[str, Fixed]]:
+    """(Today.day, Today.first) from their stored form, for the arrays that still exist."""
+    if not stored.get("day"):
+        return None, {}
+
+    def series(hours: dict) -> Series:
+        return {float(t): float(v) for t, v in hours.items()}
+    return date.fromisoformat(stored["day"]), {
+        sid: Fixed(datetime.fromisoformat(f["at"]) if f.get("at") else None, series(f["raw"]),
+                   {float(t): unpacked(v) for t, v in f["steps"].items()}, series(f["hours"]))
+        for sid, f in stored["arrays"].items() if sid in arrays}
 
 
 def today_actual(arrays: dict[str, ArrayConfig], hourly: dict[str, dict[float, float | None]],
@@ -175,8 +227,8 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
        running: dict[str, tuple[float, float, float]], now: datetime, local_now: datetime, day_start: float,
        day_end: float, curtailed: set[float] | frozenset[float] = frozenset(), inst: Installation | None = None,
        limited: dict[str, set[float]] | None = None, full: dict[str, set[float]] | None = None,
-       lead: list[WeatherHour] = (), counted: tuple | None = None) -> tuple[NoxcastData, Today, dict[str, dict[str, Series]]]:
-    """PV forecast per array and in total: weather forecast, morning fix, clear sky, today's expected hours.
+       lead: list[WeatherHour] = (), counted: tuple | None = None, day_ahead: dict[str, Fixed] | None = None) -> tuple[NoxcastData, Today, dict[str, dict[str, Series]]]:
+    """PV forecast per array and in total: weather forecast, today's fixed forecast, clear sky, today's expected hours.
 
     weather: hours from local midnight to the horizon; models: each weather model on its own (for the
     archive); now: UTC, local_now: the same in the local time zone; curtailed: today's hour starts with possibly
@@ -186,15 +238,15 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
     battery full that may curtail it, treated the same; lead: the weather source's hours before local midnight,
     whose snow may still lie (model.snow_cover); counted: actual and running from every sensor that has values
     (today_actual without complete), for what is shown and for the past hours of the expectation; None if the
-    statistics could not be read. Returns (data, the new Today, the forecast per model and array).
+    statistics could not be read; day_ahead: today's forecast from the day before (day_ahead_of).
+    Returns (data, the new Today, the forecast per model and array).
 
     Everything up to the published values works on the uncapped forecast, so the intraday correction and the
     band vary the clouds; the cap comes last (curtailment.cap_group) and the uncapped values stay in data.uncapped.
     """
     ts_now = now.timestamp()
     result = NoxcastData(day_start=day_start, lead=list(lead))
-    today = Today(dict(before.hours), dict(before.morning), before.morning_fixed, dict(before.held),
-                  dict(before.morning_steps), dict(before.morning_late))
+    today = Today(dict(before.hours), dict(before.held), day=local_now.date())
     alt: dict[str, dict[str, Series]] = {m: {} for m in models}
     capped_shapes: dict[str, dict[str, dict[float, list[float]]]] = {}
     for sub_id, arr in arrays.items():
@@ -210,27 +262,21 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
             ahead = [w for w in (*lead, *weather) if hours and w.start < hours[0].start]
             alt[m][sub_id] = snowed(site, arr.geometry, la, hours, forecast(site, arr.geometry, la, hours), ahead)
 
-    # today's forecast is fixed in the morning; before that it follows the weather source
-    if today.morning_fixed is None or today.morning_fixed.astimezone(local_now.tzinfo).date() != local_now.date():
-        today.morning_fixed = None
-        today.morning = {}
-        today.morning_steps = {}
-        today.morning_late = {}
-    if today.morning_fixed is None and local_now.hour >= MORNING_HOUR:
-        today.morning_fixed = now
-    if today.morning_fixed is not None:
-        # an array added after the fix gets fixed at its first update instead of following the weather all day
-        new = [sid for sid in arrays if sid not in today.morning]
-        # with the same weather and model as the fixed values, so the day view explains exactly them
-        day_weather = [w for w in weather if w.start < day_end]
-        for sid in new:
-            today.morning[sid] = {t: v for t, v in result.forecast[sid].items() if t < day_end}
-            today.morning_steps[sid] = hour_steps(site, arrays[sid].geometry, learned.get(sid, LearnedArray()),
-                                                  day_weather, list(lead))
-            if today.morning_fixed != now:
-                today.morning_late[sid] = now
-    result.morning_fixed, result.morning_steps = today.morning_fixed, today.morning_steps
-    result.morning_late = today.morning_late
+    # today's forecast no longer changes (see Fixed): what newer weather and the measurements say is the expectation
+    first = before.first if before.day == today.day else {}
+    fixed: dict[str, Fixed] = {}
+    for sub_id, arr in arrays.items():
+        if sub_id in (day_ahead or {}):
+            fixed[sub_id] = day_ahead[sub_id]
+            continue
+        # the steps with the same weather and model as the values, so the day view explains exactly them
+        fixed[sub_id] = today.first[sub_id] = first.get(sub_id) or Fixed(
+            now, {t: v for t, v in result.forecast[sub_id].items() if day_start <= t < day_end},
+            hour_steps(site, arr.geometry, learned.get(sub_id, LearnedArray()),
+                       [w for w in weather if w.start < day_end], list(lead)))
+    result.day_ahead_steps = {sid: f.steps for sid, f in fixed.items()}
+    result.fixed = {sid: f.at for sid, f in fixed.items()}
+    result.first = set(today.first)
 
     result.actual, result.weather = actual, weather
     result.running = {sid: r for sid, r in running.items() if sid in arrays}
@@ -246,7 +292,7 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
     for sub_id, arr in arrays.items():
         la = learned.get(sub_id, LearnedArray())
         day = {t: v for t, v in result.forecast[sub_id].items() if t < day_end}
-        result.morning[sub_id] = today.morning.get(sub_id) or day
+        result.day_ahead[sub_id] = fixed[sub_id].raw
         result.clear[sub_id] = forecast(site, arr.geometry, la, clear_weather)
         result.clear_free[sub_id] = forecast(site, arr.geometry, unshaded(la), clear_weather)
         clear = {t: v for t, v in result.clear[sub_id].items() if t < day_end}
@@ -262,7 +308,7 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
         result.correction[sub_id] = None if shift is None else round(shift, 3)
         result.expected[sub_id] = expected_hours(day, seen.get(sub_id, {}), clear, ts_now, shift, known)
         corrected = {t: v for t, v in result.expected[sub_id].items() if t > ts_now}
-        today.held[sub_id] = held_forecast(before.held.get(sub_id) or result.morning[sub_id], corrected, ts_now,
+        today.held[sub_id] = held_forecast(before.held.get(sub_id) or result.day_ahead[sub_id], corrected, ts_now,
                                            day_start)
         result.held[sub_id] = today.held[sub_id]
         # hours without a complete measurement say nothing about the weather, so nothing about the size of the effects
@@ -282,14 +328,19 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
 
     if inst is not None:
         capped_shapes = _cap(result, alt, profile, arrays, inst, seen, ts_now)
-    for name in ("forecast", "morning", "expected"):
+    # published as capped back then: what was learned since must not move a fixed value
+    for sub_id, f in fixed.items():
+        if f.hours is None:
+            f.hours = result.day_ahead[sub_id]
+        result.day_ahead[sub_id] = f.hours
+    for name in ("forecast", "day_ahead", "expected"):
         series = getattr(result, name)
         capped = capped_shapes.get(name, {})
         result.quarters[name] = {
             sid: quarter_hours(series[sid], lambda t, sid=sid, capped=capped: (
                 capped.get(sid, {}).get(t) or profile(sid, t)))
             for sid in arrays if sid in series}
-    for series in (result.forecast, result.morning, result.expected, result.clear, result.clear_free, *result.uncapped.values(),
+    for series in (result.forecast, result.day_ahead, result.expected, result.clear, result.clear_free, *result.uncapped.values(),
                    *result.quarters.values()):
         series[TOTAL] = _total(series)
     return result, today, alt
@@ -350,7 +401,7 @@ def _cap(result: NoxcastData, alt: dict[str, dict[str, Series]], clear: Callable
     without a battery holding several arrays), keeping the uncapped ones (see pv).
 
     Measured hours stay as measured. Held values are capped too: they are forecasts of hours that have begun.
-    clear(array, hour start): its clear-sky power at the hour's sub-steps. Returns per series (forecast, morning,
+    clear(array, hour start): its clear-sky power at the hour's sub-steps. Returns per series (forecast, day_ahead,
     expected) and array the capped power at the sub-steps of each hour the cap changed or that stays as measured,
     the shape of its 15-minute steps.
     """
@@ -361,7 +412,7 @@ def _cap(result: NoxcastData, alt: dict[str, dict[str, Series]], clear: Callable
         return steps
     result.limits, result.caps = limits, caps
     result.uncapped = {name: {sid: dict(getattr(result, name)[sid]) for sid in arrays}
-                       for name in ("forecast", "morning", "expected")}
+                       for name in ("forecast", "day_ahead", "expected")}
     capped = sorted(result.capped)
 
     def profile(sid: str, t: float) -> list[float]:
@@ -399,7 +450,7 @@ def _cap(result: NoxcastData, alt: dict[str, dict[str, Series]], clear: Callable
                     shapes.setdefault(sid, {})[t] = measured(sid, t, hour)
 
     apply(result.forecast, name="forecast")
-    apply(result.morning, name="morning")
+    apply(result.day_ahead, name="day_ahead")
     apply(result.held)
     apply(result.expected, lambda sid, t: t + 3600 <= now and t in actual.get(sid, {}), name="expected")
     for hours in alt.values():

@@ -9,6 +9,7 @@ fc = load("forecasting")
 ct = load("curtailment")
 inst = load("installation")
 archive = load("archive")
+explain = load("explain")
 bd = load("band")
 ln = load("learning")
 btest = load("backtest")
@@ -87,10 +88,29 @@ def test_forecast_is_capped_last_and_keeps_the_uncapped_values():
     assert capped.forecast["b"] == plain.forecast["b"]                  # an array without limit stays as it is
     assert capped.forecast[None] == {t: capped.forecast["a"][t] + capped.forecast["b"][t] for t in capped.forecast["a"]}
     assert capped.uncapped["forecast"][None] == plain.forecast[None]
-    for name in ("morning", "expected", "held"):
+    for name in ("day_ahead", "expected", "held"):
         assert max(getattr(capped, name)["a"].values()) <= 400 + 1e-9
     # the clear-sky output stays the uncapped upper bound
     assert capped.clear["a"] == plain.clear["a"]
+
+
+def test_a_day_ahead_forecast_stays_as_it_was_capped_back_then():
+    """A learning run in the night changes the shape the cap follows; the fixed value must not move with it."""
+    evening, _, _ = run(0, LIMITED)
+    steps = {t: explain.packed(s) for t, s in evening.day_ahead_steps["a"].items()}
+    stored = {"issued": None, "hours": {str(int(t)): {"forecast": {"a": round(v, 1)}, **({"steps": {"a": steps[t]}} if t in steps else {})}
+                                        for t, v in evening.day_ahead["a"].items()}}
+    day = archive.day({"d": stored}, "d")
+    fixed = fc.day_ahead_of(day, ("a",), DAY_START, DAY_END)
+    at = datetime.fromtimestamp(DAY_START, timezone.utc) + timedelta(hours=10)
+    learned = {"a": model.LearnedArray(efficiency=0.5)}
+    later, _, _ = fc.pv(SITE, ARRAYS, learned, weather(), {}, fc.Today(), {}, {}, at, at, DAY_START, DAY_END,
+                        inst=LIMITED, day_ahead=fixed)
+    assert later.day_ahead["a"] == {h.ts: h.forecast["a"] for h in day.hours}
+    top = max(later.day_ahead["a"].values())
+    # the steps lead to the value before the cap, from which the limit's share is shown
+    assert top <= 400.1 < max(later.uncapped["day_ahead"]["a"].values())
+    assert later.fixed_at("a") is None and "a" not in later.first
 
 
 def test_measured_hours_stay_measured_and_hours_at_the_limit_only_raise_the_correction():
@@ -567,7 +587,7 @@ def test_a_limit_shared_by_several_arrays_caps_their_forecast_together():
     capped, _, _ = run(10, SHARED_INST)
     assert capped.limits == {} and capped.caps == [(("a", "b"), 900.0)] and capped.capped == {"a", "b"}
     assert max(plain.forecast[None].values()) > 900
-    for name in ("forecast", "morning", "expected"):
+    for name in ("forecast", "day_ahead", "expected"):
         series = getattr(capped, name)
         assert max(series[None].values()) <= 900 + 1e-6
         assert capped.uncapped[name][None] == getattr(plain, name)[None]
@@ -797,7 +817,7 @@ def test_another_battery_without_a_known_charge_power_leaves_the_hour_out():
 def test_quarter_hours_of_a_capped_hour_stay_under_the_limit():
     for installation, members, limit in ((LIMITED, ("a",), 400.0), (SHARED_INST, ("a", "b"), 900.0)):
         capped, _, _ = run(10, installation)
-        for name in ("forecast", "morning", "expected"):
+        for name in ("forecast", "day_ahead", "expected"):
             quarters = capped.quarters[name]
             for t, wh in getattr(capped, name)["a"].items():
                 assert abs(sum(quarters["a"][t + i * 900] for i in range(4)) - wh) < 1e-6

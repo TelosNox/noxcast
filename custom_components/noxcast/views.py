@@ -167,7 +167,7 @@ def unmeasured(sub_id: str, arr, data) -> bool:
     if data.updated is None or data.day_start is None or not data.readable:
         return False
     until = data.updated.timestamp() - STATISTICS_DELAY_S
-    ended = {t: v for t, v in data.morning.get(sub_id, {}).items() if t >= data.day_start and t + 3600 <= until}
+    ended = {t: v for t, v in data.day_ahead.get(sub_id, {}).items() if t >= data.day_start and t + 3600 <= until}
     have = data.actual.get(sub_id, {})
     gap = sum(v for t, v in ended.items() if t not in have and v >= GAP_DIM * arr.geometry.peak_w)
     return gap > max(GAP_SHARE * sum(ended.values()), GAP_MIN_H * arr.geometry.peak_w)
@@ -175,7 +175,7 @@ def unmeasured(sub_id: str, arr, data) -> bool:
 
 def today_arrays(arrays: dict, data, tomorrow_start: float, tomorrow_end: float,
                  day_start: float | None = None) -> list[dict]:
-    """Per array: expected, held and morning forecast per hour, effects, tomorrow, and the energy measured so far.
+    """Per array: expected, held and day-ahead forecast per hour, effects, tomorrow, and the energy measured so far.
 
     day_start: the day the card shows; data computed for another day (an entry whose midnight run has not
     finished yet) has no measured energy for it (None)."""
@@ -188,7 +188,7 @@ def today_arrays(arrays: dict, data, tomorrow_start: float, tomorrow_end: float,
         out.append({
             "id": sub_id, "name": arr.name, "peak_w": arr.geometry.peak_w,
             "expected": series(data.expected.get(sub_id, {})),
-            "morning": series(data.morning.get(sub_id, {})),
+            "day_ahead": series(data.day_ahead.get(sub_id, {})),
             "forecast": series(data.held.get(sub_id, {})),
             "tomorrow": series(tomorrow),
             # clear-sky output without the learned shade, until the end of the card's day: the chart's scale and
@@ -271,7 +271,7 @@ def day_totals(data, days: int, today: date, day_start: Callable[[date], float])
 
     Today counts its forecast too (past hours as they were forecast), not the expected curve, so the days
     stay comparable. A day needs almost all of its hours, so a horizon cut off mid-day does not show as a bad day.
-    Today also carries the energy of the expected curve (actual + corrected rest) and of the morning forecast, the
+    Today also carries the energy of the expected curve (actual + corrected rest) and of the day-ahead forecast, the
     two numbers the sensors and the day card show for today, under the same rule of almost all hours; None on later
     days or before they exist. The weather card shows one of them for today, so its bar there is not strictly
     comparable with the other days.
@@ -296,7 +296,7 @@ def day_totals(data, days: int, today: date, day_start: Callable[[date], float])
                     "clear_free_wh": round(free) or None,
                     "p10": round(p[0] * 1000) if p else None, "p90": round(p[1] * 1000) if p else None,
                     "expected_wh": energy(data.expected.get(TOTAL, {}), a, b) if offset == 0 else None,
-                    "morning_wh": energy(data.morning.get(TOTAL, {}), a, b) if offset == 0 else None})
+                    "day_ahead_wh": energy(data.day_ahead.get(TOTAL, {}), a, b) if offset == 0 else None})
     return out
 
 
@@ -624,9 +624,9 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
     coming days come from the current data; today's past hours fall back to the archived weather, since a
     weather source may no longer report them.
 
-    The steps explain the forecast the day is measured against, "steps_from" says which: "morning" (today,
-    stored at the morning fix), "day_ahead" (a past day, stored in the archive), "current" (a coming day,
-    or today before the morning fix: the current weather) or "replay" (a past day archived without steps:
+    The steps explain the forecast the day is measured against, "day_ahead"; "steps_from" says which it is:
+    "day_ahead" (made the day before, today and past days), "first" (today without one: the array's first forecast
+    of the day), "current" (a coming day: the current weather) or "replay" (a past day archived without steps:
     its weather replayed with the current learned model, which may differ from the forecast then).
     """
     current = data is not None and b > now                 # today and the coming days
@@ -640,16 +640,20 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
     live = explain.replay(site, {sid: arr.geometry for sid, arr in arrays.items()}, learned, hours, before)
     out = []
     for sid, arr in arrays.items():
-        stored = {h.ts: explain.unpacked(h.steps[sid]) for h in arch if len(h.steps.get(sid) or ()) in (len(explain.STEPS), len(explain.STEPS) + 1)}
-        if current and a <= now < b and data.morning_steps.get(sid):
-            steps, source = data.morning_steps[sid], "morning"
+        stored = explain.archived_steps(arch, sid)
+        today = current and a <= now < b
+        # empty while the data still belong to the day before (the midnight update has not finished)
+        fixed = {t: v for t, v in data.day_ahead.get(sid, {}).items() if a <= t < b} if today else {}
+        if fixed and data.day_ahead_steps.get(sid):
+            steps, source = data.day_ahead_steps[sid], "first" if sid in data.first else "day_ahead"
         elif not current and stored:
             steps, source = stored, "day_ahead"
         else:
             steps, source = live[sid], "current" if current else "replay"
         # the forecast these steps explain, where a fixed limit capped it after the steps
-        if source == "morning" and sid in data.capped:
-            steps = explain.with_limit(steps, data.morning.get(sid, {}))
+        if fixed:
+            if sid in data.capped:
+                steps = explain.with_limit(steps, fixed)
         elif source == "current" and sid in data.capped:
             steps = explain.with_limit(steps, data.forecast.get(sid, {}))
         elif source == "day_ahead" and (limit := getattr(arr, "limit_w", None)) is not None:
@@ -672,12 +676,11 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
             # why the actual value differs from the forecast the steps add up to (explain.deviation)
             parts = explain.deviation(arch, sid, {t: s["result"] for t, s in steps.items()})
             entry["deviation"] = {str(int(t)): p for t, p in sorted(parts.items()) if a <= t < b}
-        entry["day_ahead"] = columns(((h.ts, h.forecast[sid]) for h in arch if sid in h.forecast), "wh")
+        entry["day_ahead"] = series(fixed or {h.ts: h.forecast[sid] for h in arch if sid in h.forecast})
         entry["actual"] = columns(((h.ts, h.actual[sid]) for h in arch if sid in (h.actual or {})), "wh")
         if current:
             entry["forecast"] = series(data.forecast.get(sid, {}), a, b)
-            if a <= now < b:
-                entry["morning"] = series(data.morning.get(sid, {}), a, b)
+            if today:
                 entry["held"] = series(data.held.get(sid, {}), a, b)
                 entry["expected"] = series(data.expected.get(sid, {}), a, b)
                 # only hours all sensors of the array have; "counted" takes the sensors that have a value
@@ -726,21 +729,21 @@ def _total(per_array: dict[str, Series], ids: list[str]) -> Series:
 
 
 def overview_today(arrays: dict, data, a: float, b: float) -> dict:
-    """Today's total per hour in [a, b): latest forecast (held once the hour began), the morning forecast, expected
+    """Today's total per hour in [a, b): latest forecast (held once the hour began), the day-ahead forecast, expected
     (actual + corrected rest), measured, clear sky without shade and the P10 / P90 band; None where a series has no value for the hour.
 
     actual is what the sensors with a value measured, never a forecast: a failed sensor adds nothing. The hour is judged
-    by judged / judged_forecast, measurement and morning forecast of only the arrays measured completely, so an
+    by judged / judged_forecast, measurement and day-ahead forecast of only the arrays measured completely, so an
     outage does not read as a dull day."""
     ids = list(arrays)
-    held, morning = _total(data.held, ids), _total(data.morning, ids)
+    held, day_ahead = _total(data.held, ids), _total(data.day_ahead, ids)
     actual: Series = {}
     judged: dict[float, tuple[float, float]] = {}
     for sid in ids:
         for t, v in data.counted.get(sid, {}).items():
             actual[t] = actual.get(t, 0.0) + v
         for t, v in data.actual.get(sid, {}).items():
-            if (fixed := data.morning.get(sid, {}).get(t)) is not None:
+            if (fixed := data.day_ahead.get(sid, {}).get(t)) is not None:
                 act, fore = judged.get(t, (0.0, 0.0))
                 judged[t] = (act + v, fore + fixed)
     expected, clear = data.expected.get(TOTAL, {}), data.clear_free.get(TOTAL, {})
@@ -749,10 +752,10 @@ def overview_today(arrays: dict, data, a: float, b: float) -> dict:
     def r(v):
         return None if v is None else round(v, 1)
     hours = sorted(t for t in set(held) | set(expected) if a <= t < b)
-    return columns(((t, r(held.get(t)), r(morning.get(t)), r(expected.get(t)), r(actual.get(t)), r(clear.get(t)),
+    return columns(((t, r(held.get(t)), r(day_ahead.get(t)), r(expected.get(t)), r(actual.get(t)), r(clear.get(t)),
                      r(band[t][0]) if t in band else None, r(band[t][1]) if t in band else None,
                      *(map(r, judged[t]) if t in judged else (None, None))) for t in hours),
-                   "forecast", "morning", "expected", "actual", "clear", "p10", "p90", "judged", "judged_forecast")
+                   "forecast", "day_ahead", "expected", "actual", "clear", "p10", "p90", "judged", "judged_forecast")
 
 
 def overview_running(data) -> dict | None:
@@ -825,8 +828,10 @@ def overview_entry(arrays: dict, data, consumers: dict, days: int, today: date, 
     """
     a, b = day_start(today), day_start(today + timedelta(days=1))
     out: dict[str, Any] = {"today": overview_today(arrays, data, a, b) if data is not None else None,
-                           "day_end": b, "days": [], "battery": None, "load": None, "running": None, "unmeasured": []}
+                           "day_end": b, "days": [], "battery": None, "load": None, "running": None, "unmeasured": [], "first": False}
     if data is not None:
+        # an array without a forecast from the day before: its first one of today is no day-ahead forecast
+        out["first"] = bool(data.first)
         # data of another day (its midnight run has not finished yet) has nothing measured today
         if data.day_start == a:
             out["running"] = overview_running(data)

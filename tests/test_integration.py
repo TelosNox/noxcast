@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import json
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -447,6 +448,56 @@ async def test_stored_weather_stands_in_when_open_meteo_fails(hass: HomeAssistan
     assert coordinator.last_update_success and coordinator.data.weather_fetched == fetched
     stored = coordinator._store_data()["weather"]
     assert stored and len(stored["mean"]) == len(weather)
+
+
+async def test_forecast_today_is_the_last_forecast_tomorrow_all_day(hass: HomeAssistant, freezer) -> None:
+    """Newer weather, a restart and a damaged archive day at any time of the day change nothing or stop nothing."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    site = solar.Site(hass.config.latitude, hass.config.longitude, float(hass.config.elevation or 0))
+    day = dt_util.start_of_local_day(date(2026, 6, 22))
+    freezer.move_to(day - timedelta(minutes=30))
+    clear = _clear_hours(site, (day - timedelta(days=1)).timestamp(), 96)
+    fetch = AsyncMock(return_value=([replace(w, ghi=w.ghi * 0.8) for w in clear], {}))
+    entry = MockConfigEntry(domain=DOMAIN, version=1, minor_version=3, unique_id=DOMAIN, title="Noxcast",
+                            data={"soc_full_pct": 95}, subentries_data=[config_entries.ConfigSubentryData(
+                                data=ARRAY, subentry_type="array", title="Roof", unique_id=None)])
+    entry.add_to_hass(hass)
+
+    def states() -> list[tuple[str, dict, str]]:
+        reg = er.async_get(hass)
+        found = [hass.states.get(e.entity_id) for e in er.async_entries_for_config_entry(reg, entry.entry_id)
+                 if e.unique_id.endswith("_energy_today")]
+        return sorted((s.state, s.attributes["hourly"], s.attributes["fixed_at"]) for s in found)
+
+    with patch("custom_components.noxcast.coordinator.async_open_meteo", fetch):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        c = entry.runtime_data
+        sid = next(iter(c.arrays))
+        evening = {t: v for t, v in c.data.forecast[sid].items() if t >= day.timestamp() and t < day.timestamp() + 86400}
+        assert c.data.first == {sid}                                  # the installation day has no forecast from before
+        fetch.return_value = ([replace(w, ghi=w.ghi * 0.4) for w in clear], {})
+        seen = []
+        for hours in (0, 3, 6, 14):
+            freezer.move_to(day + timedelta(hours=hours, seconds=1))
+            await c.async_refresh()
+            await hass.async_block_till_done()
+            assert c.data.first == set() and c.data.day_ahead[sid] == pytest.approx(evening, abs=0.06)
+            assert sum(c.data.expected[sid].values()) < 0.8 * sum(evening.values())
+            seen.append(states())
+        assert len(seen[0]) == 2 and all(s == seen[0] for s in seen)
+        assert all(at == dt_util.as_utc(day - timedelta(minutes=30)).isoformat() for _, _, at in seen[0])
+        # a restart takes it from the archive again; nothing of it is stored twice
+        assert c._store_data()["first"]["arrays"] == {}
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        c = entry.runtime_data
+        assert states() == seen[0]
+        # a damaged day does not stop the forecast: its arrays keep the next one
+        c.forecast_archive = {**c.forecast_archive, day.date().isoformat(): {"issued": "x", "hours": {"1": None}}}
+        await c.async_refresh()
+        assert c.last_update_success and c.data.first == {sid}
 
 
 async def test_array_with_further_orientations(hass: HomeAssistant) -> None:

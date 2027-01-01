@@ -93,7 +93,7 @@ A day card with power now and the course of the day, and a weather card with the
 | Part | What you get |
 |---|---|
 | PV forecast | Per array and in total: today, tomorrow, day after (up to 7 days), hourly and in 15-minute steps, with a P10–P90 band; offered as solar forecast in the energy dashboard, past days included |
-| Today | Forecast fixed at 06:00, expected day (measured + corrected rest), remaining energy |
+| Today | Forecast from the evening before, expected day (measured + corrected rest), remaining energy |
 | Learning | Efficiency, shading map, horizon line, reflection, direction factor, sky view, temperature loss |
 | Weather | Open-Meteo, also as a weather entity for the dashboard |
 | Accuracy | Day-ahead archive: forecast against actual, split into weather error and model error; nightly backtest |
@@ -514,7 +514,7 @@ Each browser remembers the switch, and a link from the overview into one of thos
 |---|---|
 | Overview | The start: today expected, so far against its forecast, rest of today and PV power now with the day's course; for flexible consumers whether to start now and the best windows; the battery's state of charge, full and empty times and lost surplus; the next days with range and clear sky (without shade); yesterday's forecast against actual and the error of the last 14 days; a status line with the last learning run, sensors that report no values and the installed version. Each part links to the tab that explains it |
 | Learned | A learning status (last and next run, what each array has reached and what is still missing until its values are reliable, and at the end of the page a button for a manual learning run for administrators); what the last nightly learning run changed per array; per array the learned shade, reflection and direction maps over sun azimuth × elevation, with layers for how sure each cell is and how it changed in the last run, with the sun paths of the year, a date slider, values per cell, a month × hour grid, key figures (efficiency, sky view, temperature coefficient, coverage), how snow lay on it where learned, and a plausibility check of tilt and azimuth |
-| Day | One day (up to 400 days back, 2 ahead): the arrays stacked, forecast vs expectation vs actual, P10–P90, hourly weather, shade and reflection periods; under *Groups* a chart per array with hour axis and scale, measured part strong, forecast part faint, the 6 am or day-ahead forecast dashed, and its actual value so far today; all arrays side by side on one scale, or one chosen array large with its own scale and its shade and reflection periods (the choice also sets the waterfall); for the whole day or a chosen hour, per array or all together, a waterfall from clear sky through clouds, shade, reflection, heat and, where learned, snow to the forecast and the actual value, and for past days why the actual value differed, in parts that add up: weather measured by satellite, shade missed, limited hours and the model (hours without satellite values stay not split); how the day's expectation developed hour by hour; where the energy went (PV, battery, grid, house) |
+| Day | One day (up to 400 days back, 2 ahead): the arrays stacked, forecast vs expectation vs actual, P10–P90, hourly weather, shade and reflection periods; under *Groups* a chart per array with hour axis and scale, measured part strong, forecast part faint, the day-ahead forecast dashed, and its actual value so far today; all arrays side by side on one scale, or one chosen array large with its own scale and its shade and reflection periods (the choice also sets the waterfall); for the whole day or a chosen hour, per array or all together, a waterfall from clear sky through clouds, shade, reflection, heat and, where learned, snow to the forecast and the actual value, and for past days why the actual value differed, in parts that add up: weather measured by satellite, shade missed, limited hours and the model (hours without satellite values stay not split); how the day's expectation developed hour by hour; where the energy went (PV, battery, grid, house) |
 | Forecast accuracy | Day-ahead forecasts against actual over 14 / 30 / 90 days: error, bias, the error without days with snow or an outage and without hours with a full battery (marked in the chart), calendar, by weather class, each weather model against the mean; with the satellite filter the split into weather part and model part; how often the actual value fell below, inside or above the published P10–P90 range, per weather class, for whole days and single hours; a nightly backtest: today's model on past days, and on days it did not learn from; on request a comparison of every weather model and pair over the past year, with a recommendation |
 | Load | Rest of today and tomorrow by part (base load, each consumer), learned profiles, backtest, suggested recurring devices |
 | Battery & surplus | Simulation until tomorrow's charge start, with several systems also per system, what-if with more capacity or an extra consumer, the capacity and round trip each battery shows, last 30 days |
@@ -548,7 +548,7 @@ display.
   bands in the battery strip (grid charging blue, discharge pause hatched), the level with plan as the line and the
   one without dotted where it differs, in the tooltip the window, the grid charging and both levels. Below the chart:
   where the plan comes from and its windows still to come, or why the forecast is without it.
-- **Numbers of the day** below the chart: actual, expected, the morning forecast, shade loss and
+- **Numbers of the day** below the chart: actual, expected, the day-ahead forecast, shade loss and
   tomorrow's forecast.
 
 | Option | Default | |
@@ -600,7 +600,7 @@ from Noxcast's own weather – the same that drives the forecast.
 
 | Entity | Total | Array | Notes |
 |---|---|---|---|
-| Forecast today | ✓ | ✓ | Fixed at 06:00 |
+| Forecast today | ✓ | ✓ | From the evening before, the same all day; for planning on the day use *Expected today* |
 | Expected today | ✓ | ✓ | Measured hours + corrected rest |
 | Expected remaining today | ✓ | ✓ | Rest of *Expected today* |
 | Forecast tomorrow, day after | ✓ | ✓ | |
@@ -910,7 +910,9 @@ temperature turn this irradiance into the clear-sky power of the array.
 <details><summary>Details</summary>
 
 - The forecast refreshes every 30 minutes and at start.
-- **Forecast today** is fixed at 06:00. **Expected today** = measured hours + the rest corrected by
+- **Forecast today** is the last *Forecast tomorrow* before midnight and stays the same all day, so you see how the day
+  developed against it; past days are compared with the same forecast. An array without one (just added, or a new
+  installation) keeps its first forecast of the day. `fixed_at` says when it was made. **Expected today** = measured hours + the rest corrected by
   how much clearer or cloudier the last hours were than forecast (half the shift for the current
   hour, halving every further hour, never above clear sky). The running hour counts from 15
   measured minutes. An hour in which a full battery may have held the PV back (see *Batteries*) counts only if it was sunnier than forecast: the

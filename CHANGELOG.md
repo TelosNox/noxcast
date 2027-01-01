@@ -7,6 +7,18 @@ breaking changes.
 
 ## Unreleased
 
+### Breaking
+- *Forecast today* is now the forecast from the evening before: the last *Forecast tomorrow* before midnight, unchanged
+  all day. It used to follow the weather until 06:00 and was fixed then, while past days were compared with the forecast
+  from the evening before, so the deviation of a day changed at midnight. If an automation reads *Forecast today* to plan
+  the day, switch it to *Expected today* or *Expected remaining today*, which always use the latest weather. The entity
+  IDs and attributes stay the same.
+
+### Changed
+- Day view, cards and overview compare today with the forecast from the evening before, as they do for past days. What
+  newer weather data and the nightly learning run changed since is a step of its own in the day view (*Newer data*). An
+  array without such a forecast, just added or in a new installation, keeps its first forecast of the day.
+
 ### Removed
 - *Prediction and reality* in the *Battery & surplus* tab. It compared the morning's times for full and empty with the
   measured level, but could not tell whether the weather, the load or the battery caused a miss. What *Battery full at*

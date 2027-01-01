@@ -823,7 +823,7 @@ segment might better count only for sky view, reflection and facade.
   share of days and hours below, inside and above, per weather class, on the band archived with each forecast.
   Curtailed or limited hours and hours without the actual value of every array are left out, and a day with one
   of them entirely; with a battery that removes mostly sunny days.
-- Today three ways: the forecast fixed at 06:00 (to see the day's deviation), the expected total
+- Today three ways: the forecast from the evening before (to see the day's deviation), the expected total
   (measured hours + corrected rest) and the remaining energy. What is shown as measured is never a forecast: a
   sensor without a value counts as zero, the others still count, and the array is named. The expected total does the
   same for past hours, except the hour just ended until its statistics exist (15 minutes) and when the statistics
@@ -842,6 +842,10 @@ segment might better count only for sky view, reflection and facade.
   compared with the mean on the same days. Each archived day names the models of its forecast
   (`models`), so the accuracy view can say which mean it was and when the choice changed.
 - Weather model comparison (`hindcast.py`), see below: which models suit this installation.
+- One reference for a day: its day-ahead forecast, the last one made before midnight, taken from the archive and never
+  recomputed (`forecasting.Fixed`). An earlier version fixed today's forecast at 06:00. That was no planning value, since
+  the day had begun, and no current one either, which the expected total is; and it changed what a day was measured
+  against at midnight, when the archive took over. An array without a day-ahead forecast keeps its first of the day.
 - Energy dashboard solar forecast: the archived day-ahead forecast for past days, the current one from today on.
 - Diagnostics: shading-map coverage, last learning run, excluded hours with reason,
   forecast error of the last 30 days.
@@ -868,23 +872,23 @@ segment might better count only for sky view, reflection and facade.
   data. Conventions in `views.py`; a change the frontend has to follow raises the version.
   - **Day** (`noxcast/day`, offset −120 … +2 days): one day in detail. The groups stacked (actual
     where measured, the expectation or forecast for the rest), the reference as a dashed line (the
-    6 o'clock forecast today, the day-ahead forecast for past days), the running forecast and the
+    day-ahead forecast, today and for past days), the running forecast and the
     P10–P90 band; a weather strip (clearness of each hour, temperature) and today's shade and
     reflection periods per group. A chart per group with its deviation, correction and share: all groups
     on one scale so their heights compare, or one chosen group large on its own scale with its shade and
     reflection periods. A chip choice instead of an inner scroll area keeps the card bounded with many
     groups; the same choice sets the waterfall.
     Until an hour is chosen, the same waterfall shows the whole day: the steps of all hours summed, per array
-    or for all; today it goes on over newer weather and the correction of the hours ahead, the rest up to the
+    or for all; today it goes on over newer data and the correction of the hours ahead, the rest up to the
     expectation is what the measured hours brought, and the measured and expected parts are named below.
     For a chosen hour a waterfall shows how its forecast comes about (`explain.py`): clear sky with
     the learned efficiency, then clouds, shade, reflection, direction factor, heat and, in hours that snow
-    covers, snow (stored as a seventh value only there), the steps adding up to the forecast, in Wh of that hour. The steps explain the reference the day is
-    measured against, not a recomputation: they are stored with it, at the 6 o'clock fix for today
-    and with the day-ahead forecast in the archive (`steps`), so a newer weather report or a model
-    learned since does not change them. Today the waterfall goes on with the change from newer weather,
+    covers, snow (stored as a seventh value only there), the steps adding up to the forecast, in Wh of that hour.
+    The steps explain the reference the day is measured against, not a recomputation: they are stored with the
+    day-ahead forecast in the archive (`steps`), so a newer weather report or a model learned since does not change
+    them. Today the waterfall goes on with the change from newer data (weather and the nightly learning run),
     today's correction (the expectation, for hours still ahead) and the actual value, without a
-    subtotal after the newer weather: the whole day by the model alone is a number nobody acts on. For an array with a power limit a last step *Limit* leads from the steps down to the
+    subtotal after the newer data: the whole day by the model alone is a number nobody acts on. For an array with a power limit a last step *Limit* leads from the steps down to the
     capped forecast (`explain.with_limit`); it is not stored, it follows from the forecast. Days archived without steps are replayed from the archived weather with the
     current model and say so.
     For a past day the chain goes on from that forecast to the actual value (`explain.deviation`), in parts that add
@@ -1022,8 +1026,8 @@ segment might better count only for sky view, reflection and facade.
     on the time axis; end caps show the level at the start of charging today and the expected
     level at the start of charging tomorrow (or when it runs empty).
   - A planning line (surplus until, battery full, unused kWh; in the evening whether the battery
-    lasts until tomorrow) and the three numbers actual, expected and morning forecast; after
-    sunset actual against the morning forecast. A legend lists only what the chart shows (`legend: false`
+    lasts until tomorrow) and the three numbers actual, expected and day-ahead forecast; after
+    sunset actual against the day-ahead forecast. A legend lists only what the chart shows (`legend: false`
     hides it). A visual editor covers every option: text size of the flow (`font_scale`, 0.8 to 1.6; the flow numbers are larger than the rows below), legend, main
     entities, PV groups and batteries with their limits. The card reloads every 5 minutes, when it becomes
     visible again and after midnight.
@@ -1077,7 +1081,7 @@ segment might better count only for sky view, reflection and facade.
   (statistics, weather, states), stores and publishes. Likewise `panel.py` only adapts the
   websocket commands: it gathers the inputs and sends what `views.py` builds from them (named,
   versioned payloads, see Outputs); the steps of a forecast come from `explain.hour_steps` when it
-  is made (morning fix, archive snapshot) and from `explain.replay` for a day archived without them.
+  is made (archive snapshot, or the first forecast of today without one) and from `explain.replay` for a day archived without them.
 - Stable public interface: versioned entity IDs and attribute schema.
 - Contracts inside: a time series is `Series` (`const.py`: period start in UTC seconds -> value), the
   sum of all arrays has the key `TOTAL`. Learned state carries `LEARNED_VERSION`: it is only a cache of

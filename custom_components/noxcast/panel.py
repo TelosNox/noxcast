@@ -215,7 +215,7 @@ def ws_learned(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
 @websocket_api.websocket_command({vol.Required("type"): WS_TODAY, **_SITE})
 @callback
 def ws_today(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Today per array for the day card: expected, held and morning forecast per hour, effects and tomorrow."""
+    """Today per array for the day card: expected, held and day-ahead forecast per hour, effects and tomorrow."""
     coordinators = [c for c in _coordinators(hass, msg) if c.data is not None]
     # the day the data was computed for: just after midnight the new computation may still be running
     day_start = next((c.data.day_start for c in coordinators if c.data.day_start), None)

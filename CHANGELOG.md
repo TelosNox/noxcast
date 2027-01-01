@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.17.0b2] - 2027-01-01
+
 ### Changed
 - Dull days are no longer forecast quite as bright. When the weather models expect a closed deck of low cloud (80 % and
   more) in the dark season, Noxcast now counts with at most 30 % of the clear-sky irradiance, because the models report

@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.17.0b3] - 2027-01-01
+
 ### Added
 - Noxcast checks by itself whether the rule for closed low cloud (0.17.0b2) helps at your place. The nightly learning run
   compares the archived forecasts with and without the rule against the satellite and switches the rule off where it

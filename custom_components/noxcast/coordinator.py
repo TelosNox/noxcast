@@ -264,6 +264,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         # separate file: larger and written less often than the learned state
         self._archive_store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.archive")
         self.forecast_archive: dict = {}
+        # (local date, forecast of the days before it) as the energy dashboard reads it (energy.py)
+        self.past_wh_hours: tuple[date, dict[str, float]] | None = None
         # local copy of the temperature, snowfall and satellite archives (archivecache.py); only refreshed per night
         self._weather_store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.weather_archive")
         self.weather_archive: dict = {}

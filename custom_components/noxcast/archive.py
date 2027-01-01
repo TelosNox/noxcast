@@ -323,6 +323,22 @@ def forecast(hour: Hour, source: str | None = None) -> dict[str, float] | None:
     return hour.alt[source].forecast if source in hour.alt else None
 
 
+def past_forecast(archive: dict, before: date) -> Series:
+    """Day-ahead forecast of all arrays (Wh per hour) of the archived days before a date, for a chart line.
+
+    Hours without a forecast are left out to keep a year small, except next to an hour with one and at both ends of
+    a day, so a line through the points runs along zero at night. Reads the stored form without building the days.
+    """
+    out = {}
+    for key in sorted(k for k in archive if k < before.isoformat()):
+        hours = sorted((float(t), float(sum(h.get("forecast", {}).values()))) for t, h in archive[key]["hours"].items())
+        last = len(hours) - 1
+        for i, (ts, wh) in enumerate(hours):
+            if i in (0, last) or any(v > 0 for _, v in hours[i - 1:i + 2]):
+                out[ts] = wh
+    return out
+
+
 def alt_sources(archive: dict, since: date | None = None) -> list[str]:
     """Names of the alternative sources archived (since a date), in order of appearance."""
     names: dict[str, None] = {}

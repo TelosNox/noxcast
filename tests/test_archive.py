@@ -270,3 +270,18 @@ def test_a_dark_hour_is_never_curtailed():
     hours[str(int(T0 + 22 * 3600))]["curtailed"] = True              # stored by an earlier version
     day = archive.day(a, DAY)
     assert [h.ts for h in day.hours if h.curtailed] == [T0 + 3600]
+
+
+def test_past_forecast_sums_the_arrays_and_leaves_out_the_night():
+    def stored(start, lit):
+        return {"hours": {str(int(start + h * 3600)): {"ghi": 0, "forecast": {"roof": 50.0 * (h in lit), "balcony": 5.0 * (h in lit)}}
+                          for h in range(24)}}
+
+    a = {"2026-10-12": stored(T0 - 86400, {10, 11}), "2026-10-13": stored(T0, {12}), "2026-10-14": stored(T0 + 86400, {12})}
+    past = archive.past_forecast(a, date(2026, 10, 14))
+    first = {(ts - T0 + 86400) / 3600: wh for ts, wh in past.items() if ts < T0}
+    assert first == {0: 0.0, 9: 0.0, 10: 55.0, 11: 55.0, 12: 0.0, 23: 0.0}
+    assert max(past) == T0 + 23 * 3600                            # today and later come from the current forecast
+    dark = archive.past_forecast({"2026-10-13": stored(T0, set())}, date(2026, 10, 14))
+    assert dark == {T0: 0.0, T0 + 23 * 3600: 0.0}                 # a day under snow is a line at zero, not a gap
+    assert archive.past_forecast({}, DAY) == {}

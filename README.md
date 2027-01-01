@@ -92,7 +92,7 @@ A day card with power now and the course of the day, and a weather card with the
 
 | Part | What you get |
 |---|---|
-| PV forecast | Per array and in total: today, tomorrow, day after (up to 7 days), hourly and in 15-minute steps, with a P10–P90 band; offered as solar forecast in the energy dashboard |
+| PV forecast | Per array and in total: today, tomorrow, day after (up to 7 days), hourly and in 15-minute steps, with a P10–P90 band; offered as solar forecast in the energy dashboard, past days included |
 | Today | Forecast fixed at 06:00, expected day (measured + corrected rest), remaining energy |
 | Learning | Efficiency, shading map, horizon line, reflection, direction factor, sky view, temperature loss |
 | Weather | Open-Meteo, also as a weather entity for the dashboard |
@@ -615,6 +615,7 @@ from Noxcast's own weather – the same that drives the forecast.
 Forecast sensors carry `hourly` (ISO timestamp → kWh, `schema_version` 1) and `quarter_hourly` (the same in
 15-minute steps, which add up to each hour); the total sensors also `p10` / `p90` and, from the running hour on, `hourly_p10` / `hourly_p90` (the range of each hour on
 its own, so they do not add up to the day's `p10` / `p90`). The total is offered as solar forecast in the energy dashboard.
+Past days show the forecast from the evening before there (up to 400 days, as far as archived), today and the coming days the current one.
 
 With house load or a fixed base load: **Load rest of today**, **Load tomorrow** (attributes `hourly`, `base`,
 `consumers`, `correction`, `backtest`, `fixed_w`), and without batteries **Surplus rest of today** (PV above the load; attributes

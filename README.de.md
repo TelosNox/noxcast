@@ -959,8 +959,8 @@ vorhergesagten Lufttemperatur aus dieser Einstrahlung die Leistung der Gruppe be
   Solange die Sonne mittags unter 28° bleibt, rechnet Noxcast in solchen Stunden mit höchstens 30 % der
   Klarhimmel-Strahlung, beim Mittel und bei jedem archivierten Modell. Die Tagesansicht nennt diese Stunden, das Archiv
   behält die gemeldeten Werte. Der nächtliche Lernlauf vergleicht beide Varianten mit dem Satelliten und schaltet die Regel
-  aus, wo sie klar schadet; dafür braucht er 45 Tage der dunklen Jahreszeit. Bis dahin und ohne
-  Satellit bleibt die Regel an. Die *Diagnose* zeigt das Urteil.
+  aus, wo sie klar schadet; dafür braucht er 45 Tage der dunklen Jahreszeit. Bis dahin ist die
+  Regel an; ohne Satellit gilt das letzte Urteil weiter. Die *Diagnose* zeigt das Urteil.
 - Die Wetter-Entität nutzt dieselben gemittelten Werte für 7 Tage. Zustand: Niederschlag ≥ 0,1 mm/h ist Regen
   (≥ 4 mm Starkregen, Schnee bei ≤ 0 °C, Schneeregen bis 2 °C), sonst Bewölkung < 20 % sonnig / klare Nacht, < 70 %
   teilweise bewölkt, sonst bewölkt; Wind ≥ 10,8 m/s windig; Gewitter und Nebel aus dem Wettercode. Ein Tag wird nach

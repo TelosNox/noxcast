@@ -466,9 +466,10 @@ def sensor_row(entity_id: str, role: str, owner: str, state, rows: list[dict], h
 
 def diagnostics_entry(title: str, *, weather_models, data, last_learning: datetime | None, learning_seconds: float | None,
                       backtest_seconds: float | None, learning_error: str | None, archive_errors: dict, arrays: dict, learned: dict[str, LearnedArray], exclusions: list[dict],
-                      archive: dict, fine: dict, sensors: list[dict], low_cloud: dict | None = None) -> dict:
+                      archive: dict, fine: dict, sensors: list[dict], low_cloud: dict | None = None, satellite: bool = True) -> dict:
     """Data quality of one entry: weather source, learning runs, arrays, exclusions, archive, sensors.
-    low_cloud: whether the rule for closed low cloud helps here (lowcloud.judge), None before the first learning run."""
+    low_cloud: whether the rule for closed low cloud helps here (lowcloud.judge), None before the first learning run
+    and where the rule never applies; satellite: whether learning fetches it, without which there is no new verdict."""
     return {
         "title": title,
         "weather": {"source": "open_meteo", "models": weather_models,
@@ -486,7 +487,7 @@ def diagnostics_entry(title: str, *, weather_models, data, last_learning: dateti
         "archive": {"days": len(archive), "complete": fc_archive.complete_days(archive)},
         "fine": {"days": sum(1 for d in fine.values() if any(d.values()))},
         "sensors": sensors,
-        "low_cloud": low_cloud,
+        "low_cloud": None if low_cloud is None else {**low_cloud, "satellite": satellite},
     }
 
 

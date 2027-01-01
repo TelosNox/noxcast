@@ -10,8 +10,9 @@ breaking changes.
 ### Added
 - Noxcast checks by itself whether the rule for closed low cloud (0.17.0b2) helps at your place. The nightly learning run
   compares the archived forecasts with and without the rule against the satellite and switches the rule off where it
-  clearly does harm, and on again when that is gone. The first verdict needs 45 days between autumn and February; until
-  then, and without the satellite, the rule stays on. *Diagnostics* in the panel shows the state and both errors.
+  clearly does harm, and on again when that is gone. The first verdict needs 45 days of the dark season; until then,
+  and without the satellite, the rule stays on. *Diagnostics* in the panel, which administrators see, shows the state
+  and both errors.
 
 ## [0.17.0b2] - 2027-01-01
 

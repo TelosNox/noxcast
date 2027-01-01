@@ -52402,7 +52402,7 @@
         "updated": "2026-06-10T12:30:00+00:00"
        }
       ],
-      "low_cloud": {"version": 1, "active": true, "days": 0, "needed": 45, "without": null, "with": null, "worse": null}
+      "low_cloud": null
      }
     ]
    },

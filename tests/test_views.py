@@ -260,7 +260,7 @@ def test_day_view_of_today_merges_archive_and_current_data():
     view = views.day_view(SITE, arrays(), {"roof": model.LearnedArray(efficiency=0.9)}, archive.day(arc, DAY), d,
                           A, A + 86400, A + 12.5 * H)
     roof, wall = view["arrays"]
-    assert list(roof) == ["id", "name", "peak_w", "steps", "steps_from", "efficiency", "day_ahead", "actual", "forecast",
+    assert list(roof) == ["id", "name", "peak_w", "steps", "steps_from", "efficiency", "low_cloud", "day_ahead", "actual", "forecast",
                           "held", "expected", "counted", "unmeasured", "correction", "periods"]
     none = {"t": [], "wh": []}
     assert roof["day_ahead"] == {"t": [A + 12 * H], "wh": [300.0]} and wall["day_ahead"] == none
@@ -329,7 +329,7 @@ def test_day_view_of_today_merges_archive_and_current_data():
     assert noon["limit"] == -50.0 and noon["result"] == 250.0
     # a coming day: no archive, only the forecast
     later = views.day_view(SITE, arrays(), {}, None, d, A + 86400, A + 2 * 86400, A + 12.5 * H)
-    assert list(later["arrays"][0]) == ["id", "name", "peak_w", "steps", "steps_from", "efficiency", "day_ahead", "actual",
+    assert list(later["arrays"][0]) == ["id", "name", "peak_w", "steps", "steps_from", "efficiency", "low_cloud", "day_ahead", "actual",
                                         "forecast"]
     assert later["arrays"][0]["steps_from"] == "current"
     assert views.day_pv(view) == {A + 10 * H: 200.0}

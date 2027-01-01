@@ -115,7 +115,7 @@ def replay(site: Site, geometries: dict[str, ArrayGeometry], learned: dict[str, 
 
 
 def clearness(site: Site, weather: list[WeatherHour]) -> dict[float, tuple[float, float]]:
-    """Per hour: (GHI of the weather source, clear-sky GHI), for the weather strip."""
+    """Per hour: (GHI the forecast uses, clear-sky GHI), for the weather strip."""
     out = {}
     for w in weather:
         cs = clearsky_weather(site, w.start).ghi

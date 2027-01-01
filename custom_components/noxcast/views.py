@@ -666,7 +666,13 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
                 sum(h.forecast.get(m, 0.0) for m in members) <= w + explain.LIMIT_TOLERANCE_WH for members, w in groups)})
         entry = {"id": sid, "name": arr.name, "peak_w": arr.geometry.peak_w,
                  "steps": {str(int(t)): s for t, s in sorted(steps.items()) if a <= t < b}, "steps_from": source,
-                 "efficiency": (learned.get(sid) or LearnedArray()).efficiency}
+                 "efficiency": (learned.get(sid) or LearnedArray()).efficiency,
+                 # hours whose steps come from irradiance lowered under a closed low cloud deck (lowcloud.py): of the
+                 # weather those steps were made from, which for today is the evening before's and not the strip's;
+                 # a first forecast of the day does not keep its weather, so nothing is said about it
+                 "low_cloud": [] if source == "first" else sorted(
+                     h.ts for h in arch if h.reported and a <= h.ts < b) if source == "day_ahead" else [
+                     w.start for w in hours if w.reported]}
         if any("snow" in s for s in entry["steps"].values()) and not ((learned.get(sid) or LearnedArray()).snow or {}).get("slide"):
             # snow covers the array, but it has not learned how fast snow slides off it: the cover assumes
             # model.SNOW_SLIDE (snow_cover)

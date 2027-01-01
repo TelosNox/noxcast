@@ -826,6 +826,7 @@ außer du wählst unter *Mehrere Standorte* einen.
 Berechnet in sechs 10-Minuten-Schritten je Stunde (Sonnenstand in jedem Schritt) und gemittelt:
 
 1. **Wetter:** GHI, DNI, DHI und Lufttemperatur von Open-Meteo, die konfigurierten Modelle gemittelt.
+   Bei geschlossener tiefer Wolkendecke in der dunklen Jahreszeit höchstens 30 % der Klarhimmel-GHI (siehe Wetter).
 2. **Geometrie:** Direktstrahlung, diffuses Himmelslicht und Bodenreflexion auf der Modulebene; bei mehreren
    Ausrichtungen je Ebene jede bei null abgeschnitten und nach Anteil an der Spitzenleistung summiert.
 3. **Gelernte Werte der PV-Gruppe:** Direktstrahlung × Schattendurchlass × Richtungsfaktor, diffuses Himmelslicht ×
@@ -954,6 +955,10 @@ vorhergesagten Lufttemperatur aus dieser Einstrahlung die Leistung der Gruppe be
 
 - Eine Open-Meteo-Abfrage liefert alle konfigurierten Modelle; GHI, DNI und DHI werden gleich gemittelt. Jedes Modell
   wird zusätzlich für sich archiviert, damit seine Genauigkeit mit dem Mittel verglichen werden kann.
+- Bei einer vorhergesagten tiefen Wolkendecke (ab 80 %) melden die Modelle in der dunklen Jahreszeit zu viel Licht.
+  Solange die Sonne mittags unter 28° bleibt, rechnet Noxcast in solchen Stunden mit höchstens 30 % der
+  Klarhimmel-Strahlung, beim Mittel und bei jedem archivierten Modell. Die Tagesansicht nennt diese Stunden, das Archiv
+  behält die gemeldeten Werte.
 - Die Wetter-Entität nutzt dieselben gemittelten Werte für 7 Tage. Zustand: Niederschlag ≥ 0,1 mm/h ist Regen
   (≥ 4 mm Starkregen, Schnee bei ≤ 0 °C, Schneeregen bis 2 °C), sonst Bewölkung < 20 % sonnig / klare Nacht, < 70 %
   teilweise bewölkt, sonst bewölkt; Wind ≥ 10,8 m/s windig; Gewitter und Nebel aus dem Wettercode. Ein Tag wird nach

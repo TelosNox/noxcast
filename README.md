@@ -814,6 +814,7 @@ on all of them, unless you choose one under *Several sites*.
 Computed in six 10-minute steps per hour (sun position at each step) and averaged:
 
 1. **Weather:** Open-Meteo GHI, DNI, DHI and air temperature, the configured models averaged.
+   Under a closed deck of low cloud in the dark season at most 30 % of the clear-sky GHI (see Weather).
 2. **Geometry:** beam, sky diffuse and ground reflection on the module plane; with several
    orientations per plane, each clipped at zero, summed by peak share.
 3. **Learned array values:** beam × shade transmission × direction factor, sky diffuse × sky view,
@@ -936,6 +937,9 @@ temperature turn this irradiance into the clear-sky power of the array.
 
 - One Open-Meteo request returns all configured models; GHI, DNI and DHI are averaged alike.
   Each model is also archived on its own, so its accuracy can be compared with the mean.
+- Under a forecast deck of low cloud (80 % and more) the models report too much light in the dark season. While the sun
+  stays below 28° at noon, Noxcast counts with at most 30 % of the clear-sky irradiance in such hours, for the mean and
+  for each archived model. The day view names these hours; the archive keeps the reported values.
 - The weather entity uses the same averaged values for 7 days. Condition: precipitation
   ≥ 0.1 mm/h is rain (≥ 4 mm pouring, snow at ≤ 0 °C, sleet up to 2 °C), otherwise cloud cover
   < 20 % sunny / clear night, < 70 % partly cloudy, else cloudy; wind ≥ 10.8 m/s windy;

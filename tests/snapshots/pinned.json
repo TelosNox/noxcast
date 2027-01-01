@@ -12,6 +12,7 @@
    "load_backtest": null,
    "store": {
     "band": null,
+    "low_cloud": null,
     "model_compare": null,
     "battery_capacity": {},
     "learning_changes": {},
@@ -10656,6 +10657,7 @@
       "all": [-0.152, 0.179, 294]
      }
     },
+    "low_cloud": {"version": 1, "active": true, "days": 0, "needed": 45, "without": null, "with": null, "worse": null},
     "model_compare": "= previous",
     "battery_capacity": "= previous",
     "learning_changes": {
@@ -22506,6 +22508,7 @@
    "load_backtest": "= previous",
    "store": {
     "band": "= previous",
+    "low_cloud": "= previous",
     "model_compare": "= previous",
     "battery_capacity": "= previous",
     "learning_changes": "= previous",
@@ -25103,6 +25106,7 @@
    "load_backtest": "= previous",
    "store": {
     "band": "= previous",
+    "low_cloud": "= previous",
     "model_compare": "= previous",
     "battery_capacity": "= previous",
     "learning_changes": "= previous",
@@ -28306,6 +28310,7 @@
      "daily": "= previous",
      "hourly": {"clear": "= previous", "mixed": "= previous", "overcast": [-0.079, 0.148, 73], "all": [-0.152, 0.178, 294]}
     },
+    "low_cloud": "= previous",
     "model_compare": "= previous",
     "battery_capacity": "= previous",
     "learning_changes": {
@@ -40385,6 +40390,7 @@
    "load_backtest": "= previous",
    "store": {
     "band": "= previous",
+    "low_cloud": "= previous",
     "model_compare": "= previous",
     "battery_capacity": "= previous",
     "learning_changes": "= previous",
@@ -42323,7 +42329,7 @@
  "answers": {
   "midday": {
    "learned": {
-    "v": 13,
+    "v": 14,
     "latitude": "test location",
     "longitude": "test location",
     "time_zone": "US/Pacific",
@@ -43690,7 +43696,7 @@
     "sections": {"load": true, "battery": true}
    },
    "today": {
-    "v": 13,
+    "v": 14,
     "now": 1781124000.0,
     "day_start": 1781074800.0,
     "time_zone": "US/Pacific",
@@ -43882,7 +43888,7 @@
     ]
    },
    "accuracy": {
-    "v": 13,
+    "v": 14,
     "time_zone": "US/Pacific",
     "entries": [
      {
@@ -52054,7 +52060,7 @@
     ]
    },
    "load": {
-    "v": 13,
+    "v": 14,
     "now": 1781124000.0,
     "time_zone": "US/Pacific",
     "entries": [
@@ -52211,7 +52217,7 @@
     ]
    },
    "diagnostics": {
-    "v": 13,
+    "v": 14,
     "time_zone": "US/Pacific",
     "days": 30,
     "entries": [
@@ -52395,12 +52401,13 @@
         "first": null,
         "updated": "2026-06-10T12:30:00+00:00"
        }
-      ]
+      ],
+      "low_cloud": {"version": 1, "active": true, "days": 0, "needed": 45, "without": null, "with": null, "worse": null}
      }
     ]
    },
    "battery": {
-    "v": 13,
+    "v": 14,
     "now": 1781124000.0,
     "time_zone": "US/Pacific",
     "review_days": 30,
@@ -52464,7 +52471,7 @@
     ]
    },
    "card_config": {
-    "v": 13,
+    "v": 14,
     "pv": {
      "groups": [
       {"entities": ["sensor.pv1", "sensor.pv2"], "name": "South", "array": "South"},
@@ -52481,7 +52488,7 @@
     "weather": "weather.noxcast_weather"
    },
    "backtest": {
-    "v": 13,
+    "v": 14,
     "entries": [
      {
       "arrays": [{"id": "S", "name": "South", "peak_w": 3000.0}, {"id": "EW", "name": "EastWest", "peak_w": 3600.0}],
@@ -52493,7 +52500,7 @@
     ]
    },
    "overview": {
-    "v": 13,
+    "v": 14,
     "now": 1781124000.0,
     "time_zone": "US/Pacific",
     "today": {
@@ -52664,7 +52671,7 @@
    },
    "day": {
     "2026-05-10": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-10",
@@ -52706,7 +52713,7 @@
      ]
     },
     "2026-05-11": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-11",
@@ -52748,7 +52755,7 @@
      ]
     },
     "2026-05-12": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-12",
@@ -52944,7 +52951,7 @@
      ]
     },
     "2026-05-13": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-13",
@@ -53108,7 +53115,7 @@
      ]
     },
     "2026-05-14": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-14",
@@ -53280,7 +53287,7 @@
      ]
     },
     "2026-05-15": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-15",
@@ -53404,7 +53411,7 @@
      ]
     },
     "2026-05-16": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-16",
@@ -53578,7 +53585,7 @@
      ]
     },
     "2026-05-17": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-17",
@@ -53752,7 +53759,7 @@
      ]
     },
     "2026-05-18": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-18",
@@ -53878,7 +53885,7 @@
      ]
     },
     "2026-05-19": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-19",
@@ -54052,7 +54059,7 @@
      ]
     },
     "2026-05-20": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-20",
@@ -54242,7 +54249,7 @@
      ]
     },
     "2026-05-21": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-21",
@@ -54368,7 +54375,7 @@
      ]
     },
     "2026-05-22": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-22",
@@ -54542,7 +54549,7 @@
      ]
     },
     "2026-05-23": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-23",
@@ -54692,7 +54699,7 @@
      ]
     },
     "2026-05-24": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-24",
@@ -54874,7 +54881,7 @@
      ]
     },
     "2026-05-25": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-25",
@@ -55048,7 +55055,7 @@
      ]
     },
     "2026-05-26": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-26",
@@ -55174,7 +55181,7 @@
      ]
     },
     "2026-05-27": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-27",
@@ -55340,7 +55347,7 @@
      ]
     },
     "2026-05-28": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-28",
@@ -55466,7 +55473,7 @@
      ]
     },
     "2026-05-29": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-29",
@@ -55640,7 +55647,7 @@
      ]
     },
     "2026-05-30": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-30",
@@ -55806,7 +55813,7 @@
      ]
     },
     "2026-05-31": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-05-31",
@@ -55956,7 +55963,7 @@
      ]
     },
     "2026-06-01": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-01",
@@ -56114,7 +56121,7 @@
      ]
     },
     "2026-06-02": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-02",
@@ -56288,7 +56295,7 @@
      ]
     },
     "2026-06-03": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-03",
@@ -56414,7 +56421,7 @@
      ]
     },
     "2026-06-04": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-04",
@@ -56548,7 +56555,7 @@
      ]
     },
     "2026-06-05": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-05",
@@ -56698,7 +56705,7 @@
      ]
     },
     "2026-06-06": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-06",
@@ -56864,7 +56871,7 @@
      ]
     },
     "2026-06-07": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-07",
@@ -57038,7 +57045,7 @@
      ]
     },
     "2026-06-08": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-08",
@@ -57196,7 +57203,7 @@
      ]
     },
     "2026-06-09": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-09",
@@ -57378,7 +57385,7 @@
      ]
     },
     "2026-06-10": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-10",
@@ -57517,7 +57524,7 @@
      ]
     },
     "2026-06-11": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-11",
@@ -57671,7 +57678,7 @@
      ]
     },
     "2026-06-12": {
-     "v": 13,
+     "v": 14,
      "now": 1781124000.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-12",
@@ -59617,7 +59624,8 @@
       "exclusions": "= previous",
       "archive": {"days": 31, "complete": "= previous"},
       "fine": {"days": 9},
-      "sensors": "= previous"
+      "sensors": "= previous",
+      "low_cloud": "= previous"
      }
     ]
    },
@@ -63190,7 +63198,7 @@
      ]
     },
     "2026-06-13": {
-     "v": 13,
+     "v": 14,
      "now": 1781194200.0,
      "time_zone": "US/Pacific",
      "date": "2026-06-13",

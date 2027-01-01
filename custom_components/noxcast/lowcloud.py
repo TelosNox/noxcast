@@ -11,19 +11,33 @@ It changes the clouds, not the PV output, and only ever downwards: an hour the m
 value. What the weather source reported stays with the hour (WeatherHour.reported) and in the archive, so the day view
 can say that the hour was lowered and the rule can be checked against newer days.
 
+Most places gain from the rule, a few lose: at one of 27 stations much more light came through the deck. So every learning
+run checks it for the place (judge): the archived day-ahead forecasts with and without the rule, whether it was on or
+not, against the satellite. It is switched off only where it clearly does harm, and on again when that is gone.
+
 Only forecasts pass through here. Learning uses measured irradiance, and the model comparison has no low cloud: the
 previous-runs archive does not hold it.
 """
 from __future__ import annotations
 
+import random
 from dataclasses import replace
 
-from .model import WeatherHour, clearsky_weather
+from .archive import Day
+from .model import HALF_LIFE_DAYS, WeatherHour, clearsky_weather
 from .solar import Site, sun_position
 
 LOW_CLOUD = 80.0         # % low cloud cover from which the deck counts as closed
 CLEARNESS = 0.3          # share of the clear-sky irradiance that remains at most
 LOW_NOON = 28.0          # ° elevation of the sun at noon below which the rule applies
+
+VERSION = 1
+MIN_DAYS = 45            # days of the dark season needed for a verdict: after 30 days 3 of 27 stations got a wrong one
+OFF_SHARE = 0.9          # share of the resamples in which the rule does worse, from which it is switched off
+ON_SHARE = 0.5           # share below which a rule that is off is switched on again
+BLOCK_DAYS = 5           # days resampled together: the same weather often lasts several days
+RESAMPLES = 2000
+LIT = 20.0               # W/m² clear-sky irradiance from which an hour has to be complete
 
 
 def dark_season(site: Site, ts: float) -> bool:
@@ -47,3 +61,55 @@ def capped(site: Site, weather: list[WeatherHour]) -> list[WeatherHour]:
                 w = replace(w, ghi=most, dni=None, dhi=None, reported=(w.ghi, w.dni, w.dhi))
         out.append(w)
     return out
+
+
+def _day_error(site: Site, day: Day) -> tuple[float, float, float] | None:
+    """(error without the rule, error with it, measured) of a day's irradiance in Wh/m²; None if the day does not count."""
+    if not day.hours or not dark_season(site, day.hours[len(day.hours) // 2].ts):
+        return None
+    hours, measured = [], 0.0
+    for h in day.hours:
+        source = h.reported[0] if h.reported else h.ghi
+        low = h.wx.get("low")
+        if h.sat_ghi is None or source is None or (source > 0 and low is None):
+            if clearsky_weather(site, h.ts).ghi >= LIT:
+                return None
+            continue
+        hours.append(WeatherHour(h.ts, source, low=low))
+        measured += h.sat_ghi
+    plain = sum(w.ghi for w in hours)
+    ruled = sum(w.ghi for w in capped(site, hours))
+    return (abs(plain - measured), abs(ruled - measured), measured) if measured > 0 else None
+
+
+def judge(site: Site, days: list[Day], previous: dict | None = None) -> dict:
+    """Whether the rule helps at this place: {"version", "active", "days", "needed", "without", "with", "worse"}.
+
+    days: the archived days, by date; previous: the last verdict. without / with: daily error of the irradiance relative to
+    the satellite's; worse: share of the resampled days in which the rule does worse. The three are None and the rule
+    stays on while there are fewer than MIN_DAYS days of the dark season. A day counts half after a year (HALF_LIFE_DAYS, as
+    in learning), since the weather models change: the winter that runs outweighs the last one. Between ON_SHARE and OFF_SHARE the last
+    verdict holds, so the rule does not flip from night to night.
+    """
+    dated = [(d.hours[0].ts, r) for d in days if (r := _day_error(site, d))]
+    rows = [tuple(v * 0.5 ** ((dated[-1][0] - ts) / 86400.0 / HALF_LIFE_DAYS) for v in r) for ts, r in dated]
+    out = {"version": VERSION, "active": True, "days": len(rows), "needed": MIN_DAYS, "without": None, "with": None, "worse": None}
+    if len(rows) < MIN_DAYS:
+        return out
+    blocks = [sum(w - p for p, w, _ in rows[i:i + BLOCK_DAYS]) for i in range(0, len(rows), BLOCK_DAYS)]
+    rng = random.Random(0)
+    worse = sum(sum(rng.choices(blocks, k=len(blocks))) > 0 for _ in range(RESAMPLES)) / RESAMPLES
+    measured = sum(m for _, _, m in rows)
+    was = active(previous)
+    return {**out, "active": worse < (OFF_SHARE if was else ON_SHARE), "worse": round(worse, 3),
+            "without": round(sum(p for p, _, _ in rows) / measured, 4), "with": round(sum(w for _, w, _ in rows) / measured, 4)}
+
+
+def active(verdict: dict | None) -> bool:
+    """Whether the rule applies; without a verdict it does."""
+    return verdict is None or bool(verdict["active"])
+
+
+def valid(verdict: dict | None) -> dict | None:
+    """A stored verdict if it has the current form; an older one is dropped until the next learning run."""
+    return verdict if isinstance(verdict, dict) and verdict.get("version") == VERSION else None

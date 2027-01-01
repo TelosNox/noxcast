@@ -8,6 +8,10 @@ const DIAG_TEXT = {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden",
     adminOnly: "Die Diagnose können nur Administratoren sehen.",
     ok: "Alles in Ordnung", problems: "Hinweise", version: "Version", versionSub: "installiert", weather: "Wetterquelle", learning: "Letzter Lernlauf", learnTook: "Lernen", backtestTook: "Rückrechnung", archive: "Prognose-Archiv", fine: "5-Minuten-Archiv", fineSub: "je Sensor, für schärfere Schatten, max. 3 Jahre",
+    lowCloud: "Regel für tiefe Wolken", lowOn: "an", lowOff: "aus",
+    lowWait: (n, of) => `noch zu wenig Tage für ein Urteil: ${n} von ${of}`,
+    lowVerdict: (without, withRule, days) => `Fehler der Einstrahlung ohne Regel ${without}, mit Regel ${withRule} (${days} Tage)`,
+    lowHelp: "Bei geschlossener tiefer Wolkendecke rechnet Noxcast in der dunklen Jahreszeit mit höchstens 30 % der Klarhimmel-Strahlung. Jeder Lernlauf prüft mit dem Satelliten, ob das an deinem Standort hilft, und schaltet die Regel aus, wenn sie klar schadet.",
     sensors: "Sensoren", arrays: "Gelernte Gruppen", exclusions: "Ausgeschlossene Zeiträume", none: "keine", include: "Wieder einbeziehen",
     includeAsk: "Diesen Zeitraum wieder beim Lernen einbeziehen? Danach wird neu gelernt, das dauert einige Minuten.",
     included: "Wieder einbezogen. Neu gelernt wird im Hintergrund; „Aktualisieren“ zeigt den neuen Lernlauf.",
@@ -28,6 +32,10 @@ const DIAG_TEXT = {
     outdated: "Noxcast was updated – please reload the page",
     adminOnly: "Only administrators can see the diagnostics.",
     ok: "All good", problems: "Notes", version: "Version", versionSub: "installed", weather: "Weather source", learning: "Last learning run", learnTook: "Learning", backtestTook: "Backtest", archive: "Forecast archive", fine: "5-minute archive", fineSub: "per sensor, for sharper shading, at most 3 years",
+    lowCloud: "Rule for low cloud", lowOn: "on", lowOff: "off",
+    lowWait: (n, of) => `too few days for a verdict yet: ${n} of ${of}`,
+    lowVerdict: (without, withRule, days) => `irradiance error without the rule ${without}, with it ${withRule} (${days} days)`,
+    lowHelp: "Under a closed deck of low cloud Noxcast counts with at most 30 % of the clear-sky irradiance in the dark season. Every learning run checks with the satellite whether this helps at your place, and switches the rule off where it clearly does harm.",
     sensors: "Sensors", arrays: "Learned arrays", exclusions: "Excluded periods", none: "none", include: "Include again",
     includeAsk: "Include this period in learning again? Noxcast then learns again, which takes a few minutes.",
     included: "Included again. Learning runs in the background; “Refresh” shows the new run.",
@@ -139,6 +147,14 @@ class NoxcastDiagnostics extends HTMLElement {
     return `${v.toLocaleString(this._lang, { maximumFractionDigits: digits })} ${esc(unit)}`;
   }
 
+  // whether the rule for closed low cloud helps at this place (lowcloud.judge); nothing before the first learning run
+  _lowCloud(v) {
+    if (!v) return "";
+    const t = this._t, pct = (x) => `${(x * 100).toLocaleString(this._lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+    const why = v.worse === null ? t.lowWait(v.days, v.needed) : t.lowVerdict(pct(v.without), pct(v.with), v.days);
+    return `<section class="card pad"><h3>${t.lowCloud}: ${v.active ? t.lowOn : t.lowOff}</h3><p>${why}</p><p class="help">${t.lowHelp}</p></section>`;
+  }
+
   _entry(e) {
     const t = this._t, issues = this._issues(e);
     const tiles = [
@@ -168,6 +184,7 @@ class NoxcastDiagnostics extends HTMLElement {
     return `
       <section class="card pad"><div class="figs">${tiles}</div></section>
       <section class="card pad"><h3>${t.problems}</h3>${list}</section>
+      ${this._lowCloud(e.low_cloud)}
       <section class="card pad"><h3>${t.sensors}</h3>
         <table><thead><tr><th>${t.entity}</th><th class="num">${t.state}</th><th></th><th>${t.coverage}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
         <p class="help">${t.help.replace("{days}", this._data.days)}</p></section>

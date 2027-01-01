@@ -1668,3 +1668,28 @@ async def test_energy_dashboard_gets_past_forecasts(hass: HomeAssistant, freezer
     c.data = SimpleNamespace(total={(tomorrow + timedelta(hours=12)).timestamp(): 400.0})
     hours = (await energy.async_get_solar_forecast(hass, entry.entry_id))["wh_hours"]
     assert hours[iso(today)] == 201 and hours[iso(tomorrow)] == 400
+
+
+async def test_a_verdict_against_the_rule_for_low_cloud_takes_it_out_of_the_forecast(hass: HomeAssistant, freezer) -> None:
+    """The rule (lowcloud.py) lowers the forecast and its single models until the learning run switches it off."""
+    await hass.config.async_update(latitude=51.0, longitude=10.0, time_zone="Europe/Berlin")
+    day = dt_util.start_of_local_day(date(2026, 11, 17))
+    freezer.move_to(day + timedelta(hours=8))
+    site = solar.Site(51.0, 10.0, float(hass.config.elevation or 0))
+    weather = [replace(w, low=100.0) for w in _clear_hours(site, day.timestamp(), 72)]
+    with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, {"a": weather, "b": weather})):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        await hass.async_block_till_done()
+        c = result["result"].runtime_data
+
+        def noon() -> tuple:
+            (w,) = [w for w in c.data.weather if w.start == (day + timedelta(hours=12)).timestamp()]
+            (h,) = [h for h in c.forecast_archive[(day + timedelta(days=1)).date().isoformat()]["hours"].items()
+                    if float(h[0]) == (day + timedelta(hours=36)).timestamp()]
+            return w.reported is not None, "reported" in h[1], "reported" in h[1]["alt"]["a"]
+        assert c.low_cloud is None and noon() == (True, True, True)
+        c.low_cloud = {"version": 1, "active": False, "days": 60, "needed": 45, "without": 0.24, "with": 0.28, "worse": 0.99}
+        await c.async_refresh()
+        assert noon() == (False, False, False)
+        assert c._store_data()["low_cloud"] == c.low_cloud

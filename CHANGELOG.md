@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.16.0b2] - 2027-01-01
+
 ### Added
 - The energy dashboard of Home Assistant shows the forecast line for past days too, as far back as Noxcast has archived
   forecasts (up to 400 days). Past days show the forecast from the evening before, today and the coming days the current

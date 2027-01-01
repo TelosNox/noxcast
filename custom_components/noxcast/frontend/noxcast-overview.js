@@ -15,7 +15,7 @@ const OV_TEXT = {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden", noEntry: "Noxcast ist noch nicht eingerichtet.",
     notLoaded: "Dieser Standort läuft gerade nicht. Den Grund zeigt Home Assistant unter Einstellungen > Geräte & Dienste > Noxcast.",
     today: "Heute", expected: "Erwartet heute", sofar: "Bis jetzt", rest: "Rest heute", power: "Leistung jetzt",
-    reference: { day_ahead: "Prognose Vortag", first: "erste Prognose heute", mixed: "Prognose" }, range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · {n} dafür {v} kWh", forecastPart: "davon verglichen {a} kWh · {n} dafür {v} kWh",
+    reference: { day_ahead: "Prognose Vortag", first: "erste Prognose heute", mixed: "Prognose Vortag (teils von heute)" }, range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · {n} dafür {v} kWh", forecastPart: "davon verglichen {a} kWh · {n} dafür {v} kWh",
     noActual: "noch keine Messwerte für heute", noValues: "Messwerte fehlen: {n}", hourFc: "erwartet diese Stunde {v}", peak: "stärkste Stunde {t}",
     asPlanned: "Wie vorhergesagt", sunnier: "Sonniger als vorhergesagt", dimmer: "Trüber als vorhergesagt",
     lForecast: "Prognose", lActual: "Ist", lExpected: "Erwartet", lBand: "Spanne (Wolken)", lClear: "Klarer Himmel", now: "jetzt",
@@ -40,7 +40,7 @@ const OV_TEXT = {
     outdated: "Noxcast was updated – please reload the page", noEntry: "Noxcast is not set up yet.",
     notLoaded: "This site is not running at the moment. Home Assistant shows the reason under Settings > Devices & services > Noxcast.",
     today: "Today", expected: "Expected today", sofar: "So far", rest: "Rest of today", power: "Power now",
-    reference: { day_ahead: "day-ahead forecast", first: "first forecast today", mixed: "forecast" }, range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · {n} for it {v} kWh", forecastPart: "{a} kWh of it compared · {n} for that {v} kWh",
+    reference: { day_ahead: "day-ahead forecast", first: "first forecast today", mixed: "day-ahead forecast (partly from today)" }, range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · {n} for it {v} kWh", forecastPart: "{a} kWh of it compared · {n} for that {v} kWh",
     noActual: "no measurements for today yet", noValues: "Measurements missing: {n}", hourFc: "expected this hour {v}", peak: "strongest hour {t}",
     asPlanned: "As forecast", sunnier: "Sunnier than forecast", dimmer: "Duller than forecast",
     lForecast: "Forecast", lActual: "Actual", lExpected: "Expected", lBand: "Range (clouds)", lClear: "Clear sky", now: "now",
@@ -195,7 +195,7 @@ class NoxcastOverview extends HTMLElement {
     const k = (wh) => kwh(wh, this._lang), k2 = (wh) => kwh(wh, this._lang, 2);
     this._set("s-exp", today ? `${k2(today.expected_wh ?? today.wh)} <span class="muted unit">kWh</span>` : "–");
     const sub = [];
-    // which forecast the day is measured against (views.overview_entry); "Forecast" alone is the chart's latest one
+    // which forecast the day is measured against (views.overview_entry); the chart's legend calls the latest one "Forecast"
     const refName = t.reference[d.reference];
     if (today && today.day_ahead_wh != null) sub.push(`${refName} ${k(today.day_ahead_wh)}`);
     if (today && today.p10 != null) sub.push(fill(t.range, { a: k(today.p10), b: k(today.p90) }));

@@ -22,8 +22,8 @@ breaking changes.
   *Forecast today*.
 
 ### Fixed
-- When the weather source could not be reached over midnight, the day view and the overview had no running forecast for
-  the hours before its first answer.
+- When the weather source could not be reached for more than a day, the day view and the overview had no running forecast
+  for the hours before its first answer on the new day.
 - Day view: the weather strip no longer shows "Clearness NaN %" in an hour at the edge of the day.
 
 ### Removed

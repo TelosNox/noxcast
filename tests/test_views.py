@@ -284,6 +284,11 @@ def test_day_view_of_today_merges_archive_and_current_data():
     roof, wall = view["arrays"]
     assert roof["steps_from"] == "day_ahead" and roof["steps"] == {str(int(A + 12 * H)): fixed[A + 12 * H]}
     assert roof["steps"][str(int(A + 12 * H))]["result"] == 300.0 and wall["steps_from"] == "current"
+    # a limit removed since: the fixed value keeps its cap, and so do the steps that lead to it
+    capped, d.day_ahead = d.day_ahead, {"roof": {A + 12 * H: 250.0}}
+    noon = views.day_view(SITE, arrays(), {}, None, d, A, A + 86400, A + 12.5 * H)["arrays"][0]["steps"][str(int(A + 12 * H))]
+    assert not d.capped and noon["limit"] == -50.0 and noon["result"] == 250.0
+    d.day_ahead = capped
     # without a forecast from the day before, the first one of today
     d.first = {"roof"}
     first = views.day_view(SITE, arrays(), {}, None, d, A, A + 86400, A + 12.5 * H)["arrays"][0]
@@ -563,7 +568,7 @@ def test_overview_entry():
                ("sensor.rest_d", "remaining_time", "Dryer", "unavailable"), ("sensor.load", "house_load", "House", "unknown")]
     out = views.overview_entry(arrays(), d, {}, 3, DAY, day_start, {}, status, sensors,
                                {"b1": {"soc_sensor": "sensor.soc", "capacity": 5}}, "sensor.rest")
-    assert list(out) == ["today", "day_end", "days", "battery", "load", "running", "unmeasured", "first", "consumers",
+    assert list(out) == ["today", "day_end", "days", "battery", "load", "running", "unmeasured", "reference", "consumers",
                          "accuracy", "status", "live"]
     assert out["day_end"] == A + 86400 and [x["date"] for x in out["days"]] == ["2026-07-01", "2026-07-02", "2026-07-03"]
     assert out["battery"] is None and out["load"] is None and out["consumers"] == []

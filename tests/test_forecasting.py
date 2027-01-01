@@ -120,10 +120,16 @@ def test_the_first_forecast_of_the_day_stays_without_one_from_the_day_before():
         assert (f.at, f.raw, f.hours) == (kept.at, kept.raw, kept.hours) and f.steps.keys() == kept.steps.keys()
         assert all(abs(f.steps[t]["result"] - s["result"]) < 0.5 for t, s in kept.steps.items())
     assert fc.first_from_store(fc.first_to_store(today), {"a"})[1].keys() == {"a"} and fc.first_from_store({}, ARRAYS) == (None, {})
-    # a new day starts anew
+    # a new day starts anew, also when the first update comes late: the past hours are there, not yesterday's
     at = DAY + timedelta(hours=24)
     _, tomorrow, _ = fc.pv(SITE, ARRAYS, {}, weather(), {}, today, {}, {}, at, at, DAY_END, DAY_END + 86400)
     assert min(tomorrow.first["a"].raw) == DAY_END and tomorrow.first["a"].at == at
+    late = at + timedelta(hours=9)
+    data, _, _ = fc.pv(SITE, ARRAYS, {}, weather(), {}, today, {}, {}, late, late, DAY_END, DAY_END + 86400)
+    assert sorted(data.held["a"]) == [DAY_END + h * 3600 for h in range(24)]
+    # a day cut to a few hours counts as none
+    few = archive.Day("d", None, archived(nxt, ["a"]).hours[:5], [], [])
+    assert fc.day_ahead_of(few, ARRAYS, DAY_START, DAY_END) == {}
 
 
 def archived(data, sids, factor=1.0, issued=DAY - timedelta(minutes=30)):

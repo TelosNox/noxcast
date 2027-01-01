@@ -251,6 +251,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self.last_learning_error: str | None = None
         self.archive_errors: dict[str, str] = {}         # archive name -> error of the last learning run
         self._today = fc.Today()                  # today's hours and held values between updates
+        self._unread_day: date | None = None      # the day whose archived forecast was reported as unreadable
         self._factors: dict[str, float] | None = None
         # last Open-Meteo answer: (fetched at, mean of the models, each model); stands in during outages
         self._weather: tuple[float, list[WeatherHour], dict[str, list[WeatherHour]]] | None = None
@@ -1496,7 +1497,10 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         try:
             return fc.day_ahead_of(fc_archive.day(self.forecast_archive, day), self.arrays, day_start, day_end)
         except Exception as err:  # noqa: BLE001 – a damaged day must not stop the forecast: today's first one stands in
-            _LOGGER.debug("Archived forecast of today could not be read: %s", err)
+            if self._unread_day != day:                 # once a day, not with every update
+                _LOGGER.warning("The archived forecast of today could not be read (%s); today is compared with its first "
+                                "forecast instead", err)
+            self._unread_day = day
             return {}
 
     def _archive_forecast(self, weather: list[WeatherHour], result: NoxcastData,

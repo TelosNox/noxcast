@@ -111,6 +111,15 @@ def test_a_day_ahead_forecast_stays_as_it_was_capped_back_then():
     # the steps lead to the value before the cap, from which the limit's share is shown
     assert top <= 400.1 < max(later.uncapped["day_ahead"]["a"].values())
     assert later.fixed_at("a") is None and "a" not in later.first
+    # nor does a shadow edge learned in the night push its quarter hours above the limit
+    edge = {f"{a},{e}": 0.05 for a in range(36) for e in range(6, 12) if a % 2}
+    for cells in ({}, edge):
+        later, _, _ = fc.pv(SITE, ARRAYS, {"a": model.LearnedArray(cells=cells)}, weather(), {}, fc.Today(), {}, {}, at, at,
+                            DAY_START, DAY_END, inst=LIMITED, day_ahead=fixed)
+        quarters = later.quarters["day_ahead"]["a"]
+        assert max(quarters.values()) <= 400.1 / 4
+        for t, wh in later.day_ahead["a"].items():
+            assert abs(sum(quarters[t + i * 900] for i in range(4)) - wh) < 1e-6
 
 
 def test_measured_hours_stay_measured_and_hours_at_the_limit_only_raise_the_correction():

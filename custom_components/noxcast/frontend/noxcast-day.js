@@ -27,7 +27,7 @@ const DAY_TEXT = {
       devOpen: "Stunden ohne Satellitenwerte oder ohne Messwert: ihre Abweichung ist nicht aufgeteilt.",
     },
     dayHelp: {
-      weather: "Was neuere Wetterdaten und der Lernlauf der Nacht an der Prognose des Tages geändert haben.",
+      weather: "Was neuere Wetterdaten, der Lernlauf der Nacht oder geänderte Einstellungen an der Prognose des Tages geändert haben.",
       corr: "Die Korrektur aus den gemessenen Stunden von heute, angewandt auf die Stunden, die noch kommen.",
       measured: "Wie weit das Ist der vergangenen Stunden von ihrer aktuellen Prognose abwich.",
     },
@@ -40,7 +40,7 @@ const DAY_TEXT = {
       heat: "Leistungsverlust oder -gewinn durch die Zelltemperatur bei der vorhergesagten Lufttemperatur.",
       snow: "Was Schnee auf den Modulen abhält: An einem Tag mit mindestens 1 cm Schnee sind die Module ab dem Schnee ganz bedeckt, und der Schnee rutscht nach und nach ab, sobald es warm genug ist (Modell von Marion et al.), so schnell, wie es diese Gruppe nach früherem Schnee gelernt hat, sonst mit dem Standardwert für Glasmodule.",
       limit: "Was über der eingestellten Leistungsgrenze der Gruppe liegt und deshalb nicht ankommt.",
-      weather: "Was neuere Wetterdaten und der Lernlauf der Nacht an der Prognose dieser Stunde geändert haben.",
+      weather: "Was neuere Wetterdaten, der Lernlauf der Nacht oder geänderte Einstellungen an der Prognose dieser Stunde geändert haben.",
       snowUnlearned: (names) => `Noch nicht gelernt, wie schnell Schnee abrutscht: ${names}. Der Schnee-Schritt nimmt dort den Standardwert für Glasmodule an. Zum Lernen braucht es 2 Schneefälle mit Satellitenwerten, nach denen die Gruppe sichtbar wieder frei lieferte (siehe Gruppenseite).`,
       corr: "Die Korrektur aus den gemessenen Stunden von heute (klarer oder trüber als vorhergesagt).",
       replay: "Dieser Tag wurde ohne Herleitung archiviert: nachgerechnet mit dem archivierten Wetter und dem heutigen Modell, daher kann der Wert von der Prognose im Diagramm abweichen.",
@@ -52,7 +52,7 @@ const DAY_TEXT = {
     energyHelp: "Links: die Schritte der Prognose über alle Stunden des Tages summiert, Verluste zweigen nach unten ab, Gewinne kommen von oben dazu; am Ende die Abweichung zum Ist. Rechts: geschätzt aus stündlichen Statistiken von PV, Hauslast und Akku-Ladestand (Änderung × Kapazität). Innerhalb einer Stunde versorgt PV zuerst das Haus, dann den Akku; was fehlt, kommt aus dem Akku und danach aus dem Netz. Ohne Netzsensor ist die Einspeisung nicht gemessen, sondern der Rest der Bilanz: dazu zählt auch, was ein Akku ohne Ladestand oder ein Verbraucher ohne Messung aufnimmt („Netz (Rest)“).",
     history: "Wie sich die Prognose entwickelt hat", snapshots: "Stände", firstLast: "Erster / letzter Stand", jump: "Größte Änderung",
     final: "Ergebnis", at: "um", early: "früh", late: "spät",
-    historyHelp: "Zu jeder vollen Stunde zwischen 5 und 21 Uhr hält Noxcast die Erwartung für den ganzen Tag fest (gemessene Stunden plus korrigierter Rest). Die Linien zeigen diese Stände von früh (violett) bis spät (gelb), gestrichelt die Prognose vom Vortag. Unten der Tageswert jedes Stands: je schneller er sich dem Ergebnis nähert, desto früher war der Tag absehbar.",
+    historyHelp: "Zu jeder vollen Stunde zwischen 5 und 21 Uhr hält Noxcast die Erwartung für den ganzen Tag fest (gemessene Stunden plus korrigierter Rest). Die Linien zeigen diese Stände von früh (violett) bis spät (gelb), gestrichelt die Prognose, mit der der Tag verglichen wird. Unten der Tageswert jedes Stands: je schneller er sich dem Ergebnis nähert, desto früher war der Tag absehbar.",
     kwh: "kWh", w: "W",
   },
   en: {
@@ -78,7 +78,7 @@ const DAY_TEXT = {
       devOpen: "Hours without satellite values or without a measured value: their deviation is not split.",
     },
     dayHelp: {
-      weather: "What newer weather data and the nightly learning run changed in the forecast of the day.",
+      weather: "What newer weather data, the nightly learning run or changed settings did to the forecast of the day.",
       corr: "The correction from today's measured hours, applied to the hours still ahead.",
       measured: "How far the actual value of the past hours differed from their latest forecast.",
     },
@@ -92,7 +92,7 @@ const DAY_TEXT = {
       snow: "What snow on the modules holds back: on a day with at least 1 cm of snow the modules are fully covered from the snow on, and the snow slides off bit by bit once it is warm enough (model of Marion et al.), as fast as this array learned after earlier snow, else at the standard value for glass modules.",
       limit: "What lies above the power limit set for the array and therefore does not arrive.",
       snowUnlearned: (names) => `Not learned yet how fast snow slides off: ${names}. The snow step assumes the standard value for glass modules there. Learning it takes 2 snowfalls with satellite values after which the array visibly delivered as free modules again (see the array page).`,
-      weather: "What newer weather data and the nightly learning run changed in the forecast of this hour.",
+      weather: "What newer weather data, the nightly learning run or changed settings did to the forecast of this hour.",
       corr: "The correction from today's measured hours (clearer or duller than forecast).",
       replay: "This day was archived without its derivation: recomputed from the archived weather with today's model, so the value can differ from the forecast in the chart.",
     },
@@ -103,7 +103,7 @@ const DAY_TEXT = {
     energyHelp: "Left: the steps of the forecast summed over all hours of the day; losses branch off downwards, gains join from above; at the end the deviation to the actual value. Right: estimated from hourly statistics of PV, house load and battery state of charge (change × capacity). Within an hour PV supplies the house first, then the battery; what is missing comes from the battery and then from the grid. Without a grid sensor the export is not measured but what is left of the balance: it includes what a battery without state of charge or an unmeasured consumer takes (“Grid (rest)”).",
     history: "How the forecast developed", snapshots: "Snapshots", firstLast: "First / last snapshot", jump: "Largest change",
     final: "Result", at: "at", early: "early", late: "late",
-    historyHelp: "At every full hour between 5 am and 9 pm Noxcast records the expectation for the whole day (measured hours plus corrected rest). The lines show these snapshots from early (violet) to late (yellow), dashed the day-ahead forecast. Below, the day total of each snapshot: the faster it approaches the result, the earlier the day was foreseeable.",
+    historyHelp: "At every full hour between 5 am and 9 pm Noxcast records the expectation for the whole day (measured hours plus corrected rest). The lines show these snapshots from early (violet) to late (yellow), dashed the forecast the day is compared with. Below, the day total of each snapshot: the faster it approaches the result, the earlier the day was foreseeable.",
     kwh: "kWh", w: "W",
   },
 };
@@ -201,9 +201,10 @@ class NoxcastDay extends HTMLElement {
     return this._phase === "future" ? new Map(tsRows(arr.forecast, "wh")) : new Map();
   }
 
+  // its name; a sum of both kinds is just "Forecast", as in the waterfall
   _refLabel(arrays) {
-    const t = this._t;
-    return this._phase === "future" ? t.forecast : arrays.some((a) => a.steps_from === "first") ? t.first : t.dayAhead;
+    const t = this._t, first = arrays.filter((a) => a.steps_from === "first").length;
+    return this._phase === "future" || (first && first < arrays.length) ? t.forecast : first ? t.first : t.dayAhead;
   }
 
   _sum(m) { let s = 0; for (const v of m.values()) s += v; return s; }
@@ -378,7 +379,7 @@ class NoxcastDay extends HTMLElement {
     const Sy = Hp + 18, Sh = 14;
     for (const h of span) {
       const s = sky.get(h);
-      if (!s) continue;
+      if (!s || !(s[1] > 0)) continue;          // at the edge of the day the clear sky rounds to zero
       const k = Math.max(0, Math.min(1, s[0] / s[1]));
       svg += `<rect x="${(x(h) + 0.5).toFixed(1)}" y="${Sy}" width="${(x(h + HOUR) - x(h) - 1).toFixed(1)}" height="${Sh}" rx="3" fill="${this._sky(k)}"><title>${this._hm(h)} · ${t.clearness} ${Math.round(k * 100)} %${s[2] != null ? ` · ${this._num(s[2], 0)} °C` : ""}</title></rect>`;
       if (s[2] != null && Number(this._hm(h).slice(0, 2)) % 3 === 0) svg += `<text x="${x(h + HOUR / 2).toFixed(1)}" y="${Sy + Sh + 11}" text-anchor="middle" class="ax">${this._num(s[2], 0)}°</text>`;
@@ -526,7 +527,7 @@ class NoxcastDay extends HTMLElement {
   _history(e) {
     const t = this._t, d = this._data, snaps = (e.history || []).map((s) => [s.at, new Map(tsRows(s, "wh"))]);
     if (!snaps.length) return "";
-    const dayAhead = new Map();
+    const dayAhead = new Map(), refLabel = this._refLabel(e.arrays);
     for (const arr of e.arrays) for (const [h, v] of tsRows(arr.day_ahead, "wh")) dayAhead.set(h, (dayAhead.get(h) || 0) + v);
     const result = new Map();
     for (const arr of e.arrays) for (const [h, v] of this._main(arr)) result.set(h, (result.get(h) || 0) + v);
@@ -563,7 +564,7 @@ class NoxcastDay extends HTMLElement {
     }
     const litSet = new Set(lit), stops = hourStops(span, (h) => litSet.has(h));
     const curve = (m) => smoothPath(hourCurve(stops, (h) => m.get(h)).map(([ts, v]) => [x(ts), y(v)]));
-    if (dayAhead.size) svg += `<path d="${curve(dayAhead)}" class="ref"><title>${t.dayAhead} ${this._kwh(this._sum(dayAhead))} ${t.kwh}</title></path>`;
+    if (dayAhead.size) svg += `<path d="${curve(dayAhead)}" class="ref"><title>${refLabel} ${this._kwh(this._sum(dayAhead))} ${t.kwh}</title></path>`;
     snaps.forEach(([ts, m], i) => {
       const k = snaps.length > 1 ? i / (snaps.length - 1) : 1;
       svg += `<path d="${curve(m)}" fill="none" stroke="${this._mix(k)}" stroke-width="${(1.2 + k * 1.2).toFixed(1)}" stroke-opacity="${(0.35 + 0.65 * k).toFixed(2)}" class="hline"><title>${this._hm(ts)}: ${this._kwh(this._sum(m))} ${t.kwh}</title></path>`;
@@ -587,14 +588,14 @@ class NoxcastDay extends HTMLElement {
     conv += `<path d="M${pts.map(([ts, v]) => `${cx(ts).toFixed(1)},${cy(v).toFixed(1)}`).join(" L")}" class="convline"></path>`;
     conv += pts.map(([ts, v], i) => {
       const k = all[i][0] === null ? 0 : snaps.length > 1 ? (i - (all.length - snaps.length)) / (snaps.length - 1) : 1;
-      const label = all[i][0] === null ? t.dayAhead : this._hm(ts);
+      const label = all[i][0] === null ? refLabel : this._hm(ts);
       return `<circle cx="${cx(ts).toFixed(1)}" cy="${cy(v).toFixed(1)}" r="${all[i][0] === null ? 3.5 : 4}" fill="${all[i][0] === null ? "var(--card-background-color)" : this._mix(k)}" stroke="${all[i][0] === null ? "var(--primary-text-color)" : "none"}" stroke-width="1.4"><title>${label}: ${this._kwh(v)} ${t.kwh}</title></circle>`;
     }).join("");
 
     return `<section class="card pad"><h3>${t.history}</h3><div class="figs">${figs}</div>
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t.history}" class="hfan">${svg}</svg>
       <svg viewBox="0 0 ${W} ${C}" role="img" aria-label="${t.snapshots}">${conv}</svg>
-      <div class="legend"><span><i class="ln dashed"></i>${t.dayAhead}</span><span><i class="sw histsw"></i>${t.snapshots} ${t.early} → ${t.late}</span>${final ? `<span><i class="sw hbarsw"></i>${t.actual}</span>` : ""}</div>
+      <div class="legend"><span><i class="ln dashed"></i>${refLabel}</span><span><i class="sw histsw"></i>${t.snapshots} ${t.early} → ${t.late}</span>${final ? `<span><i class="sw hbarsw"></i>${t.actual}</span>` : ""}</div>
       <p class="help">${t.historyHelp}</p></section>`;
   }
 

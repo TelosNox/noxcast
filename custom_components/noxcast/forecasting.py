@@ -16,7 +16,7 @@ from . import battery as bt
 from . import curtailment as ct
 from . import load as lf
 from . import plan as pl
-from .archive import Day
+from .archive import MIN_DAY_HOURS, Day
 from .explain import LIMIT_TOLERANCE_WH, archived_steps, hour_steps, packed, unpacked
 from .const import TOTAL, Series
 from .effects import day_effects, unshaded
@@ -125,11 +125,11 @@ def day_ahead_of(day: Day | None, arrays, a: float, b: float) -> dict[str, Fixed
     """The forecast for the day [a, b) as it was made the day before, from the archive, for the arrays that have one.
 
     The archive holds the published values and the steps before the cap. Where a fixed limit took something, the
-    result of the steps is the value before it."""
+    result of the steps is the value before it. A day with too few hours left (a damaged file) counts as none."""
     out = {}
     for sid in arrays if day else ():
         hours = [h for h in day.hours if a <= h.ts < b and sid in h.forecast]
-        if not hours:
+        if len(hours) < MIN_DAY_HOURS:
             continue
         steps = archived_steps(hours, sid)
         published = {h.ts: float(h.forecast[sid]) for h in hours}
@@ -292,7 +292,8 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
     for sub_id, arr in arrays.items():
         la = learned.get(sub_id, LearnedArray())
         day = {t: v for t, v in result.forecast[sub_id].items() if t < day_end}
-        result.day_ahead[sub_id] = fixed[sub_id].raw
+        # published as capped back then: what was learned since must not move a fixed value
+        result.day_ahead[sub_id] = fixed[sub_id].raw if fixed[sub_id].hours is None else fixed[sub_id].hours
         result.clear[sub_id] = forecast(site, arr.geometry, la, clear_weather)
         result.clear_free[sub_id] = forecast(site, arr.geometry, unshaded(la), clear_weather)
         clear = {t: v for t, v in result.clear[sub_id].items() if t < day_end}
@@ -308,8 +309,9 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
         result.correction[sub_id] = None if shift is None else round(shift, 3)
         result.expected[sub_id] = expected_hours(day, seen.get(sub_id, {}), clear, ts_now, shift, known)
         corrected = {t: v for t, v in result.expected[sub_id].items() if t > ts_now}
-        today.held[sub_id] = held_forecast(before.held.get(sub_id) or result.day_ahead[sub_id], corrected, ts_now,
-                                           day_start)
+        # not the values held yesterday: without an update until the morning, today's past hours would be missing
+        held = before.held.get(sub_id) if before.day == today.day else None
+        today.held[sub_id] = held_forecast(held or fixed[sub_id].raw, corrected, ts_now, day_start)
         result.held[sub_id] = today.held[sub_id]
         # hours without a complete measurement say nothing about the weather, so nothing about the size of the effects
         cut = cut | {t for t in day if t + 3600 <= ts_now and t not in actual.get(sub_id, {})}
@@ -327,12 +329,10 @@ def pv(site: Site, arrays: dict[str, ArrayConfig], learned: dict[str, LearnedArr
         return hours[t]
 
     if inst is not None:
-        capped_shapes = _cap(result, alt, profile, arrays, inst, seen, ts_now)
-    # published as capped back then: what was learned since must not move a fixed value
+        capped_shapes = _cap(result, alt, profile, arrays, inst, seen, ts_now, fixed)
     for sub_id, f in fixed.items():
         if f.hours is None:
             f.hours = result.day_ahead[sub_id]
-        result.day_ahead[sub_id] = f.hours
     for name in ("forecast", "day_ahead", "expected"):
         series = getattr(result, name)
         capped = capped_shapes.get(name, {})
@@ -395,12 +395,12 @@ def _total(series: dict[str | None, Series]) -> Series:
 
 
 def _cap(result: NoxcastData, alt: dict[str, dict[str, Series]], clear: Callable[[str, float], list[float]],
-         arrays: dict[str, ArrayConfig], inst: Installation, actual: dict[str, Series], now: float
-         ) -> dict[str, dict[str, dict[float, list[float]]]]:
+         arrays: dict[str, ArrayConfig], inst: Installation, actual: dict[str, Series], now: float,
+         fixed: dict[str, Fixed]) -> dict[str, dict[str, dict[float, list[float]]]]:
     """Cap the published values of arrays with a fixed limit, their own or one they share with others (a system
     without a battery holding several arrays), keeping the uncapped ones (see pv).
 
-    Measured hours stay as measured. Held values are capped too: they are forecasts of hours that have begun.
+    Measured hours stay as measured, and a forecast that was published before (fixed) as it was. Held values are capped too: they are forecasts of hours that have begun.
     clear(array, hour start): its clear-sky power at the hour's sub-steps. Returns per series (forecast, day_ahead,
     expected) and array the capped power at the sub-steps of each hour the cap changed or that stays as measured,
     the shape of its 15-minute steps.
@@ -412,7 +412,8 @@ def _cap(result: NoxcastData, alt: dict[str, dict[str, Series]], clear: Callable
         return steps
     result.limits, result.caps = limits, caps
     result.uncapped = {name: {sid: dict(getattr(result, name)[sid]) for sid in arrays}
-                       for name in ("forecast", "day_ahead", "expected")}
+                       for name in ("forecast", "expected")}
+    result.uncapped["day_ahead"] = {sid: dict(f.raw) for sid, f in fixed.items()}
     capped = sorted(result.capped)
 
     def profile(sid: str, t: float) -> list[float]:
@@ -422,7 +423,7 @@ def _cap(result: NoxcastData, alt: dict[str, dict[str, Series]], clear: Callable
         return profiles[t]
 
     def measured(sid: str, t: float, hour: dict[str, float]) -> list[float]:
-        """A measured hour stays as it is. Its sub-steps stay under its own limit and under its share of a shared
+        """A measured or published hour stays as it is. Its sub-steps stay under its own limit and under its share of a shared
         one (by its part of the members' sum), so its 15-minute steps do too."""
         bounds = [limits[sid]] if sid in limits else []
         for cap in caps:
@@ -450,7 +451,7 @@ def _cap(result: NoxcastData, alt: dict[str, dict[str, Series]], clear: Callable
                     shapes.setdefault(sid, {})[t] = measured(sid, t, hour)
 
     apply(result.forecast, name="forecast")
-    apply(result.day_ahead, name="day_ahead")
+    apply(result.day_ahead, lambda sid, t: fixed[sid].hours is not None, name="day_ahead")
     apply(result.held)
     apply(result.expected, lambda sid, t: t + 3600 <= now and t in actual.get(sid, {}), name="expected")
     for hours in alt.values():

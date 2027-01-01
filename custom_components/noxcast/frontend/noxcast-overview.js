@@ -15,7 +15,7 @@ const OV_TEXT = {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden", noEntry: "Noxcast ist noch nicht eingerichtet.",
     notLoaded: "Dieser Standort läuft gerade nicht. Den Grund zeigt Home Assistant unter Einstellungen > Geräte & Dienste > Noxcast.",
     today: "Heute", expected: "Erwartet heute", sofar: "Bis jetzt", rest: "Rest heute", power: "Leistung jetzt",
-    dayAhead: "Prognose Vortag {v}", first: "erste Prognose heute {v}", range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · Prognose dafür {v} kWh", forecastPart: "davon verglichen {a} kWh · Prognose dafür {v} kWh",
+    reference: { day_ahead: "Prognose Vortag", first: "erste Prognose heute", mixed: "Prognose Vortag (teils von heute)" }, range: "Spanne {a}–{b} kWh", clear: "klar {v}", forecastFor: "bis {t} · {n} dafür {v} kWh", forecastPart: "davon verglichen {a} kWh · {n} dafür {v} kWh",
     noActual: "noch keine Messwerte für heute", noValues: "Messwerte fehlen: {n}", hourFc: "erwartet diese Stunde {v}", peak: "stärkste Stunde {t}",
     asPlanned: "Wie vorhergesagt", sunnier: "Sonniger als vorhergesagt", dimmer: "Trüber als vorhergesagt",
     lForecast: "Prognose", lActual: "Ist", lExpected: "Erwartet", lBand: "Spanne (Wolken)", lClear: "Klarer Himmel", now: "jetzt",
@@ -40,7 +40,7 @@ const OV_TEXT = {
     outdated: "Noxcast was updated – please reload the page", noEntry: "Noxcast is not set up yet.",
     notLoaded: "This site is not running at the moment. Home Assistant shows the reason under Settings > Devices & services > Noxcast.",
     today: "Today", expected: "Expected today", sofar: "So far", rest: "Rest of today", power: "Power now",
-    dayAhead: "day-ahead forecast {v}", first: "first forecast today {v}", range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · forecast for it {v} kWh", forecastPart: "{a} kWh of it compared · forecast for that {v} kWh",
+    reference: { day_ahead: "day-ahead forecast", first: "first forecast today", mixed: "day-ahead forecast (partly from today)" }, range: "range {a}–{b} kWh", clear: "clear {v}", forecastFor: "until {t} · {n} for it {v} kWh", forecastPart: "{a} kWh of it compared · {n} for that {v} kWh",
     noActual: "no measurements for today yet", noValues: "Measurements missing: {n}", hourFc: "expected this hour {v}", peak: "strongest hour {t}",
     asPlanned: "As forecast", sunnier: "Sunnier than forecast", dimmer: "Duller than forecast",
     lForecast: "Forecast", lActual: "Actual", lExpected: "Expected", lBand: "Range (clouds)", lClear: "Clear sky", now: "now",
@@ -195,7 +195,9 @@ class NoxcastOverview extends HTMLElement {
     const k = (wh) => kwh(wh, this._lang), k2 = (wh) => kwh(wh, this._lang, 2);
     this._set("s-exp", today ? `${k2(today.expected_wh ?? today.wh)} <span class="muted unit">kWh</span>` : "–");
     const sub = [];
-    if (today && today.day_ahead_wh != null) sub.push(fill(d.first ? t.first : t.dayAhead, { v: k(today.day_ahead_wh) }));
+    // which forecast the day is measured against (views.overview_entry); the chart's legend calls the latest one "Forecast"
+    const refName = t.reference[d.reference];
+    if (today && today.day_ahead_wh != null) sub.push(`${refName} ${k(today.day_ahead_wh)}`);
     if (today && today.p10 != null) sub.push(fill(t.range, { a: k(today.p10), b: k(today.p90) }));
     if (today && today.clear_free_wh) sub.push(fill(t.clear, { v: k(today.clear_free_wh) }));
     this._set("s-exp-sub", esc(sub.join(" · ")));
@@ -211,7 +213,7 @@ class NoxcastOverview extends HTMLElement {
     const all = measured.reduce((s, h) => s + h.act, 0);
     this._set("s-sofar", measured.length ? `${k2(all)} <span class="muted unit">kWh</span>` : "–");
     const dev = fc > 0 ? act / fc - 1 : null;
-    this._set("s-sofar-sub", !measured.length ? (gaps.length ? "" : esc(t.noActual)) : !done.length ? "" : `${esc(all - act >= 50 ? fill(t.forecastPart, { a: k(act), v: k(fc) }) : fill(t.forecastFor, { t: this._hm(done[done.length - 1].ts + 3600), v: k(fc) }))}${dev !== null ? ` · <span class="${dev >= 0 ? "good" : "warn"}">${dev >= 0 ? "+" : "−"}${num(Math.abs(dev) * 100, this._lang)} %</span>` : ""}`);
+    this._set("s-sofar-sub", !measured.length ? (gaps.length ? "" : esc(t.noActual)) : !done.length ? "" : `${esc(all - act >= 50 ? fill(t.forecastPart, { n: refName, a: k(act), v: k(fc) }) : fill(t.forecastFor, { n: refName, t: this._hm(done[done.length - 1].ts + 3600), v: k(fc) }))}${dev !== null ? ` · <span class="${dev >= 0 ? "good" : "warn"}">${dev >= 0 ? "+" : "−"}${num(Math.abs(dev) * 100, this._lang)} %</span>` : ""}`);
     this._set("s-pill", dev === null || fc < 200 ? "" : Math.abs(dev) <= PLAN_BAND ? `<span class="pill good">${t.asPlanned}</span>`
       : dev > 0 ? `<span class="pill good">${t.sunnier}</span>` : `<span class="pill warn">${t.dimmer}</span>`);
     // the hour now and the strongest hour of the expected curve

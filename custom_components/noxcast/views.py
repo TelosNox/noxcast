@@ -645,23 +645,22 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
         # empty while the data still belong to the day before (the midnight update has not finished)
         fixed = {t: v for t, v in data.day_ahead.get(sid, {}).items() if a <= t < b} if today else {}
         if fixed and data.day_ahead_steps.get(sid):
-            steps, source = data.day_ahead_steps[sid], "first" if sid in data.first else "day_ahead"
+            # also without a limit now: the fixed value keeps the cap it was published with
+            steps = explain.with_limit(data.day_ahead_steps[sid], fixed)
+            source = "first" if sid in data.first else "day_ahead"
         elif not current and stored:
             steps, source = stored, "day_ahead"
         else:
             steps, source = live[sid], "current" if current else "replay"
         # the forecast these steps explain, where a fixed limit capped it after the steps
-        if fixed:
-            if sid in data.capped:
-                steps = explain.with_limit(steps, fixed)
-        elif source == "current" and sid in data.capped:
+        if source == "current" and sid in data.capped:
             steps = explain.with_limit(steps, data.forecast.get(sid, {}))
-        elif source == "day_ahead" and (limit := getattr(arr, "limit_w", None)) is not None:
+        elif not fixed and source == "day_ahead" and (limit := getattr(arr, "limit_w", None)) is not None:
             # capped wherever the forecast was above the limit, whether or not the actual reached it; a capped
             # value is never above the limit, so an archived forecast above it differs for another reason
             steps = explain.with_limit(steps, {h.ts: h.forecast[sid] for h in arch
                                                if sid in h.forecast and h.forecast[sid] <= limit + explain.LIMIT_TOLERANCE_WH})
-        elif source == "day_ahead" and (groups := _shared(arrays, sid)):
+        elif not fixed and source == "day_ahead" and (groups := _shared(arrays, sid)):
             # a limit shared with other arrays capped their sum: the same, on the sum of the group's forecasts
             steps = explain.with_limit(steps, {h.ts: h.forecast[sid] for h in arch if sid in h.forecast and all(
                 sum(h.forecast.get(m, 0.0) for m in members) <= w + explain.LIMIT_TOLERANCE_WH for members, w in groups)})
@@ -828,10 +827,11 @@ def overview_entry(arrays: dict, data, consumers: dict, days: int, today: date, 
     """
     a, b = day_start(today), day_start(today + timedelta(days=1))
     out: dict[str, Any] = {"today": overview_today(arrays, data, a, b) if data is not None else None,
-                           "day_end": b, "days": [], "battery": None, "load": None, "running": None, "unmeasured": [], "first": False}
+                           "day_end": b, "days": [], "battery": None, "load": None, "running": None, "unmeasured": [], "reference": "day_ahead"}
     if data is not None:
-        # an array without a forecast from the day before: its first one of today is no day-ahead forecast
-        out["first"] = bool(data.first)
+        # without a forecast from the day before an array is measured against its first one of today
+        if data.first:
+            out["reference"] = "first" if data.first == set(data.fixed) else "mixed"
         # data of another day (its midnight run has not finished yet) has nothing measured today
         if data.day_start == a:
             out["running"] = overview_running(data)

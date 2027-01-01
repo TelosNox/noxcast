@@ -12,12 +12,19 @@ breaking changes.
   all day. It used to follow the weather until 06:00 and was fixed then, while past days were compared with the forecast
   from the evening before, so the deviation of a day changed at midnight. If an automation reads *Forecast today* to plan
   the day, switch it to *Expected today* or *Expected remaining today*, which always use the latest weather. The entity
-  IDs and attributes stay the same.
+  IDs stay the same; the attribute `fixed_at` now says when that forecast was made, normally shortly before midnight.
 
 ### Changed
 - Day view, cards and overview compare today with the forecast from the evening before, as they do for past days. What
   newer weather data and the nightly learning run changed since is a step of its own in the day view (*Newer data*). An
   array without such a forecast, just added or in a new installation, keeps its first forecast of the day.
+- The weather card with `pv_today: forecast` shows the forecast from the evening before as today's yield, like the sensor
+  *Forecast today*.
+
+### Fixed
+- When the weather source could not be reached for more than a day, the day view and the overview had no running forecast
+  for the hours before its first answer on the new day.
+- Day view: the weather strip no longer shows "Clearness NaN %" in an hour at the edge of the day.
 
 ### Removed
 - *Prediction and reality* in the *Battery & surplus* tab. It compared the morning's times for full and empty with the

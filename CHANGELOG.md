@@ -7,6 +7,11 @@ breaking changes.
 
 ## Unreleased
 
+### Fixed
+- Rule for closed low cloud: *Diagnostics* also says when a rule that was switched off comes on again (below 50 %). If you
+  switch the satellite off, the last verdict holds, so a rule that was already off stays off; the notes for 0.17.0b3 said
+  it always stays on.
+
 ## [0.17.0b3] - 2027-01-01
 
 ### Added

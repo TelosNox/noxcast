@@ -941,7 +941,7 @@ temperature turn this irradiance into the clear-sky power of the array.
   stays below 28° at noon, Noxcast counts with at most 30 % of the clear-sky irradiance in such hours, for the mean and
   for each archived model. The day view names these hours; the archive keeps the reported values.
   The nightly learning run compares both variants with the satellite and switches the rule off where it clearly does harm;
-  this needs 45 days of the dark season. Until then, and without the satellite, the rule stays on. *Diagnostics* shows the verdict.
+  this needs 45 days of the dark season. Until then the rule is on; without the satellite the last verdict holds. *Diagnostics* shows the verdict.
 - The weather entity uses the same averaged values for 7 days. Condition: precipitation
   ≥ 0.1 mm/h is rain (≥ 4 mm pouring, snow at ≤ 0 °C, sleet up to 2 °C), otherwise cloud cover
   < 20 % sunny / clear night, < 70 % partly cloudy, else cloudy; wind ≥ 10.8 m/s windy;

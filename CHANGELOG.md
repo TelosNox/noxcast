@@ -7,6 +7,11 @@ breaking changes.
 
 ## Unreleased
 
+### Removed
+- *Prediction and reality* in the *Battery & surplus* tab. It compared the morning's times for full and empty with the
+  measured level, but could not tell whether the weather, the load or the battery caused a miss. What *Battery full at*
+  and *Battery empty at* showed in the morning is in the history of these sensors in Home Assistant.
+
 ## [0.16.0] - 2027-01-01
 
 All changes since 0.15.1: the pre-releases 0.16.0b1 and 0.16.0b2 (their single steps are listed below). Arrays with a

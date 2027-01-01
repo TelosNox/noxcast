@@ -517,7 +517,7 @@ Each browser remembers the switch, and a link from the overview into one of thos
 | Day | One day (up to 400 days back, 2 ahead): the arrays stacked, forecast vs expectation vs actual, P10–P90, hourly weather, shade and reflection periods; under *Groups* a chart per array with hour axis and scale, measured part strong, forecast part faint, the 6 am or day-ahead forecast dashed, and its actual value so far today; all arrays side by side on one scale, or one chosen array large with its own scale and its shade and reflection periods (the choice also sets the waterfall); for the whole day or a chosen hour, per array or all together, a waterfall from clear sky through clouds, shade, reflection, heat and, where learned, snow to the forecast and the actual value, and for past days why the actual value differed, in parts that add up: weather measured by satellite, shade missed, limited hours and the model (hours without satellite values stay not split); how the day's expectation developed hour by hour; where the energy went (PV, battery, grid, house) |
 | Forecast accuracy | Day-ahead forecasts against actual over 14 / 30 / 90 days: error, bias, the error without days with snow or an outage and without hours with a full battery (marked in the chart), calendar, by weather class, each weather model against the mean; with the satellite filter the split into weather part and model part; how often the actual value fell below, inside or above the published P10–P90 range, per weather class, for whole days and single hours; a nightly backtest: today's model on past days, and on days it did not learn from; on request a comparison of every weather model and pair over the past year, with a recommendation |
 | Load | Rest of today and tomorrow by part (base load, each consumer), learned profiles, backtest, suggested recurring devices |
-| Battery & surplus | Simulation until tomorrow's charge start, with several systems also per system, what-if with more capacity or an extra consumer, the capacity and round trip each battery shows, the morning prediction against what happened, last 30 days |
+| Battery & surplus | Simulation until tomorrow's charge start, with several systems also per system, what-if with more capacity or an extra consumer, the capacity and round trip each battery shows, last 30 days |
 | Installation | The installation as entered: household, systems, subsystems, PV arrays and batteries, and per setting whether Noxcast computes it exactly, simplified or not yet |
 | Diagnostics | Installed version, weather, last learning run, archive; every sensor Noxcast reads with state, statistics and coverage; missing data and errors |
 
@@ -1020,10 +1020,8 @@ correction, plus the consumers that run now.
   *Battery lowest level (48 h)*, for tariff and charge planners.
 - With a battery plan the same simulations run once more with its windows: in a discharge pause the battery delivers
   nothing, in a grid charge window it charges at the window's power, PV first, up to the target or the upper limit,
-  with the round trip as from PV. They give the entities with plan, the card's line and the review; everything else,
-  also the planning of flexible consumers, stays without.
-- The first simulation after 06:00 is kept per day and compared with the measured SOC; with a plan the one with it,
-  and the plan along with it.
+  with the round trip as from PV. They give the entities with plan, the card's line and the *Battery & surplus* tab; everything
+  else, also the planning of flexible consumers, stays without.
 - **Flexible consumers:** without a battery, a run's PV share is the part the surplus (PV above the load) covers.
   With a battery, surplus is not free: what a run takes would otherwise charge the battery, which then runs empty
   earlier. There the battery simulation runs with and without the run over the 48-hour outlook: the PV share is

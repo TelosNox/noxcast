@@ -36,7 +36,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from statistics import median
-from datetime import date, datetime, timedelta
+from datetime import datetime
 
 from .const import Series
 
@@ -347,7 +347,6 @@ class Simulation:
     points: list[tuple[float, float]] = field(default_factory=list)   # (time, state of charge 0..1)
     full_at: float | None = None          # first time the upper limit is reached
     empty_at: float | None = None         # first time the lower limit is reached with load left over
-    empties: list[float] = field(default_factory=list)                  # every hour's time at the lower limit with load left
     lost_from: float | None = None        # first hour with surplus that does not fit
     lost_wh: float = 0.0                  # surplus that does not fit (fed in or curtailed)
     fed_in_wh: float = 0.0                # of that, fed into the grid
@@ -440,9 +439,8 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
             give = min(need * (1.0 - blocked), avail, limit)
             e -= give / eta
             if give < need * (1.0 - blocked) and avail <= limit:
-                sim.empties.append(start + (give / need) * (min(t + step, end) - start))
                 if sim.empty_at is None:
-                    sim.empty_at = sim.empties[-1]
+                    sim.empty_at = start + (give / need) * (min(t + step, end) - start)
             sim.grid_wh += need - give
             hour.update(battery=round(hour["battery"] - give, 1), grid=round(need - give, 1))
         if charges:
@@ -683,7 +681,6 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
             hour["battery"] = round(took - give[i], 1)
             # empty: the battery gave all it had left, below its power, with load (or fixed power) left over
             if avail[i] <= power[i] and give[i] >= avail[i] - 1e-9 and (short[i] or (i in follow and grid_wh > 0.5)):
-                sim.empties.append(stop)
                 if sim.empty_at is None:
                     sim.empty_at = stop
             hours.append(hour)
@@ -811,7 +808,6 @@ def _whole(units: list[Unit], sims: dict[str, Simulation], whole: Simulation) ->
     for attr in ("full_at", "empty_at"):
         found = [getattr(s, attr) for s, _ in parts if getattr(s, attr) is not None]
         setattr(whole, attr, min(found) if found else None)
-    whole.empties = sorted(t for s, _ in parts for t in s.empties)
     if whole.points:
         best = max(whole.points, key=lambda p: p[1])
         whole.max_soc, whole.max_soc_at = best[1], best[0]
@@ -1104,65 +1100,7 @@ def soc_days(series: list[tuple[float, list[tuple[float, float, float]]]], day_o
     return [{**d, "min": round(d["min"], 4), "max": round(d["max"], 4)} for d in days.values()]
 
 
-# ---------------------------------------------------------------- prediction against what happened
-
-PREDICTION_DAYS = 30            # predictions kept
-
-
-def night_empty(points: list[tuple[float, float]], low: float,
-                empties: list[float] | None = None) -> tuple[bool, float | None]:
-    """(charged, empty for the night) of a state of charge curve until the next charge start.
-
-    Empty for the night is when the battery reaches its lower limit for the last time and stays there until
-    the end of the curve; empty phases before, on a day of changing weather, do not count. A rise at the very
-    end that only goes up is the next morning's charge starting before the predicted charge start, not a
-    night the battery lasted: it is cut off. Charged is False when the battery never got above the limit
-    before: then nothing ran empty. empties: the simulation's times at the limit (see simulate), which place
-    the empty time within its hour; without them it is the first sample at the limit (5-minute statistics).
-    """
-    near = low + LIMIT_TOLERANCE
-    at = [i for i, (_, s) in enumerate(points) if s <= near]
-    if at and at[-1] < len(points) - 1:
-        peak = -math.inf
-        for _, s in points[at[-1] + 1:]:
-            peak = max(peak, s)
-            if s < peak - LIMIT_TOLERANCE:
-                break
-        else:
-            points = points[:at[-1] + 1]                     # only rising after the last time at the limit
-    above = [i for i, (_, s) in enumerate(points) if s > near]
-    if not above:
-        return False, None
-    i = above[-1]
-    if i == len(points) - 1:
-        return True, None                                    # still above the limit at the end: holds the night
-    (t1, s1), (t2, s2) = points[i], points[i + 1]
-    if empties is None:
-        return True, t2
-    exact = next((e for e in empties if t1 <= e <= t2), None)
-    if exact is not None:
-        return True, exact
-    if s1 <= s2:
-        return True, t2
-    return True, t1 + (s1 - near) / (s1 - s2) * (t2 - t1)
-
-
-def prediction(sim: Simulation, storage: Battery, made: float, day_end: float, until: float) -> dict:
-    """What the morning simulation says about the day: when full, when empty for the night, the highest state of charge.
-
-    "empty" is looked for until `until` (the next charge start), since the battery usually runs empty
-    in the night; "full" and the highest state of charge belong to the day itself. `night` marks
-    predictions whose "empty" is empty for the night; older ones hold the first time empty after the
-    morning, which is the morning itself when the battery is empty then.
-    """
-    today = [s for t, s in sim.points if t < day_end]
-    charged, empty = night_empty([(t, s) for t, s in sim.points if t <= until], storage.min_soc, sim.empties)
-    return {"made": made, "until": until,
-            "full_at": sim.full_at if sim.full_at is not None and sim.full_at < day_end else None,
-            "empty_at": empty, "charged": charged, "night": True,
-            "max_soc": round(max(today), 4) if today else None,
-            "max": storage.max_soc, "min": storage.min_soc}
-
+# ---------------------------------------------------------------- the plan's windows for display
 
 def window_charges(sim: Simulation, windows: list[Window]) -> list[tuple[Window, float, float | None]]:
     """Per window of the plan: Wh charged from the grid in it (before losses) and the level at its end, of the
@@ -1173,66 +1111,3 @@ def window_charges(sim: Simulation, windows: list[Window]) -> list[tuple[Window,
 def window_dict(w: Window) -> dict:
     return {"start": w.start, "end": w.end, "mode": w.mode, "power_w": w.power_w,
             "target_soc": round(w.target * 100, 1) if w.target is not None else None}
-
-
-def remember(log: dict[str, dict], day: date, battery: dict, now: float) -> dict[str, dict] | None:
-    """The log with the day's first prediction (see day_simulation) added and old days dropped; None if it has one.
-
-    With a plan the prediction is the one with it, which is what Noxcast expects; the plan is kept with it, so a
-    battery that went otherwise shows whether the plan was carried out differently."""
-    key = day.isoformat()
-    if key in log:
-        return None
-    planned = battery.get("plan")
-    pred = prediction(planned["sim"] if planned else battery["sim"], battery["storage"], now, battery["day_end"],
-                      battery["charge_start"])
-    if planned:
-        pred["plan"] = [window_dict(w) for w in planned["windows"]]
-    log = {**log, key: pred}
-    oldest = (day - timedelta(days=PREDICTION_DAYS)).isoformat()
-    return {k: v for k, v in log.items() if k >= oldest}
-
-
-def combined_soc(series: list[tuple[float, Series]]) -> Series:
-    """All batteries as one storage: state of charge 0..1 weighted by capacity, where every battery has a value.
-
-    series: per battery (capacity_wh, {time: state of charge 0..1}).
-    """
-    cap = sum(c for c, _ in series)
-    if not cap or not series:
-        return {}
-    common = set(series[0][1])
-    for _, s in series[1:]:
-        common &= set(s)
-    return {t: sum(c * s[t] for c, s in series) / cap for t in sorted(common)}
-
-
-def outcome(soc: Series, pred: dict, day_end: float, step: float = 300.0) -> dict | None:
-    """What happened to a prediction: first time full and empty in the same windows, highest state of charge.
-
-    soc: combined state of charge per period start (5-minute statistics). `complete` tells whether the
-    data already cover the whole window, i.e. whether "not empty" is final.
-    """
-    made, until = pred["made"], pred["until"]
-    day = sorted((t, s) for t, s in soc.items() if made <= t < day_end)
-    if not day:
-        return None
-    full = next((t for t, s in day if s >= pred["max"] - LIMIT_TOLERANCE), None)
-    charged, empty = night_empty(sorted((t, s) for t, s in soc.items() if made <= t < until), pred["min"])
-    last = max(soc)
-    return {"full_at": full, "empty_at": empty, "charged": charged, "max_soc": round(max(s for _, s in day), 4),
-            "complete": last + step >= until, "day_complete": last + step >= day_end}
-
-
-def prediction_review(log: dict[str, dict], soc: Series, day_end_of) -> list[dict]:
-    """Logged predictions with their outcome, oldest first; days without data are left out.
-
-    day_end_of: date key -> end of that local day (timestamp).
-    """
-    out = []
-    for key in sorted(log):
-        pred = log[key]
-        result = outcome(soc, pred, day_end_of(key))
-        if result is not None:
-            out.append({"date": key, "predicted": pred, "actual": result})
-    return out

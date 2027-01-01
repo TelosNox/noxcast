@@ -94,7 +94,7 @@ Eine Tageskarte mit der Leistung jetzt und dem Verlauf des Tages und eine Wetter
 | Teil | Was du bekommst |
 |---|---|
 | PV-Prognose | Je PV-Gruppe und gesamt: heute, morgen, übermorgen (bis 7 Tage), stündlich und in 15-Minuten-Schritten, mit P10–P90-Band; als Solarprognose im Energie-Dashboard angeboten, auch für vergangene Tage |
-| Heute | Prognose um 06:00 fixiert, Erwartung des Tages (gemessen + korrigierter Rest), Restenergie |
+| Heute | Prognose vom Vorabend, Erwartung des Tages (gemessen + korrigierter Rest), Restenergie |
 | Lernen | Wirkungsgrad, Schattenkarte, Horizontlinie, Reflexion, Richtungsfaktor, Himmelssicht, Temperaturverlust |
 | Wetter | Open-Meteo, auch als Wetter-Entität fürs Dashboard |
 | Genauigkeit | Archiv der Vortagsprognosen: Prognose gegen Ist, aufgeteilt in Wetterfehler und Modellfehler; nächtlicher Backtest |
@@ -523,7 +523,7 @@ ihn ein. Reiter:
 |---|---|
 | Übersicht | Der Einstieg: heute erwartet, bis jetzt gegen die Prognose dafür, Rest heute und PV-Leistung jetzt mit dem Tagesverlauf; für flexible Verbraucher, ob jetzt starten, und die besten Fenster; Ladestand des Akkus, wann voll und wann leer, verlorener Überschuss; die nächsten Tage mit Spanne und klarem Himmel (ohne Schatten); die Prognose von gestern gegen Ist und der Fehler der letzten 14 Tage; eine Statuszeile mit letztem Lernlauf, Sensoren ohne Werte und der installierten Version. Jeder Teil führt in den Reiter, der ihn erklärt |
 | Gelerntes | Ein Lernstand (letzter und nächster Lernlauf, was jede PV-Gruppe erreicht hat und was bis zu belastbaren Werten noch fehlt, und am Ende der Seite für Administratoren ein Knopf für einen Lernlauf von Hand); was der letzte nächtliche Lernlauf je PV-Gruppe geändert hat; je PV-Gruppe die gelernten Karten für Schatten, Reflexion und Richtung über Sonnenazimut × Höhe, mit Ebenen dafür, wie sicher jedes Feld ist und wie es sich im letzten Lauf geändert hat, mit den Sonnenbahnen des Jahres, ein Datumsregler, Werte je Feld, ein Raster Monat × Stunde, Kennzahlen (Wirkungsgrad, Himmelssicht, Temperaturkoeffizient, Abdeckung), wo gelernt, wie Schnee auf ihr lag, und eine Plausibilitätsprüfung von Neigung und Azimut |
-| Tag | Ein Tag (bis 400 Tage zurück, 2 voraus): die PV-Gruppen übereinander, Prognose gegen Erwartung gegen Ist, P10–P90, Wetter je Stunde, Schatten- und Reflexionszeiten; unter *Gruppen* ein Diagramm je PV-Gruppe mit Stundenachse und Skala, gemessener Teil kräftig, Prognose blass, die Prognose 6 Uhr bzw. Vortag gestrichelt, und ihr Ist bis jetzt; alle PV-Gruppen nebeneinander auf einer Skala oder eine gewählte groß mit eigener Skala und ihren Schatten- und Reflexionszeiten (die Wahl gilt auch für den Wasserfall); für den ganzen Tag oder eine gewählte Stunde, je PV-Gruppe oder alle zusammen, ein Wasserfall vom klaren Himmel über Wolken, Schatten, Reflexion, Wärme und, wo gelernt, Schnee bis zur Prognose und zum Ist, und für vergangene Tage, warum das Ist abwich, in Teilen, die sich aufaddieren: Wetter laut Satellit, verfehlter Schatten, begrenzte Stunden und Modell (Stunden ohne Satellitenwerte bleiben nicht aufgeteilt); wie sich die Erwartung des Tages Stunde für Stunde entwickelt hat; wohin die Energie ging (PV, Akku, Netz, Haus) |
+| Tag | Ein Tag (bis 400 Tage zurück, 2 voraus): die PV-Gruppen übereinander, Prognose gegen Erwartung gegen Ist, P10–P90, Wetter je Stunde, Schatten- und Reflexionszeiten; unter *Gruppen* ein Diagramm je PV-Gruppe mit Stundenachse und Skala, gemessener Teil kräftig, Prognose blass, die Prognose vom Vortag gestrichelt, und ihr Ist bis jetzt; alle PV-Gruppen nebeneinander auf einer Skala oder eine gewählte groß mit eigener Skala und ihren Schatten- und Reflexionszeiten (die Wahl gilt auch für den Wasserfall); für den ganzen Tag oder eine gewählte Stunde, je PV-Gruppe oder alle zusammen, ein Wasserfall vom klaren Himmel über Wolken, Schatten, Reflexion, Wärme und, wo gelernt, Schnee bis zur Prognose und zum Ist, und für vergangene Tage, warum das Ist abwich, in Teilen, die sich aufaddieren: Wetter laut Satellit, verfehlter Schatten, begrenzte Stunden und Modell (Stunden ohne Satellitenwerte bleiben nicht aufgeteilt); wie sich die Erwartung des Tages Stunde für Stunde entwickelt hat; wohin die Energie ging (PV, Akku, Netz, Haus) |
 | Prognosegüte | Vortagsprognosen gegen Ist über 14 / 30 / 90 Tage: Fehler, Verzerrung, der Tagesfehler ohne Tage mit Schnee oder Ausfall und ohne Stunden mit vollem Akku (im Diagramm markiert), Kalender, nach Wetterklasse, jedes Wettermodell gegen das Mittel; mit Satellitenfilter die Aufteilung in Wetteranteil und Modellanteil; wie oft der Ist-Wert unter, in oder über dem veröffentlichten Bereich P10–P90 lag, je Wetterklasse, für ganze Tage und einzelne Stunden; ein nächtlicher Backtest: das heutige Modell auf vergangenen Tagen, auch auf Tagen, aus denen es nicht gelernt hat; auf Knopfdruck ein Vergleich aller Wettermodelle und Modellpaare über das letzte Jahr, mit Empfehlung |
 | Last | Rest von heute und morgen nach Teilen (Grundlast, jeder Verbraucher), gelernte Profile, Backtest, vorgeschlagene wiederkehrende Geräte |
 | Akku & Überschuss | Simulation bis zum Ladebeginn morgen, bei mehreren Systemen auch je System, Was-wäre-wenn mit mehr Kapazität oder einem zusätzlichen Verbraucher, Kapazität und Wirkungsgrad, wie jeder Akku sie zeigt, letzte 30 Tage |
@@ -559,7 +559,7 @@ Darstellung.
   als Bänder im Akku-Streifen (Netzladen blau, Entladepause schraffiert), der Ladestand mit Plan als Linie und der ohne
   Plan gepunktet, wo er abweicht, im Tooltip das Fenster, die Netzladung und beide Ladestände. Unter dem Diagramm:
   woher der Plan kommt und seine noch kommenden Fenster, oder warum die Prognose ohne ihn rechnet.
-- **Zahlen des Tages** unter dem Diagramm: Ist, Erwartung, die Prognose vom Morgen, Schattenverlust und die Prognose
+- **Zahlen des Tages** unter dem Diagramm: Ist, Erwartung, die Prognose vom Vortag, Schattenverlust und die Prognose
   für morgen.
 
 | Option | Standard | |
@@ -611,7 +611,7 @@ Geräte **Noxcast (gesamt)** und **Noxcast *PV-Gruppe***:
 
 | Entität | Gesamt | PV-Gruppe | Hinweise |
 |---|---|---|---|
-| Prognose heute | ✓ | ✓ | Um 06:00 fixiert |
+| Prognose heute | ✓ | ✓ | Vom Vorabend, den ganzen Tag gleich; zum Planen am Tag selbst *Erwartung heute* nehmen |
 | Erwartung heute | ✓ | ✓ | Gemessene Stunden + korrigierter Rest |
 | Erwartung Rest heute | ✓ | ✓ | Rest von *Erwartung heute* |
 | Prognose morgen, übermorgen | ✓ | ✓ | |
@@ -927,7 +927,10 @@ vorhergesagten Lufttemperatur aus dieser Einstrahlung die Leistung der Gruppe be
 <details><summary>Details</summary>
 
 - Die Prognose wird alle 30 Minuten und beim Start aktualisiert.
-- **Prognose heute** wird um 06:00 fixiert. **Erwartung heute** = gemessene Stunden + der Rest, korrigiert danach, wie
+- **Prognose heute** ist der letzte Stand von *Prognose morgen* vor Mitternacht und bleibt den ganzen Tag gleich, damit
+  du siehst, wie sich der Tag dagegen entwickelt hat; vergangene Tage werden mit derselben Prognose verglichen. Eine
+  PV-Gruppe ohne sie (gerade hinzugefügt, oder eine neue Installation) behält ihre erste Prognose des Tages. `fixed_at`
+  sagt, wann sie erstellt wurde. **Erwartung heute** = gemessene Stunden + der Rest, korrigiert danach, wie
   viel klarer oder wolkiger die letzten Stunden waren als vorhergesagt (die halbe Abweichung für die laufende Stunde,
   halbiert mit jeder weiteren Stunde, nie über klarem Himmel). Die laufende Stunde zählt ab 15 gemessenen Minuten.
   Eine Stunde, in der ein voller Akku die PV abgeregelt haben kann (siehe *Akkus*), zählt nur, wenn sie sonniger war als vorhergesagt: Der Wechselrichter hat dann vielleicht

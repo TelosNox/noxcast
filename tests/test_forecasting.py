@@ -1,4 +1,5 @@
-"""Hourly forecast pipeline: today's measurements, morning fix, totals, held values, load, band, battery, plan."""
+"""Hourly forecast pipeline: today's measurements, today's fixed forecast, totals, held values, load, band, battery, plan."""
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ bt = load("battery")
 pl = load("plan")
 model = load("model")
 explain = load("explain")
+archive = load("archive")
 solar = load("solar")
 
 SITE = solar.Site(48.0, 8.0, 300.0)
@@ -95,50 +97,66 @@ def test_measured_energy_counts_only_measurements():
     assert data.measured == {"a": 12.0, "b": None} and data.running == {}
 
 
-def test_morning_fix_totals_and_held_hours():
-    early, today, _ = run(5)
-    assert early.morning_fixed is None and today.morning_fixed is None
-    assert early.forecast[None] == {t: early.forecast["a"][t] + early.forecast["b"][t] for t in early.forecast["a"]}
-    later, today, _ = run(7, today)
-    assert today.morning_fixed == DAY + timedelta(hours=7) and later.morning["a"] == today.morning["a"]
-    assert max(today.morning["a"]) < DAY_END
-    # the steps are fixed with the morning values and add up to them
-    steps = today.morning_steps["a"]
-    assert steps and later.morning_steps is today.morning_steps
-    assert all(abs(s["result"] - today.morning["a"][t]) < 0.1 for t, s in steps.items())
+def test_the_first_forecast_of_the_day_stays_without_one_from_the_day_before():
+    first, today, _ = run(0)
+    assert first.forecast[None] == {t: first.forecast["a"][t] + first.forecast["b"][t] for t in first.forecast["a"]}
+    assert first.first == {"a", "b"} and first.fixed == {"a": DAY, "b": DAY} and first.fixed_at(None) == DAY
+    assert first.day_ahead["a"] == {t: v for t, v in first.forecast["a"].items() if t < DAY_END}
+    # the steps are kept with the values and add up to them
+    steps = first.day_ahead_steps["a"]
+    assert steps and all(abs(s["result"] - first.day_ahead["a"][t]) < 0.1 for t, s in steps.items())
     assert all(abs(sum(s[k] for k in explain.STEPS) - s["result"]) < 0.5 for s in steps.values())
-    # the next hour keeps the fixed morning; hours that have begun keep their held value
-    nxt, today2, _ = run(8, today, {"a": {DAY_START + 7 * 3600: 0.0}})
-    assert nxt.morning["a"] == later.morning["a"] and today2.morning_fixed == today.morning_fixed
-    assert today2.morning_steps == today.morning_steps
+    # later updates keep it; hours that have begun keep their held value
+    later, today, _ = run(7, today)
+    nxt, today, _ = run(8, today, {"a": {DAY_START + 7 * 3600: 0.0}})
+    assert nxt.day_ahead == later.day_ahead == first.day_ahead and nxt.day_ahead_steps == first.day_ahead_steps
     assert nxt.held["a"][DAY_START + 7 * 3600] == later.held["a"][DAY_START + 7 * 3600]
     assert nxt.expected["a"][DAY_START + 7 * 3600] == 0.0       # measured
-    # a new day drops the fix until the morning hour
-    _, today3, _ = fc.pv(SITE, ARRAYS, {}, weather(), {}, today2, {}, {}, DAY + timedelta(hours=27),
-                         DAY + timedelta(hours=27), DAY_END, DAY_END + 86400)
-    assert today3.morning_fixed is None and today3.morning == {} and today3.morning_steps == {}
+    # also across a restart, through the stored form
+    day, stored = fc.first_from_store(json.loads(json.dumps(fc.first_to_store(today))), ARRAYS)
+    assert day == DAY.date() and stored.keys() == today.first.keys()
+    for sid, f in stored.items():
+        kept = today.first[sid]
+        assert (f.at, f.raw, f.hours) == (kept.at, kept.raw, kept.hours) and f.steps.keys() == kept.steps.keys()
+        assert all(abs(f.steps[t]["result"] - s["result"]) < 0.5 for t, s in kept.steps.items())
+    assert fc.first_from_store(fc.first_to_store(today), {"a"})[1].keys() == {"a"} and fc.first_from_store({}, ARRAYS) == (None, {})
+    # a new day starts anew
+    at = DAY + timedelta(hours=24)
+    _, tomorrow, _ = fc.pv(SITE, ARRAYS, {}, weather(), {}, today, {}, {}, at, at, DAY_END, DAY_END + 86400)
+    assert min(tomorrow.first["a"].raw) == DAY_END and tomorrow.first["a"].at == at
 
 
-def test_array_added_after_the_morning_fix_is_fixed_at_its_first_update():
-    def at(hour, before, arrays, factor):
+def archived(data, sids, factor=1.0, issued=DAY - timedelta(minutes=30)):
+    """The day as the archive holds it from the evening before, made from a run's forecast and its steps."""
+    steps = {sid: {t: explain.packed(s) for t, s in explain.hour_steps(
+        SITE, ARRAYS[sid].geometry, model.LearnedArray(), weather()).items()} for sid in sids}
+    out = {}
+    hours = {w.start: (w.ghi, w.temp) for w in weather() if w.start < DAY_END}
+    archive.snapshot(out, DAY.date(), issued.isoformat(), hours,
+                     {sid: {t: v * factor for t, v in data.forecast[sid].items()} for sid in sids}, steps=steps)
+    return archive.day(out, DAY.date())
+
+
+def test_today_is_measured_against_the_forecast_from_the_day_before():
+    plain, _, _ = run(0)
+    day = archived(plain, ["a"], 0.5)                     # "b" was added after it
+    fixed = fc.day_ahead_of(day, ARRAYS, DAY_START, DAY_END)
+    assert set(fixed) == {"a"} and fc.day_ahead_of(None, ARRAYS, DAY_START, DAY_END) == {}
+
+    def at(hour, before, factor=1.0):
         now = DAY + timedelta(hours=hour)
         hours = [model.WeatherHour(w.start, w.ghi * factor, temp=w.temp) for w in weather()]
-        return fc.pv(SITE, arrays, {}, hours, {}, before, {}, {}, now, now, DAY_START, DAY_END)
+        return fc.pv(SITE, ARRAYS, {}, hours, {}, before, {}, {}, now, now, DAY_START, DAY_END, day_ahead=fixed)[:2]
 
-    _, today, _ = at(7, fc.Today(), {"a": ARRAYS["a"]}, 1.0)
-    added, today, _ = at(9, today, ARRAYS, 1.0)          # "b" is set up at 9
-    assert set(today.morning) == {"a", "b"} and today.morning_steps["b"]
-    assert today.morning_late == {"b": DAY + timedelta(hours=9)}
-    assert added.fixed_at("a") == DAY + timedelta(hours=7) and added.fixed_at("b") == DAY + timedelta(hours=9)
-    assert added.fixed_at(None) == DAY + timedelta(hours=9)
-    # new weather at 10 moves the forecast, not the fixed values of the late array
-    later, today, _ = at(10, today, ARRAYS, 0.5)
-    assert later.morning["b"] == added.morning["b"] != {t: v for t, v in later.forecast["b"].items() if t < DAY_END}
-    assert later.morning[None] == added.morning[None]
-    # the next day starts without late arrays
-    _, nxt, _ = fc.pv(SITE, ARRAYS, {}, weather(), {}, today, {}, {}, DAY + timedelta(hours=31),
-                      DAY + timedelta(hours=31), DAY_END, DAY_END + 86400)
-    assert nxt.morning_late == {} and nxt.morning_fixed == DAY + timedelta(hours=31)
+    midnight, today = at(0, fc.Today())
+    assert midnight.day_ahead["a"] == {h.ts: h.forecast["a"] for h in day.hours}       # what "tomorrow" showed last
+    assert midnight.day_ahead_steps["a"] == explain.archived_steps(day.hours, "a")
+    assert midnight.first == {"b"} == set(today.first)
+    assert midnight.fixed_at("a") == DAY - timedelta(minutes=30) and midnight.fixed_at("b") == midnight.fixed_at(None) == DAY
+    # newer weather moves the forecast and the expectation, not what the day is measured against
+    later, _ = at(10, today, 0.6)
+    assert later.forecast["a"] != midnight.forecast["a"] and later.expected["a"] != midnight.expected["a"]
+    assert later.day_ahead == midnight.day_ahead and later.fixed == midnight.fixed
 
 def test_surplus_band_battery_and_plan():
     result, _, _ = run(9)
@@ -202,7 +220,7 @@ def test_quarter_hours_add_up_to_the_hour_and_follow_its_shape():
 
 def test_the_forecast_in_quarter_hours_adds_up_to_every_published_hour():
     result, _, _ = run(10, actual={"a": {DAY_START + 8 * 3600: 300.0}})
-    for name in ("forecast", "morning", "expected"):
+    for name in ("forecast", "day_ahead", "expected"):
         for sid, hours in getattr(result, name).items():
             quarters = result.quarters[name][sid]
             assert len(quarters) == 4 * len(hours)

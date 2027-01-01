@@ -7,7 +7,7 @@ const DAY_TEXT = {
   de: {
     outdated: "Noxcast wurde aktualisiert – bitte Seite neu laden",
     today: "Heute", yesterday: "Gestern", tomorrow: "Morgen", prev: "Tag zurück", next: "Tag vor",
-    noValues: "Messwerte fehlen", dayAhead: "Prognose Vortag", morning: "Prognose 6 Uhr", expected: "Erwartung", actual: "Ist", forecast: "Prognose",
+    noValues: "Messwerte fehlen", dayAhead: "Prognose Vortag", first: "Erste Prognose", expected: "Erwartung", actual: "Ist", forecast: "Prognose",
     held: "Prognose laufend", deviation: "Abweichung", peak: "Spitze", band: "Spanne P10–P90", now: "jetzt",
     groups: "Gruppen", share: "Anteil", correction: "Korrektur",
     devHint: (kwh, pct) => `${kwh} kWh daneben, ${pct} % des Ertrags bei klarem Himmel. Die Farbe richtet sich danach, nicht nach der Richtung: ab 10 % gelb, ab 25 % rot.`, noData: "Für diesen Tag liegen keine Daten vor.",
@@ -16,8 +16,8 @@ const DAY_TEXT = {
     waterfallDay: "Wie der Tag zustande kommt", wholeDay: "Ganzer Tag", soFar: "Ist bis jetzt",
     measuredUntil: (hm) => `Gemessen bis ${hm}`, restExpected: "Rest erwartet", noDaySteps: "Für diesen Tag gibt es keine Herleitung.",
     steps: { clear: "Klarer Himmel", clouds: "Wolken", shade: "Schatten", reflection: "Reflexion", direction: "Richtung", heat: "Wärme", snow: "Schnee", limit: "Grenze",
-      result: "Prognose", morning: "Prognose 6 Uhr", dayAhead: "Prognose Vortag", latest: "Prognose aktuell", replay: "Modell heute",
-      weather: "Neueres Wetter", corr: "Korrektur heute", measured: "Gemessene Stunden", expected: "Erwartung", actual: "Ist",
+      result: "Prognose", first: "Erste Prognose", dayAhead: "Prognose Vortag", latest: "Prognose aktuell", replay: "Modell heute",
+      weather: "Neuere Daten", corr: "Korrektur heute", measured: "Gemessene Stunden", expected: "Erwartung", actual: "Ist",
       devWeather: "Wetter gemessen", devShade: "Schatten verfehlt", devLimit: "Begrenzt", devModel: "Modell", devOpen: "Nicht aufgeteilt" },
     devHelp: {
       devWeather: "Wie viel klarer oder trüber der Himmel laut Satellit war als vorhergesagt: das Modell auf der gemessenen Einstrahlung gegen die Prognose.",
@@ -27,7 +27,7 @@ const DAY_TEXT = {
       devOpen: "Stunden ohne Satellitenwerte oder ohne Messwert: ihre Abweichung ist nicht aufgeteilt.",
     },
     dayHelp: {
-      weather: "Was die seit 6 Uhr abgerufenen Wetterdaten an der Prognose des Tages geändert haben.",
+      weather: "Was neuere Wetterdaten und der Lernlauf der Nacht an der Prognose des Tages geändert haben.",
       corr: "Die Korrektur aus den gemessenen Stunden von heute, angewandt auf die Stunden, die noch kommen.",
       measured: "Wie weit das Ist der vergangenen Stunden von ihrer aktuellen Prognose abwich.",
     },
@@ -40,7 +40,7 @@ const DAY_TEXT = {
       heat: "Leistungsverlust oder -gewinn durch die Zelltemperatur bei der vorhergesagten Lufttemperatur.",
       snow: "Was Schnee auf den Modulen abhält: An einem Tag mit mindestens 1 cm Schnee sind die Module ab dem Schnee ganz bedeckt, und der Schnee rutscht nach und nach ab, sobald es warm genug ist (Modell von Marion et al.), so schnell, wie es diese Gruppe nach früherem Schnee gelernt hat, sonst mit dem Standardwert für Glasmodule.",
       limit: "Was über der eingestellten Leistungsgrenze der Gruppe liegt und deshalb nicht ankommt.",
-      weather: "Was die seit 6 Uhr abgerufenen Wetterdaten an der Prognose dieser Stunde geändert haben.",
+      weather: "Was neuere Wetterdaten und der Lernlauf der Nacht an der Prognose dieser Stunde geändert haben.",
       snowUnlearned: (names) => `Noch nicht gelernt, wie schnell Schnee abrutscht: ${names}. Der Schnee-Schritt nimmt dort den Standardwert für Glasmodule an. Zum Lernen braucht es 2 Schneefälle mit Satellitenwerten, nach denen die Gruppe sichtbar wieder frei lieferte (siehe Gruppenseite).`,
       corr: "Die Korrektur aus den gemessenen Stunden von heute (klarer oder trüber als vorhergesagt).",
       replay: "Dieser Tag wurde ohne Herleitung archiviert: nachgerechnet mit dem archivierten Wetter und dem heutigen Modell, daher kann der Wert von der Prognose im Diagramm abweichen.",
@@ -58,7 +58,7 @@ const DAY_TEXT = {
   en: {
     outdated: "Noxcast was updated – please reload the page",
     today: "Today", yesterday: "Yesterday", tomorrow: "Tomorrow", prev: "Previous day", next: "Next day",
-    noValues: "Measurements missing", dayAhead: "Day-ahead forecast", morning: "Forecast 6 am", expected: "Expected", actual: "Actual", forecast: "Forecast",
+    noValues: "Measurements missing", dayAhead: "Day-ahead forecast", first: "First forecast", expected: "Expected", actual: "Actual", forecast: "Forecast",
     held: "Running forecast", deviation: "Deviation", peak: "Peak", band: "Range P10–P90", now: "now",
     groups: "Groups", share: "Share", correction: "Correction",
     devHint: (kwh, pct) => `${kwh} kWh off, ${pct} % of the clear-sky yield. The colour follows this, not the direction: yellow from 10 %, red from 25 %.`, noData: "No data for this day.",
@@ -67,8 +67,8 @@ const DAY_TEXT = {
     waterfallDay: "How the day comes about", wholeDay: "Whole day", soFar: "Actual so far",
     measuredUntil: (hm) => `Measured until ${hm}`, restExpected: "Rest expected", noDaySteps: "No derivation for this day.",
     steps: { clear: "Clear sky", clouds: "Clouds", shade: "Shade", reflection: "Reflection", direction: "Direction", heat: "Heat", snow: "Snow", limit: "Limit",
-      result: "Forecast", morning: "Forecast 6 am", dayAhead: "Day-ahead forecast", latest: "Latest forecast", replay: "Today's model",
-      weather: "Newer weather", corr: "Correction today", measured: "Measured hours", expected: "Expected", actual: "Actual",
+      result: "Forecast", first: "First forecast", dayAhead: "Day-ahead forecast", latest: "Latest forecast", replay: "Today's model",
+      weather: "Newer data", corr: "Correction today", measured: "Measured hours", expected: "Expected", actual: "Actual",
       devWeather: "Weather measured", devShade: "Shade missed", devLimit: "Limited", devModel: "Model", devOpen: "Not split" },
     devHelp: {
       devWeather: "How much clearer or duller the sky was by satellite than forecast: the model on the measured irradiance against the forecast.",
@@ -78,7 +78,7 @@ const DAY_TEXT = {
       devOpen: "Hours without satellite values or without a measured value: their deviation is not split.",
     },
     dayHelp: {
-      weather: "What the weather data fetched since 6 am changed in the forecast of the day.",
+      weather: "What newer weather data and the nightly learning run changed in the forecast of the day.",
       corr: "The correction from today's measured hours, applied to the hours still ahead.",
       measured: "How far the actual value of the past hours differed from their latest forecast.",
     },
@@ -92,7 +92,7 @@ const DAY_TEXT = {
       snow: "What snow on the modules holds back: on a day with at least 1 cm of snow the modules are fully covered from the snow on, and the snow slides off bit by bit once it is warm enough (model of Marion et al.), as fast as this array learned after earlier snow, else at the standard value for glass modules.",
       limit: "What lies above the power limit set for the array and therefore does not arrive.",
       snowUnlearned: (names) => `Not learned yet how fast snow slides off: ${names}. The snow step assumes the standard value for glass modules there. Learning it takes 2 snowfalls with satellite values after which the array visibly delivered as free modules again (see the array page).`,
-      weather: "What the weather data fetched since 6 am changed in the forecast of this hour.",
+      weather: "What newer weather data and the nightly learning run changed in the forecast of this hour.",
       corr: "The correction from today's measured hours (clearer or duller than forecast).",
       replay: "This day was archived without its derivation: recomputed from the archived weather with today's model, so the value can differ from the forecast in the chart.",
     },
@@ -110,6 +110,8 @@ const DAY_TEXT = {
 
 const DAY_COLORS = ["#F5A524", "#FF6A3D", "#8B5CF6", "#22C7E8", "#2EAA6E", "#E8543C"];
 const HOUR = 3600;
+// arrays whose steps explain a forecast that stays all day: what changed since is a step of its own
+const keeps = (a) => a.steps_from === "day_ahead" || a.steps_from === "first";
 const NAME_MAX = 0.25, NAME_GAP = 8;    // array names in the chart's lanes: share of the width at most; chart units between name and bar
 
 class NoxcastDay extends HTMLElement {
@@ -193,11 +195,15 @@ class NoxcastDay extends HTMLElement {
     return out;
   }
 
-  // the reference the day is measured against: morning forecast today, day-ahead forecast otherwise
+  // the reference the day is measured against: the day-ahead forecast (today without one: the first of the day)
   _reference(arr) {
-    if (this._phase === "today" && arr.morning && arr.morning.t.length) return new Map(tsRows(arr.morning, "wh"));
     if (arr.day_ahead && arr.day_ahead.t.length) return new Map(tsRows(arr.day_ahead, "wh"));
     return this._phase === "future" ? new Map(tsRows(arr.forecast, "wh")) : new Map();
+  }
+
+  _refLabel(arrays) {
+    const t = this._t;
+    return this._phase === "future" ? t.forecast : arrays.some((a) => a.steps_from === "first") ? t.first : t.dayAhead;
   }
 
   _sum(m) { let s = 0; for (const v of m.values()) s += v; return s; }
@@ -279,7 +285,7 @@ class NoxcastDay extends HTMLElement {
     const t = this._t, phase = this._phase;
     const main = e.arrays.reduce((a, arr) => a + this._sum(this._main(arr)), 0);
     const ref = e.arrays.reduce((a, arr) => a + this._sum(this._reference(arr)), 0);
-    const refLabel = phase === "today" && e.arrays.some((a) => a.morning && a.morning.t.length) ? t.morning : phase === "future" ? t.forecast : t.dayAhead;
+    const refLabel = this._refLabel(e.arrays);
     const mainLabel = phase === "past" ? t.actual : phase === "today" ? t.expected : t.forecast;
     const totals = new Map();
     for (const arr of e.arrays) for (const [h, v] of this._main(arr)) totals.set(h, (totals.get(h) || 0) + v);
@@ -405,7 +411,7 @@ class NoxcastDay extends HTMLElement {
       svg += `<rect x="${x(h).toFixed(1)}" y="0" width="${(x(h + HOUR) - x(h)).toFixed(1)}" height="${Sy + Sh}" class="hit" data-act="hour" data-t="${h}"><title>${this._hm(h)}: ${Math.round(total(mains, h))} W (${parts})</title></rect>`;
     }
     const mainLabel = phase === "past" ? t.actual : phase === "today" ? `${t.actual} / ${t.expected}` : t.forecast;
-    const refLabel = phase === "today" && e.arrays.some((a) => a.morning && a.morning.t.length) ? t.morning : phase === "future" ? t.forecast : t.dayAhead;
+    const refLabel = this._refLabel(e.arrays);
     const legend = [...e.arrays.map((a, i) => `<span><i class="sw" style="background:${DAY_COLORS[i % 6]}"></i>${esc(a.name)}</span>`),
       `<span class="muted">${mainLabel}</span>`,
       phase !== "future" ? `<span><i class="ln dashed"></i>${refLabel}</span>` : "",
@@ -622,13 +628,12 @@ class NoxcastDay extends HTMLElement {
     const { span } = this._daylight(e);
     const top = (list) => Math.max(50, ...list.flatMap((r) => span.flatMap((h) => [r.m.get(h) || 0, phase !== "future" ? r.r.get(h) || 0 : 0]))) * 1.08;
     const mainLabel = phase === "past" ? t.actual : phase === "today" ? t.expected : t.forecast;
-    const refLabel = phase === "today" ? t.morning : t.dayAhead;
     const fig = (k, v) => `<span class="gfig"><span class="muted">${k}</span> ${v}</span>`;
     const head = (r) => `<div class="ghead"><div class="gname"><i class="dot" style="background:${DAY_COLORS[r.i % 6]}"></i>${esc(r.arr.name)}</div>
         <div class="gmain"><span class="muted small">${mainLabel}</span> <b>${this._kwh(r.main, 2)} ${t.kwh}</b></div></div>
       <div class="gfigs">
         ${phase === "today" ? fig(t.soFar, r.done === null ? "–" : `${this._kwh(r.done)} ${t.kwh}`) : ""}
-        ${phase !== "future" ? fig(refLabel, r.ref > 0 ? `${this._kwh(r.ref)} ${t.kwh}` : "–") + fig(t.deviation, r.ref > 0 ? this._dev(r.main, r.ref, r.clear) : "–") : ""}
+        ${phase !== "future" ? fig(this._refLabel([r.arr]), r.ref > 0 ? `${this._kwh(r.ref)} ${t.kwh}` : "–") + fig(t.deviation, r.ref > 0 ? this._dev(r.main, r.ref, r.clear) : "–") : ""}
         ${phase === "today" ? fig(t.correction, r.arr.correction == null ? "–" : `${r.arr.correction > 0 ? "+" : ""}${this._num(r.arr.correction, 2)}`) : ""}
         ${rows.length > 1 ? fig(t.share, `${total > 0 ? Math.round(r.main / total * 100) : 0} %`) : ""}
       </div>`;
@@ -638,7 +643,7 @@ class NoxcastDay extends HTMLElement {
     const lanes = one && (one.arr.periods || []).some((p) => p.end > h0 && p.start < h1);
     const refShown = phase !== "future" && (one ? one.ref > 0 : rows.some((r) => r.ref > 0));
     const legend = `<div class="legend"><span class="muted">${phase === "today" ? `${t.actual} / ${t.expected}` : mainLabel}</span>
-      ${refShown ? `<span><i class="ln dashed"></i>${refLabel}</span>` : ""}
+      ${refShown ? `<span><i class="ln dashed"></i>${this._refLabel(one ? [one.arr] : e.arrays)}</span>` : ""}
       ${lanes ? `<span><i class="sw lshadesw"></i>${t.shade}</span><span><i class="sw lreflsw"></i>${t.refl}</span>` : ""}</div>`;
     const body = one
       ? `<div class="gitem one">${head(one)}${this._groupChart(e, one, true, top([one]))}</div>`
@@ -685,7 +690,7 @@ class NoxcastDay extends HTMLElement {
       if (hr % 2 === 0) svg += `<text x="${x(h).toFixed(1)}" y="${H - 2}" text-anchor="middle" class="ax">${hr}</text>`;
     }
     for (const h of span) {
-      const ref = withRef ? ` · ${phase === "today" ? t.morning : t.dayAhead} ${Math.round(r.r.get(h) || 0)} W` : "";
+      const ref = withRef ? ` · ${this._refLabel([r.arr])} ${Math.round(r.r.get(h) || 0)} W` : "";
       svg += `<rect x="${x(h).toFixed(1)}" y="0" width="${(x(h + HOUR) - x(h)).toFixed(1)}" height="${Hp}" class="hit" data-act="hour" data-t="${h}"><title>${this._hm(h)}: ${Math.round(r.m.get(h) || 0)} W${ref}</title></rect>`;
     }
     return `<svg viewBox="0 0 ${W} ${H}" class="gchart${W > 480 ? "" : " small"}" role="img" aria-label="${esc(r.arr.name)}">${svg}</svg>`;
@@ -699,7 +704,7 @@ class NoxcastDay extends HTMLElement {
 
   // the name of the forecast the steps add up to; steps of different origin are just "Forecast"
   _resultKey(from) {
-    return { morning: "morning", day_ahead: "dayAhead", replay: "replay" }[from] || (this._phase === "today" && from === "current" ? "latest" : "result");
+    return { first: "first", day_ahead: "dayAhead", replay: "replay" }[from] || (this._phase === "today" && from === "current" ? "latest" : "result");
   }
 
   _waterfall(e) {
@@ -757,10 +762,10 @@ class NoxcastDay extends HTMLElement {
     const items = [["clear", sum("clear"), "start"], ...["clouds", "shade", "reflection", "direction", "heat", "snow", "limit"].filter((k) => (k !== "limit" && k !== "snow") || sum(k)).map((k) => [k, sum(k), "step"]), [this._resultKey(from), sum("result"), "total"]];
     const at = (key, a) => new Map(tsRows(a[key], "wh")).get(h);
     if (phase === "today") {
-      // the steps explain the 6 am forecast; newer weather and today's correction lead on to the expectation
+      // the steps explain the day-ahead forecast; what changed since and today's correction lead on to the expectation
       let level = sum("result");
       const fc = arrays.map((a) => at("forecast", a));
-      if (from === "morning" && fc.every((v) => v !== undefined)) {
+      if (arrays.every(keeps) && fc.every((v) => v !== undefined)) {
         const latest = fc.reduce((a, v) => a + v, 0);
         if (Math.abs(latest - level) >= 1) items.push(["weather", latest - level, "step"]);
         level = latest;
@@ -780,7 +785,7 @@ class NoxcastDay extends HTMLElement {
   }
 
   // the whole day: the steps of all hours summed, like the energy card, but for the chosen arrays. Today the chain
-  // goes on from the 6 am forecast over newer weather, the correction of the hours ahead and what the measured hours
+  // goes on from the day-ahead forecast over what changed since, the correction of the hours ahead and what the measured hours
   // brought, so it ends at the expectation the chart and the groups show.
   _dayItems(arrays) {
     const phase = this._phase, now = this._data.now;
@@ -798,13 +803,13 @@ class NoxcastDay extends HTMLElement {
       return { items };
     }
     if (phase !== "today") return { items };
-    // newer weather only for arrays whose steps explain the 6 am forecast; an array added later has no such step
+    // what changed since only for arrays whose steps explain a forecast that is kept
     let level = sum("result"), weather = 0;
     for (const a of arrays) {
-      if (a.steps_from !== "morning") continue;
+      if (!keeps(a)) continue;
       weather += this._sum(series(a, "forecast")) - Object.values(a.steps || {}).reduce((s, st) => s + (st.result || 0), 0);
     }
-    // no subtotal after newer weather: a whole day by the model alone is a number nobody meets or acts on
+    // no subtotal after it: a whole day by the model alone is a number nobody meets or acts on
     if (Math.abs(weather) >= 50) items.push(["weather", weather, "step"]);
     level += weather;
     let corr = 0;

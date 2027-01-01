@@ -33,7 +33,7 @@ const { WS_SCHEMA, ask, askSites, errorText, esc, hm, kwh, measuredRuns, power, 
 const TEXT = {
   de: { pv: "PV", home: "Haus", grid: "Netz", battery: "Akku", tomorrow: "morgen", shade: "Schatten",
     full: "voll", load: "Hauslast", soc: "Akku-Ladestand", lost: "Schattenverlust",
-    noData: "Noch keine Noxcast-Daten", noValues: "Messwerte fehlen", kwh: "kWh", actual: "Ist", expected: "erwartet", morning: "Prognose",
+    noData: "Noch keine Noxcast-Daten", noValues: "Messwerte fehlen", kwh: "kWh", actual: "Ist", expected: "erwartet", dayAhead: "Prognose",
     import: "Bezug", export: "Einspeisung",
     plan: { from: "Plan aus", charge: "Netzladen", hold: "Entladepause", to: "auf", gridIn: "Netz → Akku", bare: "ohne Plan",
       off: { unavailable: "Plan nicht verfügbar: Prognose ohne Plan", invalid: "Plan nicht lesbar (siehe Reparaturen): Prognose ohne Plan",
@@ -43,7 +43,7 @@ const TEXT = {
       risk: "voll bei mehr Sonne" } },
   en: { pv: "PV", home: "Home", grid: "Grid", battery: "Battery", tomorrow: "tomorrow", shade: "shade",
     full: "full", load: "House load", soc: "Battery level", lost: "Lost to shade",
-    noData: "No Noxcast data yet", noValues: "Measurements missing", kwh: "kWh", actual: "Actual", expected: "expected", morning: "forecast",
+    noData: "No Noxcast data yet", noValues: "Measurements missing", kwh: "kWh", actual: "Actual", expected: "expected", dayAhead: "forecast",
     import: "Import", export: "Export",
     plan: { from: "Plan from", charge: "Grid charging", hold: "Discharge pause", to: "to", gridIn: "Grid → battery", bare: "without plan",
       off: { unavailable: "Plan unavailable: forecast without plan", invalid: "Plan cannot be read (see Repairs): forecast without plan",
@@ -855,9 +855,9 @@ class NoxcastCard extends HTMLElement {
 
     const now = Date.now() / 1000, H = 3600;
     const sum = (key) => { const m = new Map(); for (const a of arrays) for (const [h, v] of tsRows(a[key], "wh")) m.set(h, (m.get(h) || 0) + v); return m; };
-    const expM = sum("expected"), fcM = sum("forecast"), mornM = sum("morning"), lossM = sum("loss");
+    const expM = sum("expected"), fcM = sum("forecast"), aheadM = sum("day_ahead"), lossM = sum("loss");
     const exp = (h) => expM.get(h) || 0, loss = (h) => lossM.get(h) || 0;
-    const fc = (h) => (fcM.has(h) ? fcM.get(h) : mornM.get(h)) || 0;
+    const fc = (h) => (fcM.has(h) ? fcM.get(h) : aheadM.get(h)) || 0;
     // only hours of the chart's day, so data of another day can never tip the time axis
     const dayT0 = this._data.dayStart / 1000, dayT1 = this._localMidnight(new Date(this._data.dayStart + 30 * H * 1000)) / 1000;
     // the hours with light: forecast, expectation, or the clear sky, so the clear-sky outline keeps its own edges on a
@@ -1158,18 +1158,18 @@ class NoxcastCard extends HTMLElement {
     const ist = arrays.every((arr) => arr.measured_wh == null) ? null : arrays.reduce((a, arr) => a + (arr.measured_wh || 0), 0);
     const istText = ist === null ? "–" : this._kwh(ist, 2);
     const expected = todayH.reduce((a, h) => a + exp(h), 0);
-    const morning = todayH.reduce((a, h) => a + (mornM.get(h) || 0), 0);
+    const dayAhead = todayH.reduce((a, h) => a + (aheadM.get(h) || 0), 0);
     const tomorrow = arrays.reduce((a, arr) => a + arr.tomorrow_wh, 0);
     // the day is judged by the groups measured completely, so a failed sensor does not read as a dull day
     const judged = arrays.filter((arr) => arr.measured_wh != null && !arr.unmeasured);
-    const judgedFc = judged.reduce((a, arr) => a + tsRows(arr.morning, "wh").reduce((s, [h, v]) => s + (h >= dayT0 && h < dayT1 ? v : 0), 0), 0);
+    const judgedFc = judged.reduce((a, arr) => a + tsRows(arr.day_ahead, "wh").reduce((s, [h, v]) => s + (h >= dayT0 && h < dayT1 ? v : 0), 0), 0);
     const dev = judgedFc > 0 ? Math.round((judged.reduce((a, arr) => a + arr.measured_wh, 0) / judgedFc - 1) * 100) : null;
     const gaps = arrays.filter((arr) => arr.unmeasured).map((arr) => arr.name);
-    // after production the day is done: the actual against the morning forecast; before, also the expectation
+    // after production the day is done: the actual against the day-ahead forecast; before, also the expectation
     const fig = (label, value, cls = "") => `<div class="fg ${cls}"><span class="fl">${label}</span><span class="fv">${value}</span></div>`;
     const figs = [fig(t.actual, `${istText}<small> ${t.kwh}</small>`, "hero"),
       ...(after ? [] : [fig(t.expected, this._kwh(expected))]),
-      fig(t.morning, `${this._kwh(morning)}${after && dev !== null ? `<small> ${dev > 0 ? "+" : ""}${dev} %</small>` : ""}`),
+      fig(t.dayAhead, `${this._kwh(dayAhead)}${after && dev !== null ? `<small> ${dev > 0 ? "+" : ""}${dev} %</small>` : ""}`),
       ...(lossTotal >= 50 ? [fig(t.shade, `−${this._kwh(lossTotal)}`, "shade")] : []),
       fig(t.tomorrow, this._kwh(tomorrow))];
     el.innerHTML = `${this._weatherStrip(t0, t1, x, X0, X1, W)}<div class="chart">${svg}<div id="nx-tip" class="tip" hidden></div></div>${this._config.legend === false ? "" : this._legend({

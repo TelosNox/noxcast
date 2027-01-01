@@ -11,7 +11,7 @@ Snow is a step only in hours that snow covers (model.snow_cover); a stored hour 
 The order is fixed, so the steps always add up to the forecast. Shade before reflection, since
 reflection is learned where the module itself gets little direct light.
 
-The steps of a forecast that is kept (the morning fix, the day-ahead archive) are stored with it
+The steps of a forecast that is kept (the day-ahead archive, a first forecast of today) are stored with it
 (packed()), so the view explains that very forecast, not a replay with newer weather or a newer model.
 """
 from __future__ import annotations
@@ -73,6 +73,12 @@ def unpacked(values: list[float]) -> dict:
     step = dict(zip((*STEPS, "snow") if len(values) > len(STEPS) else STEPS, values, strict=True))
     step["result"] = round(sum(values), 1)
     return step
+
+
+def archived_steps(hours: list[Hour], sid: str) -> dict[float, dict]:
+    """The steps of an array's archived forecast by hour; hours archived without them, or unreadable, are left out."""
+    return {h.ts: unpacked(h.steps[sid]) for h in hours
+            if len(h.steps.get(sid) or ()) in (len(STEPS), len(STEPS) + 1)}
 
 
 def with_limit(steps: dict[float, dict], capped: dict[float, float]) -> dict[float, dict]:

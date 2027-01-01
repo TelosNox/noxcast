@@ -189,7 +189,7 @@ def test_sensor_roles_rows_and_diagnostics():
                      "arrays": [{"name": "Roof", "samples": 5, "coverage": 0.0, "efficiency": 0.9, "hints": []},
                                 {"name": "Wall", "samples": 0, "coverage": None, "efficiency": None, "hints": []}],
                      "exclusions": [{"start": "2026-06-30T22:00:00+00:00", "end": "2026-06-30T23:00:00+00:00", "note": ""}],
-                     "archive": {"days": 2, "complete": 1}, "fine": {"days": 1}, "sensors": [row]}
+                     "archive": {"days": 2, "complete": 1}, "fine": {"days": 1}, "sensors": [row], "low_cloud": None}
     assert views.diagnostics_entry("N", weather_models=[], data=None, last_learning=None, learning_seconds=None,
                                    backtest_seconds=None, learning_error=None, archive_errors={}, arrays={}, learned={}, exclusions=[], archive={}, fine={},
                                    sensors=[])["weather"] == {"source": "open_meteo", "models": [], "updated": None, "hours": 0}

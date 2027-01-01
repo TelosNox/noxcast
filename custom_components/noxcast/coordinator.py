@@ -239,6 +239,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self._day_drop = None                     # cancels the pending drop of _day_table
         self._day_gen = 0                         # counts the drops: a table built across one is not kept
         self._day_lock = asyncio.Lock()           # clicks while the table is built wait for it instead of building more
+        self.low_cloud: dict | None = None           # whether the rule for low cloud helps here (lowcloud.judge)
         self.model_compare: dict | None = None       # last successful weather model comparison (hindcast.run)
         # the running or last failed comparison: {"running", "done", "total", "error", "limited"}
         self.compare_state: dict = {"running": False, "done": 0, "total": 0, "error": None, "limited": False}
@@ -315,6 +316,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             moved = bool(stored) and stored.get("at") != self._site_key()
             if not moved:                                # else they judge forecasts for the old place
                 self.band = bd.valid(stored.get("band"))
+                self.low_cloud = lowcloud.valid(stored.get("low_cloud"))
                 self.pv_backtest = pv_backtest.valid(stored.get("pv_backtest"))
                 self.model_compare = hc.valid(stored.get("model_compare"))
             self.battery_capacity = dict(stored.get("battery_capacity") or {})
@@ -705,6 +707,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         today = self._today
         data = {
             "band": self.band,
+            "low_cloud": self.low_cloud,
             "pv_backtest": self.pv_backtest,
             "model_compare": self.model_compare,
             "battery_capacity": {sid: v for sid, v in self.battery_capacity.items() if sid in self.batteries},
@@ -1035,6 +1038,16 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             except Exception:  # noqa: BLE001 – only a suggestion; learning and forecast do not depend on it
                 _LOGGER.exception("Noxcast could not look for power limits; keeping the last result")
             self.band = await self.hass.async_add_executor_job(self._learn_band, history, exclusions)
+            try:
+                before = self.low_cloud
+                # the whole archive: the last winter still counts when the next one begins
+                self.low_cloud = await self.hass.async_add_executor_job(
+                    lambda archive: lowcloud.judge(self.site, fc_archive.days(archive), before), self.forecast_archive)
+                if lowcloud.active(before) != lowcloud.active(self.low_cloud):
+                    _LOGGER.info("The rule for closed low cloud is now %s here: %s",
+                                 "on" if self.low_cloud["active"] else "off", self.low_cloud)
+            except Exception:  # noqa: BLE001 – the forecast goes on with the last verdict
+                _LOGGER.exception("Noxcast could not check the rule for low cloud; keeping the last verdict")
         await self._async_forecast_error()
         if self.house_load:
             await self._async_learn_load(now, air_temp)
@@ -1931,8 +1944,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         day_end = dt_util.start_of_local_day(local_now.date() + timedelta(days=1)).timestamp()
         horizon = dt_util.start_of_local_day(local_now.date() + timedelta(days=self.forecast_days)).timestamp()
         # after the fetch, so the stored answer that stands in during an outage stays what the source reported
-        weather, per_model = await self.hass.async_add_executor_job(
-            lambda: (lowcloud.capped(self.site, weather), {m: lowcloud.capped(self.site, h) for m, h in per_model.items()}))
+        if lowcloud.active(self.low_cloud):
+            weather, per_model = await self.hass.async_add_executor_job(
+                lambda: (lowcloud.capped(self.site, weather), {m: lowcloud.capped(self.site, h) for m, h in per_model.items()}))
         outlook = [w for w in weather if w.start >= day_start]
         lead = [w for w in weather if w.start < day_start]    # the past days: their snow may still lie today
         weather = [w for w in outlook if w.start < horizon]

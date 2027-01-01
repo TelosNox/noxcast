@@ -1175,7 +1175,7 @@ daily error and bias of the irradiance:
 
 - **Why only under a low sun:** from March to October the models were about right for the same cloud cover, and the rule
   made the hours it touched a quarter to a half too dark.
-- **Limits:** one early winter, Germany only, day-ahead only; older ICON runs are not available, so January to March rests
+- **Limits:** one early winter, Germany only, day-ahead only (the table's stations all south of 51.5° N); older ICON runs are not available, so January to March rests
   on IFS alone. The 30 % was fixed beforehand from one installation at a threshold of 90 %. The 80 % was chosen on
   November and December and was no worse in January and February. The days after tomorrow use the same rule unchecked.
 - **Sharper variants:** a limit falling steadily from 50 or 70 % low cloud gained another 1 to 2 points in November and
@@ -1184,6 +1184,19 @@ daily error and bias of the irradiance:
 - **A limit learned from the last weeks** was worse than the fixed one (29.7 against 29.1 %, at the 90 % threshold) with
   the satellite as reference, since the satellite itself reads too bright under thick cloud. With ground measurements,
   which an installation does not have, it gained half a point.
+- **Other places:** at 14 stations between 51.9 and 54.7° N, which had no part in choosing the rule, the error of November
+  and December fell from 26.1 to 23.4 %; 13 gained, one stayed the same. Of all 27 stations one clearly lost
+  (Nürburg-Barweiler, 23.0 to 29.6 %): 41 % of the clear-sky irradiance came through the deck there, against 24 to 39 % elsewhere.
+- **Check for the place** (`lowcloud.judge`): every learning run takes the archived day-ahead forecasts of the dark season,
+  whether the rule was on or not, and compares the daily irradiance with and without it against the satellite. From 45
+  days on, the rule is switched off when it does worse in 90 % of the resamples (blocks of five days), and on again below
+  50 %. A day counts half after a year, as in learning, so the winter that runs outweighs the last one, which still
+  counts when it begins. Replayed night by night at the 27 stations, only Nürburg-Barweiler was switched off, from the first verdict on.
+  The satellite reads too bright under thick cloud, so it judges only on or off; it is too coarse for a limit of its own
+  per place. One losing station is thin evidence for the 90 %.
+- **Weather regimes:** factors per class of low cloud and forecast clearness, learned from the last 20 or 40 days, did 1 to 3
+  points worse than the rule. What remains of the error does not last from one day to the next, so a recognised
+  regime says nothing about tomorrow.
 - The model comparison does not use the rule: the previous-runs archive has no low cloud cover.
 
 ### Weather model comparison

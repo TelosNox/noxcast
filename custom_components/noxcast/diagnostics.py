@@ -74,6 +74,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Noxcast
         "forecast_archive": coordinator.forecast_archive,
         "fine_archive": fn.summary(coordinator.fine),
         "band": coordinator.band,
+        "low_cloud": coordinator.low_cloud,            # the verdict on the rule for closed low cloud (lowcloud.judge)
         "band_coverage": band_coverage,
         "band_coverage_error": band_coverage_error,
         "forecast_updated": data.updated.isoformat() if data and data.updated else None,

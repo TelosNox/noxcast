@@ -79,3 +79,59 @@ def test_the_note_belongs_to_the_forecast_the_steps_explain():
     data.day_ahead, data.day_ahead_steps = {}, {}
     coming = low(None, data, t0 - 3600)
     assert coming["steps_from"] == "current" and coming["low_cloud"] == [NOON + 3600]
+
+
+def _days(n, light, on=False, low=100, start=NOON - 12 * 3600 - 10 * 86400, skip=None):
+    """n archived days whose source says 60 % of the clear sky, while the satellite measured `light` of it."""
+    days = []
+    for d in range(n):
+        hours = []
+        for t in (start + (d * 24 + h) * 3600 for h in range(24)):
+            clear = model.clearsky_weather(SITE, t).ghi
+            (w,) = lowcloud.capped(SITE, [model.WeatherHour(t, 0.6 * clear, low=low)]) if on else [model.WeatherHour(t, 0.6 * clear)]
+            sat = None if skip == (d, (t - start) / 3600 % 24) else light(d) * clear
+            hours.append(archive.Hour(t, w.ghi, 8.0, {"low": low} if clear > 0 else {}, {}, None, {}, False, sat, None, {},
+                                      reported=list(w.reported) if w.reported else None))
+        days.append(archive.Day(str(d), None, hours, [], []))
+    return days
+
+
+def test_the_rule_stays_on_until_there_are_enough_days():
+    v = lowcloud.judge(SITE, _days(lowcloud.MIN_DAYS - 1, lambda d: 0.6))
+    assert v["active"] and v["worse"] is None and v["days"] == lowcloud.MIN_DAYS - 1
+    assert lowcloud.active(None) and lowcloud.active(v) and lowcloud.valid(v) == v and lowcloud.valid({"version": 0}) is None
+
+
+def test_the_rule_goes_off_only_where_it_does_harm():
+    helps = lowcloud.judge(SITE, _days(50, lambda d: 0.25))
+    assert helps["active"] and helps["worse"] == 0.0 and helps["with"] < helps["without"]
+    harms = lowcloud.judge(SITE, _days(50, lambda d: 0.6))
+    assert not harms["active"] and harms["worse"] == 1.0 and harms["without"] < 0.001 < harms["with"]
+
+
+def test_the_verdict_does_not_depend_on_whether_the_rule_was_on():
+    assert lowcloud.judge(SITE, _days(50, lambda d: 0.35, on=True)) == lowcloud.judge(SITE, _days(50, lambda d: 0.35))
+
+
+def test_between_the_two_limits_the_last_verdict_holds():
+    unclear = _days(50, lambda d: 0.6 if d // 5 % 2 or d < 5 else 0.3)
+    first = lowcloud.judge(SITE, unclear)
+    assert lowcloud.ON_SHARE < first["worse"] < lowcloud.OFF_SHARE and first["active"]
+    assert not lowcloud.judge(SITE, unclear, {**first, "active": False})["active"]
+    assert lowcloud.judge(SITE, _days(50, lambda d: 0.25), {**first, "active": False})["active"]
+
+
+def test_incomplete_days_and_other_seasons_do_not_count():
+    assert lowcloud.judge(SITE, _days(50, lambda d: 0.3, skip=(3, 12)))["days"] == 49
+    assert lowcloud.judge(SITE, _days(50, lambda d: 0.3, skip=(3, 0)))["days"] == 50          # a dark hour may be missing
+    assert lowcloud.judge(SITE, _days(50, lambda d: 0.3, low=None))["days"] == 0              # a source without low cloud
+    assert lowcloud.judge(SITE, _days(50, lambda d: 0.3, start=NOON + 150 * 86400))["days"] == 0
+
+
+def test_the_running_winter_outweighs_the_last_one():
+    start = NOON - 12 * 3600 - 10 * 86400
+    last = _days(50, lambda d: 0.6, start=start - 365 * 86400)          # the rule does harm
+    now = _days(50, lambda d: 0.25, start=start)                        # the rule helps
+    both = lowcloud.judge(SITE, last + now)
+    # the source says 60 % of the clear sky: no error last winter, 0.35 of the clear sky this one; a year halves the weight
+    assert both["days"] == 100 and abs(both["without"] - 0.35 / (0.25 + 0.5 * 0.6)) < 0.03

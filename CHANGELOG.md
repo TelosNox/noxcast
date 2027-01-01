@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.17.0b1] - 2027-01-01
+
 ### Breaking
 - *Forecast today* is now the forecast from the evening before: the last *Forecast tomorrow* before midnight, unchanged
   all day. It used to follow the weather until 06:00 and was fixed then, while past days were compared with the forecast

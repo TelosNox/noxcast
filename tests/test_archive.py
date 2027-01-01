@@ -285,3 +285,5 @@ def test_past_forecast_sums_the_arrays_and_leaves_out_the_night():
     dark = archive.past_forecast({"2026-10-13": stored(T0, set())}, date(2026, 10, 14))
     assert dark == {T0: 0.0, T0 + 23 * 3600: 0.0}                 # a day under snow is a line at zero, not a gap
     assert archive.past_forecast({}, DAY) == {}
+    damaged = {"2026-10-11": {}, "2026-10-12": {"hours": None}, "2026-10-13": {"hours": {str(int(T0)): {"forecast": None}}}}
+    assert archive.past_forecast(damaged, date(2026, 10, 14)) == {T0: 0.0}

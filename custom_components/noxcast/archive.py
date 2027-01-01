@@ -331,7 +331,9 @@ def past_forecast(archive: dict, before: date) -> Series:
     """
     out = {}
     for key in sorted(k for k in archive if k < before.isoformat()):
-        hours = sorted((float(t), float(sum(h.get("forecast", {}).values()))) for t, h in archive[key]["hours"].items())
+        # a damaged day is a gap: an error here would take the forecasts of every provider from the energy dashboard
+        hours = sorted((float(t), float(sum((h.get("forecast") or {}).values())))
+                       for t, h in (archive[key].get("hours") or {}).items())
         last = len(hours) - 1
         for i, (ts, wh) in enumerate(hours):
             if i in (0, last) or any(v > 0 for _, v in hours[i - 1:i + 2]):

@@ -615,7 +615,7 @@ from Noxcast's own weather – the same that drives the forecast.
 Forecast sensors carry `hourly` (ISO timestamp → kWh, `schema_version` 1) and `quarter_hourly` (the same in
 15-minute steps, which add up to each hour); the total sensors also `p10` / `p90` and, from the running hour on, `hourly_p10` / `hourly_p90` (the range of each hour on
 its own, so they do not add up to the day's `p10` / `p90`). The total is offered as solar forecast in the energy dashboard.
-Past days show the forecast from the evening before there (up to 400 days, as far as archived), today and the coming days the current one.
+There, past days show the forecast from the evening before (up to 400 days, as far as archived), today and the coming days the current one.
 
 With house load or a fixed base load: **Load rest of today**, **Load tomorrow** (attributes `hourly`, `base`,
 `consumers`, `correction`, `backtest`, `fixed_w`), and without batteries **Surplus rest of today** (PV above the load; attributes

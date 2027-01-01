@@ -93,7 +93,7 @@ Eine Tageskarte mit der Leistung jetzt und dem Verlauf des Tages und eine Wetter
 
 | Teil | Was du bekommst |
 |---|---|
-| PV-Prognose | Je PV-Gruppe und gesamt: heute, morgen, übermorgen (bis 7 Tage), stündlich und in 15-Minuten-Schritten, mit P10–P90-Band; als Solarprognose im Energie-Dashboard angeboten |
+| PV-Prognose | Je PV-Gruppe und gesamt: heute, morgen, übermorgen (bis 7 Tage), stündlich und in 15-Minuten-Schritten, mit P10–P90-Band; als Solarprognose im Energie-Dashboard angeboten, auch für vergangene Tage |
 | Heute | Prognose um 06:00 fixiert, Erwartung des Tages (gemessen + korrigierter Rest), Restenergie |
 | Lernen | Wirkungsgrad, Schattenkarte, Horizontlinie, Reflexion, Richtungsfaktor, Himmelssicht, Temperaturverlust |
 | Wetter | Open-Meteo, auch als Wetter-Entität fürs Dashboard |
@@ -626,6 +626,7 @@ Geräte **Noxcast (gesamt)** und **Noxcast *PV-Gruppe***:
 Prognosesensoren tragen `hourly` (ISO-Zeitstempel → kWh, `schema_version` 1) und `quarter_hourly` (dasselbe in
 15-Minuten-Schritten, die zusammen jede Stunde ergeben); die Gesamtsensoren zusätzlich `p10` / `p90` und ab der laufenden Stunde
 `hourly_p10` / `hourly_p90` (die Spanne jeder Stunde für sich, deshalb ergeben sie zusammen nicht `p10` / `p90` des Tages). Die Gesamtprognose wird im Energie-Dashboard als Solarprognose angeboten.
+Vergangene Tage zeigen dort die Prognose vom Vorabend (bis zu 400 Tage, soweit archiviert), heute und die kommenden Tage die aktuelle.
 
 Mit Hausverbrauch oder fester Grundlast: **Last Rest heute**, **Last morgen** (Attribute `hourly`, `base`, `consumers`,
 `correction`, `backtest`, `fixed_w`), und ohne Akkus **Überschuss Rest heute** (PV über der Last; Attribute `fed_in` und `curtailed` wie unten,

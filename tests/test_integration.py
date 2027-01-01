@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import json
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -14,7 +15,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from custom_components.noxcast import async_migrate_entry, diagnostics, model, plan, solar
+from custom_components.noxcast import async_migrate_entry, diagnostics, energy, model, plan, solar
 from custom_components.noxcast.const import DOMAIN, WS_SCHEMA_VERSION
 from custom_components.noxcast.sources import SourceError
 
@@ -1585,3 +1586,34 @@ async def test_a_satellite_archive_that_keeps_failing_no_longer_holds_learning_b
         assert len(calls) > 1 and all(b - a <= timedelta(days=ac.CHUNK_DAYS) for a, b in calls)
         assert all(calls[i][1] == calls[i + 1][0] for i in range(len(calls) - 1))
         assert min(ac.series(copy(), "ghi")) == min(kept) and ac.failed_nights(copy(), key) == 0
+
+
+async def test_energy_dashboard_gets_past_forecasts(hass: HomeAssistant, freezer) -> None:
+    """Past days come from the archive, from today on the current forecast counts; midnight adds the day that ended."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    freezer.move_to("2026-06-22 10:00:00+00:00")
+    today = dt_util.start_of_local_day()
+
+    def stored(day: datetime, wh: float) -> dict:
+        return {"issued": None, "hours": {str(int(day.timestamp()) + h * 3600): {"ghi": 1.0, "forecast": {"a": wh, "b": 1.0}}
+                                          for h in range(24)}}
+
+    def iso(day: datetime) -> str:
+        return dt_util.as_utc(day + timedelta(hours=12)).isoformat()
+
+    yesterday, tomorrow = today - timedelta(days=1), today + timedelta(days=1)
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await energy.async_get_solar_forecast(hass, entry.entry_id) is None        # not loaded yet
+    entry.runtime_data = c = SimpleNamespace(
+        forecast_archive={d.date().isoformat(): stored(d, wh) for d, wh in ((yesterday, 100.0), (today, 200.0))},
+        past_wh_hours=None, data=SimpleNamespace(total={(today + timedelta(hours=12)).timestamp(): 300.4}))
+    hours = (await energy.async_get_solar_forecast(hass, entry.entry_id))["wh_hours"]
+    assert hours[iso(yesterday)] == 101 and hours[iso(today)] == 300
+    assert list(hours) == sorted(hours) and len(hours) == 25
+
+    freezer.move_to("2026-06-23 10:00:00+00:00")
+    c.data = SimpleNamespace(total={(tomorrow + timedelta(hours=12)).timestamp(): 400.0})
+    hours = (await energy.async_get_solar_forecast(hass, entry.entry_id))["wh_hours"]
+    assert hours[iso(today)] == 201 and hours[iso(tomorrow)] == 400

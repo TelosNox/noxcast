@@ -842,7 +842,7 @@ segment might better count only for sky view, reflection and facade.
   compared with the mean on the same days. Each archived day names the models of its forecast
   (`models`), so the accuracy view can say which mean it was and when the choice changed.
 - Weather model comparison (`hindcast.py`), see below: which models suit this installation.
-- Energy dashboard solar forecast.
+- Energy dashboard solar forecast: the archived day-ahead forecast for past days, the current one from today on.
 - Diagnostics: shading-map coverage, last learning run, excluded hours with reason,
   forecast error of the last 30 days.
 - Sidebar panel "Noxcast" (no dashboard setup needed): what the system has learned, to check

@@ -7,6 +7,11 @@ breaking changes.
 
 ## Unreleased
 
+### Added
+- The energy dashboard of Home Assistant shows the forecast line for past days too, as far back as Noxcast has archived
+  forecasts (up to 400 days). Past days show the forecast from the evening before, today and the coming days the current
+  one. So the line of a day can change after midnight.
+
 ### Fixed
 - An API key entered under *Weather and learning sources* is no longer sent to both the temperature and the satellite
   archive. Each archive has its own key now, sent only there. An existing key moves to the archive whose address you

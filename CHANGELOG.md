@@ -7,6 +7,13 @@ breaking changes.
 
 ## Unreleased
 
+### Changed
+- Dull days are no longer forecast quite as bright. When the weather models expect a closed deck of low cloud (80 % and
+  more) in the dark season, Noxcast now counts with at most 30 % of the clear-sky irradiance, because the models report
+  too much light there. In Germany this applies from the end of October to mid February. Checked against measurements of
+  13 stations of the German weather service, the daily error of the irradiance in November and December 2026 fell from
+  32 to 28 %. The day view names the hours concerned.
+
 ## [0.17.0b1] - 2027-01-01
 
 ### Breaking

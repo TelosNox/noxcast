@@ -11,6 +11,7 @@ Layout: {"YYYY-MM-DD": {"issued": iso, "models": [weather model, ...], "band": [
          "forecast": {array_id: Wh}, "actual": {array_id: Wh}, "steps": {array_id: [Wh, ...]},
          "alt": {source: {"ghi": W/m², "dni": W/m², "dhi": W/m², "wx": {...}, "forecast": {array_id: Wh}}},
          "sat_ghi": W/m², "measured": {array_id: Wh},
+         "reported": [GHI, DNI | None, DHI | None W/m²],
          "ens": {ensemble model: [P10, P50, P90 GHI W/m², members]}, "band": [P10, P90 Wh]}},
          "history": {"<snapshot ts>": {"<ts>": Wh}}, "shift": {"<snapshot ts>": {array_id: clearness shift}}}}
 
@@ -25,6 +26,10 @@ hour, wind, low cloud cover), only for hours with irradiance and only the values
 about 50 bytes per daylight hour and source. It is not used by the model; it allows comparing
 sources and predictors (e.g. sunshine duration instead of irradiance, wind cooling, a closed low
 cloud deck that the model's irradiance underrates) on archived days.
+
+"reported" is the irradiance as the weather source gave it, only for hours lowered under a closed low cloud deck
+(lowcloud.py): "ghi" is what the forecast was made from, "reported" what it would have been without the rule, so
+the rule can be checked against "sat_ghi". An entry of "alt" has its own.
 
 Executor jobs read the live archive while the event loop keeps changing it. So the event loop never changes
 a day in place: snapshot() and add_history() put a new day dict, and the caller rebinds a copy of the
@@ -110,6 +115,7 @@ class Hour:
     dhi: float | None = None             # forecast diffuse horizontal irradiance (mean of the models), W/m²
     band: list[float] | None = None      # published [P10, P90] of the total, Wh; None if not archived
     limited: bool = False                # an array was at a fixed limit: actual and forecast both capped
+    reported: list[float | None] | None = None   # [GHI, DNI, DHI] of the weather source if ghi was lowered (lowcloud.py)
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +141,7 @@ def _hour(key: str, h: dict) -> Hour:
                 {name: Source(s.get("ghi"), s.get("forecast", {}), s.get("wx", {}), s.get("dni"), s.get("dhi"))
                  for name, s in h.get("alt", {}).items()},
                 bool(h.get("curtailed")) and lit(h), h.get("sat_ghi"), h.get("measured"), h.get("steps", {}), h.get("ens", {}),
-                h.get("dni"), h.get("dhi"), h.get("band"), bool(h.get("limited")) and lit(h))
+                h.get("dni"), h.get("dhi"), h.get("band"), bool(h.get("limited")) and lit(h), h.get("reported"))
 
 
 def _day(key: str, d: dict) -> Day:
@@ -221,7 +227,9 @@ def snapshot(archive: dict, day: date, issued: str, weather: dict[float, tuple[f
              ens: dict[str, dict[float, list[float]]] | None = None,
              split: dict[float, tuple[float | None, float | None]] | None = None,
              alt_split: dict[str, dict[float, tuple[float | None, float | None]]] | None = None,
-             band: dict[float, tuple[float, float]] | None = None, day_band: list[float] | None = None) -> bool:
+             band: dict[float, tuple[float, float]] | None = None, day_band: list[float] | None = None,
+             reported: dict[float, tuple[float, float | None, float | None]] | None = None,
+             alt_reported: dict[str, dict[float, tuple[float, float | None, float | None]]] | None = None) -> bool:
     """Store (overwrite) the forecast for a coming day; the last snapshot before the day starts remains.
 
     wx / alt_wx: weather details per hour (see details()) of the primary / an alternative source;
@@ -229,8 +237,12 @@ def snapshot(archive: dict, day: date, issued: str, weather: dict[float, tuple[f
     ens: per ensemble model and hour the GHI of its runs, kept as ensemble() for hours with light; without
     them an hour keeps the spread of its earlier snapshot. split / alt_split: per hour (DNI, DHI) of the primary
     / an alternative source; band / day_band: the published P10 / P90 of the total per hour (Wh) and for the
-    day (kWh).
+    day (kWh). reported / alt_reported: per lowered hour the irradiance the primary / an alternative source gave.
     """
+    def add_reported(entry: dict, values: tuple[float, float | None, float | None] | None) -> None:
+        if values:
+            entry["reported"] = [None if v is None else round(v, 1) for v in values]
+
     def add_split(entry: dict, ghi: float, values: tuple[float | None, float | None] | None) -> None:
         if ghi > 0 and values and values[0] is not None and values[1] is not None:
             entry["dni"], entry["dhi"] = round(values[0], 1), round(values[1], 1)
@@ -244,6 +256,7 @@ def snapshot(archive: dict, day: date, issued: str, weather: dict[float, tuple[f
         if ghi > 0 and (wx or {}).get(ts):
             hour["wx"] = wx[ts]
         add_split(hour, ghi, (split or {}).get(ts))
+        add_reported(hour, (reported or {}).get(ts))
         if (band or {}).get(ts, (0.0, 0.0))[1] > 0:           # dark hours have no spread to keep
             hour["band"] = [round(band[ts][0], 1), round(band[ts][1], 1)]
         packed = {sid: [round(v, 1) for v in by_hour[ts]] for sid, by_hour in (steps or {}).items() if ts in by_hour}
@@ -256,6 +269,7 @@ def snapshot(archive: dict, day: date, issued: str, weather: dict[float, tuple[f
                 if alt_ghi[ts] > 0 and (alt_wx or {}).get(name, {}).get(ts):
                     entry["wx"] = alt_wx[name][ts]
                 add_split(entry, alt_ghi[ts], (alt_split or {}).get(name, {}).get(ts))
+                add_reported(entry, (alt_reported or {}).get(name, {}).get(ts))
         for name, by_hour in (ens or {}).items():
             if (spread := ensemble(by_hour.get(ts, []))) and (ghi > 0 or spread[2] > 0):
                 hour.setdefault("ens", {})[name] = spread

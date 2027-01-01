@@ -11,7 +11,7 @@ const DAY_TEXT = {
     held: "Prognose laufend", deviation: "Abweichung", peak: "Spitze", band: "Spanne P10–P90", now: "jetzt",
     groups: "Gruppen", share: "Anteil", correction: "Korrektur",
     devHint: (kwh, pct) => `${kwh} kWh daneben, ${pct} % des Ertrags bei klarem Himmel. Die Farbe richtet sich danach, nicht nach der Richtung: ab 10 % gelb, ab 25 % rot.`, noData: "Für diesen Tag liegen keine Daten vor.",
-    chart: "Tagesverlauf", weather: "Wetter", clearness: "Klarheit", effects: "Effekte", shade: "Schatten", refl: "Reflexion",
+    chart: "Tagesverlauf", weather: "Wetter", clearness: "Klarheit", lowered: (v) => `tiefe Wolkendecke, Wettermodelle: ${v} %`, effects: "Effekte", shade: "Schatten", refl: "Reflexion",
     waterfall: "Wie die Stunde zustande kommt", all: "Alle", hourHint: "Stunde im Diagramm anklicken",
     waterfallDay: "Wie der Tag zustande kommt", wholeDay: "Ganzer Tag", soFar: "Ist bis jetzt",
     measuredUntil: (hm) => `Gemessen bis ${hm}`, restExpected: "Rest erwartet", noDaySteps: "Für diesen Tag gibt es keine Herleitung.",
@@ -34,6 +34,7 @@ const DAY_TEXT = {
     stepHelp: {
       clear: (eff) => `Was die Gruppe bei wolkenlosem Himmel liefern würde, mit dem gelernten Wirkungsgrad von ${eff}.`,
       clouds: "Der Unterschied durch die Einstrahlung der Wetterquelle gegenüber klarem Himmel.",
+      lowCloud: "Bei einer geschlossenen tiefen Wolkendecke (ab 80 %) rechnet Noxcast in der dunklen Jahreszeit mit höchstens 30 % der Klarhimmel-Strahlung, weil die Wettermodelle dort zu viel Licht melden.",
       shade: "Direktlicht, das die gelernte Schattenkarte für diese Sonnenposition abhält.",
       reflection: "Zusätzliches Licht von beschienenen Flächen in der Umgebung.",
       direction: "Was die Richtungsfaktoren an Geometrie- und Modellfehlern ausgleichen.",
@@ -62,7 +63,7 @@ const DAY_TEXT = {
     held: "Running forecast", deviation: "Deviation", peak: "Peak", band: "Range P10–P90", now: "now",
     groups: "Groups", share: "Share", correction: "Correction",
     devHint: (kwh, pct) => `${kwh} kWh off, ${pct} % of the clear-sky yield. The colour follows this, not the direction: yellow from 10 %, red from 25 %.`, noData: "No data for this day.",
-    chart: "Course of the day", weather: "Weather", clearness: "Clearness", effects: "Effects", shade: "Shade", refl: "Reflection",
+    chart: "Course of the day", weather: "Weather", clearness: "Clearness", lowered: (v) => `closed low cloud, weather models: ${v} %`, effects: "Effects", shade: "Shade", refl: "Reflection",
     waterfall: "How the hour comes about", all: "All", hourHint: "Click an hour in the chart",
     waterfallDay: "How the day comes about", wholeDay: "Whole day", soFar: "Actual so far",
     measuredUntil: (hm) => `Measured until ${hm}`, restExpected: "Rest expected", noDaySteps: "No derivation for this day.",
@@ -85,6 +86,7 @@ const DAY_TEXT = {
     stepHelp: {
       clear: (eff) => `What the array would give under a cloudless sky, with the learned efficiency of ${eff}.`,
       clouds: "The difference the weather source's irradiance makes compared with a clear sky.",
+      lowCloud: "Under a closed deck of low cloud (80 % and more) Noxcast counts with at most 30 % of the clear-sky irradiance in the dark season, since the weather models report too much light there.",
       shade: "Direct light the learned shading map holds back at this sun position.",
       reflection: "Additional light from sunlit surfaces nearby.",
       direction: "What the direction factors make up for in geometry and model errors.",
@@ -333,7 +335,7 @@ class NoxcastDay extends HTMLElement {
   _chart(e) {
     const t = this._t, d = this._data, now = d.now, phase = this._phase;
     const W = 960, X0 = 40, X1 = W - 10, Hp = 240, top = 12;
-    const sky = new Map(tsRows(e.weather, "ghi", "clear", "temp").map(([ts, g, c, temp]) => [ts, [g, c, temp]]));
+    const sky = new Map(tsRows(e.weather, "ghi", "clear", "temp", "reported").map(([ts, ...row]) => [ts, row]));
     const { h0, h1, span } = this._daylight(e);
     const x = (ts) => X0 + (ts - h0) / (h1 - h0) * (X1 - X0);
     const mains = e.arrays.map((a) => this._main(a)), refs = e.arrays.map((a) => this._reference(a));
@@ -381,7 +383,7 @@ class NoxcastDay extends HTMLElement {
       const s = sky.get(h);
       if (!s || !(s[1] > 0)) continue;          // at the edge of the day the clear sky rounds to zero
       const k = Math.max(0, Math.min(1, s[0] / s[1]));
-      svg += `<rect x="${(x(h) + 0.5).toFixed(1)}" y="${Sy}" width="${(x(h + HOUR) - x(h) - 1).toFixed(1)}" height="${Sh}" rx="3" fill="${this._sky(k)}"><title>${this._hm(h)} · ${t.clearness} ${Math.round(k * 100)} %${s[2] != null ? ` · ${this._num(s[2], 0)} °C` : ""}</title></rect>`;
+      svg += `<rect x="${(x(h) + 0.5).toFixed(1)}" y="${Sy}" width="${(x(h + HOUR) - x(h) - 1).toFixed(1)}" height="${Sh}" rx="3" fill="${this._sky(k)}"><title>${this._hm(h)} · ${t.clearness} ${Math.round(k * 100)} %${s[3] != null ? ` (${t.lowered(Math.round(Math.min(1, s[3] / s[1]) * 100))})` : ""}${s[2] != null ? ` · ${this._num(s[2], 0)} °C` : ""}</title></rect>`;
       if (s[2] != null && Number(this._hm(h).slice(0, 2)) % 3 === 0) svg += `<text x="${x(h + HOUR / 2).toFixed(1)}" y="${Sy + Sh + 11}" text-anchor="middle" class="ax">${this._num(s[2], 0)}°</text>`;
     }
     let Ly = Sy + Sh + 18;
@@ -744,8 +746,10 @@ class NoxcastDay extends HTMLElement {
     const eff = arrays.length === 1 ? `${this._num(arrays[0].efficiency * 100, 1)} %` : `${this._num(arrays.reduce((a, arr) => a + arr.efficiency, 0) / arrays.length * 100, 1)} %`;
     const minor = day ? 50 : 5;
     const help = (k) => (day && t.dayHelp[k]) || t.stepHelp[k] || t.devHelp[k];
+    // hours held down under a closed low cloud deck (lowcloud.py)
+    const lowered = tsRows(e.weather, "reported").some(([ts, v]) => v != null && (day || ts === h));
     const notes = items.filter(([k, v, kind]) => (kind === "start" || (kind === "step" && Math.abs(v) >= minor) || k === "replay") && help(k))
-      .map(([k]) => `<li><b>${t.steps[k]}</b> ${k === "clear" ? t.stepHelp.clear(eff) : help(k)}</li>`).join("")
+      .map(([k]) => `<li><b>${t.steps[k]}</b> ${k === "clear" ? t.stepHelp.clear(eff) : help(k)}${k === "clouds" && lowered ? ` ${t.stepHelp.lowCloud}` : ""}</li>`).join("")
       // a note for the whole day: its snow need not touch the hour shown
       + ((unlearned) => day && unlearned.length ? `<li><b>${t.steps.snow}</b> ${t.stepHelp.snowUnlearned(unlearned.map((a) => esc(a.name)).join(", "))}</li>` : "")(arrays.filter((a) => a.snow_unlearned));
     const parts = split ? `<div class="gfigs wsplit"><span class="gfig"><span class="muted">${t.measuredUntil(this._hm(split.until))}</span> ${this._kwh(split.done)} ${t.kwh}</span>

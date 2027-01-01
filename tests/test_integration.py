@@ -690,7 +690,7 @@ def _state(c) -> dict:
     return {
         "learned": c.learned, "band": c.band, "load_profile": c.load_profile, "floor_profile": c.floor_profile,
         "consumer_profiles": c.consumer_profiles, "consumer_models": c.consumer_models, "run_profiles": c.run_profiles,
-        "load_events": c.load_events, "load_backtest": c.load_backtest, "battery_log": c.battery_log,
+        "load_events": c.load_events, "load_backtest": c.load_backtest,
         "store": {k: v for k, v in c._store_data().items() if k not in ("pv_backtest", "last_learning_seconds", "learned_version")},
         "archive": c._archive_data(), "fine": c.fine, "data": c.data,
         "runs": {sid: c.run_profile(sid) for sid, cc in c.consumers.items() if cc.timing == "flexible"},

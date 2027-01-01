@@ -25,14 +25,8 @@ const BAT_TEXT = {
     perSystem: "Je System", system: "System",
     help: "Die Akkus eines Systems zählen als ein Speicher. Getrennte Systeme rechnet die Prognose je für sich: jedes lädt aus seiner eigenen PV, den Verbrauch teilen sie sich gleichmäßig, jedes höchstens bis zu seiner Entladeleistung. Die Was-wäre-wenn-Rechnung rechnet genauso, mit einer Kapazität je System. Überschuss ohne Platz wird eingespeist, soweit die Einspeisevorgabe es erlaubt (bis zur Einspeisegrenze; Systeme mit eigener Abweichung nach ihrem Anteil an der PV), der Rest und PV über einer Ausgangsgrenze werden abgeregelt. Die Variante rechnet mit derselben Prognose; nur Kapazität und der zusätzliche Verbraucher ändern sich.",
     horizon: "(bis morgen 24 Uhr)", kwh: "kWh", h: "h", today: "heute", tomorrow: "morgen",
-    pred: "Vorhersage und Wirklichkeit", predFull: "Voll: Abweichung", predEmpty: "Leer für die Nacht: Abweichung", predHit: "Voll ja/nein getroffen",
-    predHitEmpty: "Nacht getroffen", notCharged: "nicht geladen", holds: "hält",
     withPlan: (n) => `Mit Plan aus ${n}: geplante Netzladungen und Entladepausen sind in allen Zahlen hier eingerechnet, auch im Was-wäre-wenn.`,
-    planCharge: "Netzladen", planHold: "Entladepause",
-    predPlan: "Blaue Bänder: geplantes Netzladen, schraffierte: Entladepause, aus dem Plan, mit dem die Vorhersage an dem Tag gerechnet hat. Weicht der Ladestand dort ab, wurde der Plan vielleicht anders ausgeführt.",
-    predicted: "Vorhersage", happened: "Ist", notReached: "nicht erreicht", open: "offen", maxSoc: "Höchster Ladestand",
-    later: "später", earlier: "früher", min: "min",
-    predHelp: "Morgens, wenn die Tagesprognose festgeschrieben wird, merkt sich Noxcast, wann der Akku laut Simulation voll und wann er leer sein wird. Das Ist kommt aus den 5-Minuten-Statistiken der Ladestand-Sensoren (Home Assistant hält sie etwa zehn Tage). Hohle Punkte: Vorhersage, gefüllte: Ist. Leer heißt leer für die Nacht: ab wann der Akku an der unteren Grenze bleibt, bis er am nächsten Morgen wieder lädt; kurze Leerphasen davor zählen nicht. „Nacht getroffen“ zählt die Tage, an denen Vorhersage und Ist dasselbe sagen: leer, hält die Nacht oder gar nicht geladen.",
+    maxSoc: "Höchster Ladestand",
   },
   en: {
     outdated: "Noxcast was updated – please reload the page",
@@ -54,14 +48,8 @@ const BAT_TEXT = {
     perSystem: "Per system", system: "System",
     help: "The batteries of one system count as one storage. Separate systems are forecast each on its own: each charges from its own PV, they share the consumption evenly, each up to its discharge power. The what-if works the same way, with a capacity per system. Surplus without room is fed in as far as the feed-in rule allows (up to the feed-in limit; systems with a deviation of their own by their share of the PV); the rest and PV above an output limit are curtailed. The variant uses the same forecast; only the capacity and the additional consumer change.",
     horizon: "(until tomorrow midnight)", kwh: "kWh", h: "h", today: "today", tomorrow: "tomorrow",
-    pred: "Prediction and reality", predFull: "Full: deviation", predEmpty: "Empty for the night: deviation", predHit: "Full yes/no right",
-    predHitEmpty: "Night right", notCharged: "not charged", holds: "lasts",
     withPlan: (n) => `With the plan from ${n}: planned grid charging and discharge pauses are in every figure here, also in the what-if.`,
-    planCharge: "Grid charging", planHold: "Discharge pause",
-    predPlan: "Blue bands: planned grid charging, hatched: discharge pause, from the plan the prediction of that day counted with. Where the level deviates there, the plan may have been carried out otherwise.",
-    predicted: "Prediction", happened: "Actual", notReached: "not reached", open: "open", maxSoc: "Highest state of charge",
-    later: "later", earlier: "earlier", min: "min",
-    predHelp: "In the morning, when the day's forecast is fixed, Noxcast records when the simulation expects the battery to be full and when empty. The actual times come from the 5-minute statistics of the state of charge sensors (Home Assistant keeps them for about ten days). Hollow dots: prediction, filled: actual. Empty means empty for the night: from when the battery stays at its lower limit until it charges again the next morning; short empty phases before do not count. \"Night right\" counts the days on which prediction and actual say the same: empty, lasts the night, or not charged at all.",
+    maxSoc: "Highest state of charge",
   },
 };
 
@@ -319,7 +307,7 @@ class NoxcastBattery extends HTMLElement {
       // a system can appear or go after the first load (a level sensor becomes available): keep what was set, add the rest
       if (e.storage && !this._v) this._v = this._defaults(e);
       else if (e.storage) this._v = { ...this._defaults(e), ...Object.fromEntries(Object.entries(this._v).filter(([k]) => !k.startsWith("cap:") || k in this._defaults(e))) };
-      body = `${e.storage ? this._whatIf(e) : `<section class="card pad">${t.noSim}</section>`}${this._predictions(e)}${this._review(e)}`;
+      body = `${e.storage ? this._whatIf(e) : `<section class="card pad">${t.noSim}</section>`}${this._review(e)}`;
     }
     this.shadowRoot.innerHTML = `${this._style()}<div class="stack">${body}</div>`;
     this.shadowRoot.querySelectorAll("input[data-k]").forEach((el) => el.addEventListener("input", () => {
@@ -490,75 +478,6 @@ class NoxcastBattery extends HTMLElement {
 
   // ------------------------------------------------------------ review
 
-  // the morning predictions against the 5-minute statistics: a dumbbell per day for full and empty
-  _predictions(e) {
-    const t = this._t, rows = e.predictions || [];
-    if (!rows.length) return "";
-    const rel = (ts, key) => {                        // hours since the day's local midnight, past 24 into the next day
-      const [h, m] = this._hm(ts).split(":").map(Number), k = this._dayKey(ts);
-      return h + m / 60 + (k > key ? 24 : k < key ? -24 : 0);   // before it: a window from the evening before
-    };
-    const dFull = [], dEmpty = [];
-    let hits = 0, judged = 0, nightHits = 0, nightJudged = 0;
-    // "empty" is comparable only for predictions of empty for the night; the night ends in one of three ways
-    const night = (x) => (x.charged === false ? "none" : x.empty_at ? "empty" : "lasts");
-    for (const r of rows) {
-      const p = r.predicted, a = r.actual;
-      if (p.full_at && a.full_at) dFull.push((a.full_at - p.full_at) / 60);
-      if (p.night && p.empty_at && a.empty_at) dEmpty.push((a.empty_at - p.empty_at) / 60);
-      if (a.day_complete) { judged++; if (!!p.full_at === !!a.full_at) hits++; }
-      if (p.night && a.complete) { nightJudged++; if (night(p) === night(a)) nightHits++; }
-    }
-    const mean = (v) => (v.length ? Math.round(v.reduce((x, y) => x + Math.abs(y), 0) / v.length) : null);
-    const bias = (v) => (v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null);
-    const devFig = (v) => (mean(v) === null ? "–" : `±${mean(v)} ${t.min} <span class="muted small">${bias(v) > 0 ? `${bias(v)} ${t.min} ${t.later}` : bias(v) < 0 ? `${-bias(v)} ${t.min} ${t.earlier}` : ""}</span>`);
-    const figs = [[t.predFull, devFig(dFull)], [t.predEmpty, devFig(dEmpty)], [t.predHit, judged ? `${hits} / ${judged}` : "–"],
-      [t.predHitEmpty, nightJudged ? `${nightHits} / ${nightJudged}` : "–"]]
-      .map(([k, v]) => `<div class="fig"><span class="muted small">${k}</span><span class="big">${v}</span></div>`).join("");
-    const W = 900, X0 = 70, X1 = W - 120, rh = 26, h0 = 4, h1 = 34, top = 18;
-    const x = (hr) => X0 + (Math.max(h0, Math.min(h1, hr)) - h0) / (h1 - h0) * (X1 - X0);
-    let svg = "";
-    for (let hr = 6; hr <= h1; hr += 3) svg += `<line x1="${x(hr).toFixed(1)}" x2="${x(hr).toFixed(1)}" y1="${top - 4}" y2="${top + rows.length * rh}" class="rail"></line><text x="${x(hr).toFixed(1)}" y="10" text-anchor="middle" class="ax">${hr % 24}:00</text>`;
-    svg += `<rect x="${x(24).toFixed(1)}" y="${top - 4}" width="${(x(h1) - x(24)).toFixed(1)}" height="${rows.length * rh + 4}" class="night"></rect>`;
-    const pair = (p, a, key, cls, y, done, none) => {
-      if (!p && !a) return "";
-      let g = "";
-      if (p && a) g += `<line x1="${x(rel(p, key)).toFixed(1)}" x2="${x(rel(a, key)).toFixed(1)}" y1="${y}" y2="${y}" class="${cls} link"></line>`;
-      if (p) g += `<circle cx="${x(rel(p, key)).toFixed(1)}" cy="${y}" r="5" class="${cls} hollow"><title>${t.predicted} ${this._hm(p)}</title></circle>`;
-      if (a) g += `<circle cx="${x(rel(a, key)).toFixed(1)}" cy="${y}" r="5" class="${cls} solid"><title>${t.happened} ${this._hm(a)}</title></circle>`;
-      else if (p) g += `<text x="${(x(rel(p, key)) + 9).toFixed(1)}" y="${y + 3}" class="ax">${done ? none || t.notReached : t.open}</text>`;
-      return g;
-    };
-    let planned = false;
-    rows.forEach((r, i) => {
-      const y = top + i * rh + rh / 2, p = r.predicted, a = r.actual;
-      svg += `<text x="${X0 - 10}" y="${y + 4}" text-anchor="end" class="ax strong">${this._date(r.date)}</text>`;
-      // the plan the prediction counted with, as bands behind the row
-      for (const w of p.plan || []) {
-        const xa = x(rel(w.start, r.date)), xb = x(rel(w.end, r.date));
-        if (xb - xa < 0.5) continue;
-        planned = true;
-        svg += `<rect x="${xa.toFixed(1)}" y="${y - rh / 2 + 2}" width="${(xb - xa).toFixed(1)}" height="${rh - 4}" rx="3" class="${w.mode === "charge" ? "pcharge" : "phold"}"><title>${this._hm(w.start)}–${this._hm(w.end)} ${w.mode === "charge" ? t.planCharge : t.planHold}</title></rect>`;
-      }
-      svg += pair(p.full_at, a.full_at, r.date, "pfull", y - 4, a.day_complete);
-      // an older prediction holds the first time empty after the morning, which is not comparable: no empty row
-      if (p.night) {
-        // "not charged" only once the window is over: until then the battery may still charge
-        const none = a.charged === false ? t.notCharged : t.holds;
-        if (p.empty_at || a.empty_at) svg += pair(p.empty_at, a.empty_at, r.date, "pempty", y + 4, a.complete, none);
-        else if (a.complete) svg += `<text x="${x(a.charged === false ? 7 : 24.5).toFixed(1)}" y="${y + 7}" class="ax">${none}</text>`;
-      }
-      const ms = `${p.max_soc === null ? "–" : Math.round(p.max_soc * 100)} / ${Math.round(a.max_soc * 100)} %`;
-      svg += `<text x="${W - 4}" y="${y + 4}" text-anchor="end" class="ax"><title>${t.maxSoc}: ${t.predicted} / ${t.happened}</title>${ms}</text>`;
-    });
-    const H = top + rows.length * rh + 6;
-    return `<section class="card pad"><h3>${t.pred}</h3><div class="figs">${figs}</div>
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t.pred}"><defs><pattern id="nx-phold" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--secondary-text-color)" stroke-width="1.2" stroke-opacity=".4"></line></pattern></defs>${svg}</svg>
-      <div class="legend"><span><i class="dotp pfull"></i>${t.fullAt}</span><span><i class="dotp pempty"></i>${t.emptyAt}</span>
-        <span>○ ${t.predicted} · ● ${t.happened}</span><span>${t.maxSoc} ${t.predicted} / ${t.happened}</span></div>
-      <p class="help">${t.predHelp}${planned ? ` ${t.predPlan}` : ""}</p></section>`;
-  }
-
   _review(e) {
     const t = this._t, days = e.days || [];
     if (!days.length) return `<section class="card pad"><h3>${t.review}</h3><p class="muted">${t.noStats}</p></section>`;
@@ -639,14 +558,6 @@ class NoxcastBattery extends HTMLElement {
       td { padding: 6px; border-top: 1px solid var(--divider-color); }
       .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .good { color: var(--nx-good); font-weight: 500; } .bad { color: var(--nx-bad); font-weight: 500; } .chg { font-weight: 500; }
-          .pfull { --c: #F5A524; } .pempty { --c: #8B5CF6; }
-      .pcharge { fill: #0A9BC0; fill-opacity: .16; } .phold { fill: url(#nx-phold); }
-      circle.hollow { fill: var(--card-background-color); stroke: var(--c); stroke-width: 2; }
-      circle.solid { fill: var(--c); filter: drop-shadow(0 0 3px var(--c)); }
-      line.link { stroke: var(--c); stroke-width: 3; stroke-opacity: .35; stroke-linecap: round; }
-      .night { fill: var(--primary-text-color); fill-opacity: .04; }
-      .ax.strong { fill: var(--primary-text-color); font-weight: 500; }
-      .dotp { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
     </style>`;
   }
 }

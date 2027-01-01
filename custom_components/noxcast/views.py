@@ -581,14 +581,6 @@ def soc_review(stats: dict[str, list[dict]], capacities: dict[str, float], day_o
     return bt.soc_days(series_, day_of)
 
 
-def prediction_review(log: dict[str, dict], stats: dict[str, list[dict]], capacities: dict[str, float],
-                      day_end_of: Callable[[str], float]) -> list[dict]:
-    """The morning predictions against the combined state of charge from 5-minute mean statistics in %."""
-    soc = bt.combined_soc([(cap, {_ts(r["start"]): r["mean"] / 100 for r in stats.get(eid, []) if r.get("mean") is not None})
-                           for eid, cap in capacities.items()])
-    return bt.prediction_review(log, soc, day_end_of)
-
-
 # ---------------------------------------------------------------- noxcast/card_config
 
 def card_config(arrays: dict, house_load: str | None, grid: str | None, grid_invert: bool, feed_in: bool,

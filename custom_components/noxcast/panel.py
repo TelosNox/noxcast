@@ -355,19 +355,6 @@ async def ws_battery(hass: HomeAssistant, connection: websocket_api.ActiveConnec
             _LOGGER.debug("Statistics for the battery review unavailable: %s", err)
             stats = {}
         result["days"] = views.soc_review(stats, socs, _local_date)
-        # the morning predictions against what happened, from the 5-minute statistics (kept about ten days)
-        result["predictions"] = []
-        if c.battery_log and socs:
-            first = min(c.battery_log)
-            try:
-                short = await get_instance(hass).async_add_executor_job(
-                    statistics_during_period, hass, dt_util.start_of_local_day(date.fromisoformat(first)), None,
-                    set(socs), "5minute", None, {"mean"})
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("Short-term statistics for the battery predictions unavailable: %s", err)
-                short = {}
-            result["predictions"] = views.prediction_review(
-                c.battery_log, short, socs, lambda key: _day_start(date.fromisoformat(key) + timedelta(days=1)))
         entries.append(result)
     _send(connection, msg, {"now": now.timestamp(), "time_zone": hass.config.time_zone,
                                        "review_days": REVIEW_DAYS, "entries": entries})

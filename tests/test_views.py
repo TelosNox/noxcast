@@ -237,12 +237,6 @@ def test_battery_entry_and_reviews():
                             {"start": A + 2 * H, "min": None, "max": 50.0}]}
     days = views.soc_review(stats, {"sensor.soc": 5000.0}, lambda t: "d")
     assert days == [{"date": "d", "min": 0.2, "max": 0.9, "hours": 2}]
-    log = {"2026-07-01": {"made": A, "until": A + 86400, "max": 0.9, "min": 0.1}}
-    short = {"sensor.soc": [{"start": A + i * 300, "mean": 50.0 + i} for i in range(60)]}
-    review = views.prediction_review(log, short, {"sensor.soc": 5000.0}, lambda key: A + 86400)
-    assert review == [{"date": "2026-07-01", "predicted": log["2026-07-01"],
-                       "actual": {"full_at": A + 38 * 300, "empty_at": None, "charged": True, "max_soc": 1.09, "complete": False,
-                                  "day_complete": False}}]
 
 
 def test_card_config():

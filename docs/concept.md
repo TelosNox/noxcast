@@ -985,21 +985,8 @@ segment might better count only for sky view, reflection and facade.
     days as lowest and highest state of charge per day from the long-term statistics, with the days
     full and the days at the lower limit. The what-if runs in the browser with the same rules as
     `battery.simulate`.
-    Prediction and reality: the first simulation after the morning fix is kept per day (store,
-    30 days: full time, empty-for-the-night time, whether the battery charges at all, highest state of
-    charge, limits, the next charge start) and compared with the 5-minute statistics of the state of
-    charge sensors (all batteries as one, weighted by capacity; within 2 percentage points of a limit
-    counts as reached). Empty for the night is when the battery reaches its lower limit for the last time
-    before the next charge start and stays there (`battery.night_empty`): a battery that is empty in the
-    morning, or runs empty and charges again on a day of changing weather, is judged by the evening.
-    A rise at the end of the window that only goes up is the next morning's charge starting before the
-    predicted charge start and is cut off. The simulated time comes from the hour in which the battery
-    reaches the limit (`Simulation.empties`), not from the line between hourly points. Days on which it
-    never got above the limit are "not charged". Shown as a dumbbell per day with the mean deviation of
-    the full and the empty-for-the-night times and how often "full or not" and the night's end (empty,
-    lasts the night, not charged) were right. Predictions stored before `night` existed
-    hold the first time empty after the morning and get no empty comparison. Short-term statistics are
-    kept for about ten days, so older predictions have no comparison.
+    There is no review of the simulation against the measured level: it showed that a time was missed, not whether
+    weather, load or battery caused it, and fed nothing else. Such an evaluation belongs in a backtest.
   - **Diagnostics** (`noxcast/diagnostics`): weather source, last learning run (with its duration and the backtest's, to see what
     they cost on the real machine) and archive at a glance;
     notes on missing or unavailable sensors, missing statistics, low statistics coverage (last 30
@@ -1364,10 +1351,9 @@ guessed at. A changed plan is computed again within seconds on the last forecast
 There are two forecasts. Everything that existed before stays without plan: an automation that decides on the forecast
 must not see its own decision in it (forecast: empty in the morning → it plans a charge → the forecast with the charge
 says enough → it cancels the charge). The plan runs the same simulations a second time (`day_simulation` "plan"),
-which give the entities with plan, the card's line and windows, the *Battery & surplus* tab (its what-if mirrors the
-windows) and the morning prediction kept for the review, with the plan stored beside it. Planning flexible consumers
-stays without plan. Grid charging counts with the battery's round trip as from PV; an AC-coupled path loses a few
-percent more, which is not modelled until it can be measured.
+which give the entities with plan, the card's line and windows, and the *Battery & surplus* tab (its what-if mirrors
+the windows). Planning flexible consumers stays without plan. Grid charging counts with the battery's round trip as
+from PV; an AC-coupled path loses a few percent more, which is not modelled until it can be measured.
 
 ### Planning flexible consumers
 

@@ -526,7 +526,7 @@ ihn ein. Reiter:
 | Tag | Ein Tag (bis 400 Tage zurück, 2 voraus): die PV-Gruppen übereinander, Prognose gegen Erwartung gegen Ist, P10–P90, Wetter je Stunde, Schatten- und Reflexionszeiten; unter *Gruppen* ein Diagramm je PV-Gruppe mit Stundenachse und Skala, gemessener Teil kräftig, Prognose blass, die Prognose 6 Uhr bzw. Vortag gestrichelt, und ihr Ist bis jetzt; alle PV-Gruppen nebeneinander auf einer Skala oder eine gewählte groß mit eigener Skala und ihren Schatten- und Reflexionszeiten (die Wahl gilt auch für den Wasserfall); für den ganzen Tag oder eine gewählte Stunde, je PV-Gruppe oder alle zusammen, ein Wasserfall vom klaren Himmel über Wolken, Schatten, Reflexion, Wärme und, wo gelernt, Schnee bis zur Prognose und zum Ist, und für vergangene Tage, warum das Ist abwich, in Teilen, die sich aufaddieren: Wetter laut Satellit, verfehlter Schatten, begrenzte Stunden und Modell (Stunden ohne Satellitenwerte bleiben nicht aufgeteilt); wie sich die Erwartung des Tages Stunde für Stunde entwickelt hat; wohin die Energie ging (PV, Akku, Netz, Haus) |
 | Prognosegüte | Vortagsprognosen gegen Ist über 14 / 30 / 90 Tage: Fehler, Verzerrung, der Tagesfehler ohne Tage mit Schnee oder Ausfall und ohne Stunden mit vollem Akku (im Diagramm markiert), Kalender, nach Wetterklasse, jedes Wettermodell gegen das Mittel; mit Satellitenfilter die Aufteilung in Wetteranteil und Modellanteil; wie oft der Ist-Wert unter, in oder über dem veröffentlichten Bereich P10–P90 lag, je Wetterklasse, für ganze Tage und einzelne Stunden; ein nächtlicher Backtest: das heutige Modell auf vergangenen Tagen, auch auf Tagen, aus denen es nicht gelernt hat; auf Knopfdruck ein Vergleich aller Wettermodelle und Modellpaare über das letzte Jahr, mit Empfehlung |
 | Last | Rest von heute und morgen nach Teilen (Grundlast, jeder Verbraucher), gelernte Profile, Backtest, vorgeschlagene wiederkehrende Geräte |
-| Akku & Überschuss | Simulation bis zum Ladebeginn morgen, bei mehreren Systemen auch je System, Was-wäre-wenn mit mehr Kapazität oder einem zusätzlichen Verbraucher, Kapazität und Wirkungsgrad, wie jeder Akku sie zeigt, die Vorhersage vom Morgen gegen das, was passiert ist, letzte 30 Tage |
+| Akku & Überschuss | Simulation bis zum Ladebeginn morgen, bei mehreren Systemen auch je System, Was-wäre-wenn mit mehr Kapazität oder einem zusätzlichen Verbraucher, Kapazität und Wirkungsgrad, wie jeder Akku sie zeigt, letzte 30 Tage |
 | Anlage | Die Anlage, wie eingetragen: Haushalt, Systeme, Teilsysteme, PV-Gruppen und Akkus, und je Einstellung, ob Noxcast sie genau, vereinfacht oder noch nicht verrechnet |
 | Diagnose | Installierte Version, Wetter, letzter Lernlauf, Archiv; jeder Sensor, den Noxcast liest, mit Zustand, Statistik und Abdeckung; fehlende Daten und Fehler |
 
@@ -1040,9 +1040,7 @@ ohne Korrektur, dazu die Verbraucher, die gerade laufen.
 - Mit einem Akku-Plan laufen dieselben Simulationen ein zweites Mal mit seinen Fenstern: In einer Entladepause gibt
   der Akku nichts ab, in einem Netzladefenster lädt er mit der Leistung des Fensters, PV zuerst, bis zum Ziel oder zur
   Ladegrenze oben, mit dem Wirkungsgrad wie aus PV. Daraus kommen die Entitäten mit Plan, die Linie der Karte und der
-  Rückblick; alles andere, auch die Planung flexibler Verbraucher, bleibt ohne.
-- Die erste Simulation nach 06:00 wird je Tag behalten und mit dem gemessenen Ladestand verglichen; mit Plan die mit
-  ihm, und der Plan dazu.
+  Reiter *Akku & Überschuss*; alles andere, auch die Planung flexibler Verbraucher, bleibt ohne.
 - **Flexible Verbraucher:** Ohne Akku ist der PV-Anteil eines Laufs der Teil, den der Überschuss (PV über der Last)
   deckt. Mit Akku ist Überschuss nicht umsonst: Was ein Lauf nimmt, würde sonst den Akku laden, der dann früher leer
   ist. Dort läuft die Akkusimulation mit und ohne den Lauf über die 48-Stunden-Vorschau: Der PV-Anteil ist der Teil,

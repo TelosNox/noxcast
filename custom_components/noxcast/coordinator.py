@@ -277,7 +277,6 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self._frozen_store: Store[dict] = Store(hass, sw.FROZEN_VERSION, f"{DOMAIN}.{entry.entry_id}.frozen")
         self.frozen: dict[str, list] = {}
         self._frozen_ok = False
-        self.battery_log: dict[str, dict] = {}       # local date -> the morning's battery prediction
         self.battery_capacity: dict[str, dict] = {}  # battery subentry -> what it shows (battery.learn_capacity)
         # battery subentry -> its plan's entity and state: ok, unavailable, invalid (with "where"), mixed (with "unit")
         self.plan_status: dict[str, dict] = {}
@@ -316,7 +315,6 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                 self.band = bd.valid(stored.get("band"))
                 self.pv_backtest = pv_backtest.valid(stored.get("pv_backtest"))
                 self.model_compare = hc.valid(stored.get("model_compare"))
-            self.battery_log = {} if moved else dict(stored.get("battery_log") or {})
             self.battery_capacity = dict(stored.get("battery_capacity") or {})
             self.learning_changes = {sid: c for sid, c in (stored.get("learning_changes") or {}).items()
                                      if sid in self.learned}
@@ -722,7 +720,6 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             "band": self.band,
             "pv_backtest": self.pv_backtest,
             "model_compare": self.model_compare,
-            "battery_log": self.battery_log,
             "battery_capacity": {sid: v for sid, v in self.battery_capacity.items() if sid in self.batteries},
             "learning_changes": {sid: c for sid, c in self.learning_changes.items() if sid in self.arrays},
             "limits": self.limits,
@@ -1471,14 +1468,6 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         """The output limit a battery's system shares with the other subsystems of its system (battery.Battery)."""
         return sy.shared_limit(self.systems, system.id) if system else None
 
-    def _log_battery(self, battery: dict | None, local_now: datetime, now: float) -> None:
-        """Keep the first battery prediction after the morning fix, to compare it with what happens."""
-        if battery is None or self._today.morning_fixed is None:
-            return
-        if (log := bt.remember(self.battery_log, local_now.date(), battery, now)) is not None:
-            self.battery_log = log
-            self._store.async_delay_save(self._store_data, 60)
-
     def run_profile(self, sid: str) -> pl.RunProfile | None:
         """A flexible consumer's run: configured values first, learned ones otherwise."""
         c = self.consumers[sid]
@@ -1984,7 +1973,6 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             await self.hass.async_add_executor_job(
                 fc.surplus, result, self.site, self.band, self._battery_units(), runs, now, day_end, self.feed_in, ahead)
             self._name_battery(result.battery)
-        self._log_battery(result.battery, local_now, now)
 
         alt = {m: ({w.start: w.ghi for w in hours}, alt_forecasts[m]) for m, hours in models.items()}
         # how tomorrow's forecast comes about, archived with it (the same weather and model as result)

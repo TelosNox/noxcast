@@ -297,6 +297,43 @@ def test_batteries_of_one_system_stay_one_storage():
     assert bt.system_figures(same, names) == []
 
 
+def test_a_single_dc_battery_does_not_charge_from_another_inverter():
+    # a hybrid inverter with 1 kW PV and its battery, a second inverter with 2.5 kW and none, 500 W load
+    day = range(8, 16)
+    arrays = {"own": flat(1000, day), "other": flat(2500, day)}
+    pv, load_ = flat(3500, day), flat(500, range(48))
+    hybrid = bt.Battery(10000, 0.1, efficiency=1.0, arrays=("own",), unit="s")
+    r = bt.day_simulation([hybrid], pv, load_, None, 8 * H, 24 * H, arrays)
+    assert abs(r["sim"].charged_wh - 8000) < 1 and r["sim"].full_at is None        # its own PV only
+    assert abs(r["sim"].fed_in_wh - 8 * 2000) < 1                                  # the other's rest goes out
+    assert bt.system_figures(r, {}) == [] and len(r["units"]) == 1                 # one system: no figures per system
+    again = bt.replay(r, pv, load_, 8 * H, r["charge_start"])                      # planning consumers sees the same
+    assert abs(again.charged_wh - r["sim"].charged_wh) < 1e-6
+    # alone, at the house grid or without known arrays it stays one storage
+    for battery, arrays_ in ((hybrid, {"own": pv}), (bt.Battery(10000, 0.1, efficiency=1.0, unit="s", from_house=True), arrays),
+                             (bt.Battery(10000, 0.1, efficiency=1.0, unit="s"), arrays)):
+        one = bt.day_simulation([battery], pv, load_, None, 8 * H, 24 * H, arrays_)
+        assert "units" not in one and abs(one["sim"].charged_wh - 9000) < 1
+
+
+def test_a_single_system_with_fixed_power_delivers_it_by_night():
+    fixed = bt.Battery(5000, 1.0, efficiency=1.0, arrays=("own",), unit="s", fixed_w=200)
+    pv, load_ = flat(1000, range(8, 16)), flat(100, range(48))
+    r = bt.day_simulation([fixed], pv, load_, None, 20 * H, 24 * H, {"own": pv})
+    assert abs(r["sim"].hours[20 * H]["battery"] + 200) < 1e-6 and abs(r["sim"].hours[20 * H]["fed_in"] - 100) < 1e-6
+
+
+def test_full_and_empty_times_follow_the_power_limit():
+    # 1 kWh of room at 2 kW takes half an hour, however much surplus there is; the same for discharging
+    b = bt.Battery(5000, 0.8, efficiency=1.0, max_charge_w=2000, max_discharge_w=2000)
+    assert bt.simulate(b, flat(8000, [12]), {}, 12 * H, 13 * H).full_at == 12.5 * H
+    low = bt.Battery(5000, 0.2, efficiency=1.0, max_charge_w=2000, max_discharge_w=2000)
+    assert bt.simulate(low, {}, flat(8000, [12]), 12 * H, 13 * H).empty_at == 12.5 * H
+    units = bt.units_of([bt.Battery(5000, 0.8, efficiency=1.0, max_charge_w=2000, arrays=("own",), unit="s")],
+                        {"own": flat(8000, [12])}, [12 * H], False)
+    assert bt.simulate_units(units, flat(8000, [12]), {}, 12 * H, 13 * H)[1].full_at == 12.5 * H
+
+
 def test_a_full_battery_behind_a_fixed_power_curtails_the_rest_of_its_pv():
     # 400 W fixed, battery full, 2000 Wh PV: 400 Wh go to the house, the rest cannot pass the inverter
     fixed = bt.Battery(2000, 1.0, efficiency=1.0, arrays=("f",), unit="f", fixed_w=400)

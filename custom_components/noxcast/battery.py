@@ -420,7 +420,7 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
             e += take * eta
             lost = surplus - take
             if take < surplus and room <= limit and sim.full_at is None:
-                sim.full_at = start + (take / surplus) * (min(t + step, end) - start)
+                sim.full_at = start + take / min(surplus, limit) * (min(t + step, end) - start)
             if lost > 0.5 and sim.lost_from is None:
                 sim.lost_from = start
             # the battery takes capped PV first, since nothing else can; what it leaves of it is curtailed
@@ -440,7 +440,7 @@ def simulate(battery: Battery, pv: Series, load: Series, now: float, end: float,
             e -= give / eta
             if give < need * (1.0 - blocked) and avail <= limit:
                 if sim.empty_at is None:
-                    sim.empty_at = start + (give / need) * (min(t + step, end) - start)
+                    sim.empty_at = start + (give / min(need, limit) if give else 0.0) * (min(t + step, end) - start)
             sim.grid_wh += need - give
             hour.update(battery=round(hour["battery"] - give, 1), grid=round(need - give, 1))
         if charges:
@@ -561,6 +561,17 @@ def units_of(batteries: list[Battery], pv_arrays: dict[str, Series], hours: list
         out.append(Unit(key, storage, pv, limits(members, pv_arrays, hours), held_back(members) if charging else 0.0,
                         next((b.fixed_w for b in members if b.fixed_w), None), all(b.from_house for b in members)))
     return out
+
+
+def on_its_own(batteries: list[Battery], pv_arrays: dict[str, Series]) -> bool:
+    """Whether the batteries of a single system need simulate_units: the system delivers a fixed power, or they
+    charge from its PV only while other arrays (a second inverter) deliver too. A battery whose arrays are not known
+    stays one storage with all PV, as does one that charges from the household's surplus."""
+    known = [b for b in batteries if b.capacity_wh > 0 and b.soc is not None]
+    own = {a for b in known for a in (*b.arrays, *(b.shared[2] if b.shared else ()))}
+    if not own:
+        return False
+    return any(b.fixed_w for b in known) or not any(b.from_house for b in known) and bool(set(pv_arrays) - own)
 
 
 def _fill(need: float, caps: list[float]) -> list[float]:
@@ -794,7 +805,7 @@ def _charge(sim: Simulation, e: list[float], e_max: list[float], eta: list[float
     e[i] += take * eta[i]
     sim.charged_wh += take
     if take < surplus and room <= limit and sim.full_at is None:
-        sim.full_at = start + (take / surplus) * (stop - start)
+        sim.full_at = start + take / min(surplus, limit) * (stop - start)
     return take
 
 
@@ -921,8 +932,10 @@ def day_simulation(batteries: list[Battery], pv: Series, load: Series | None,
     charging = pv.get(hour, 0.0) > load.get(hour, math.inf)
     held = held_back(batteries) if charging else 0.0
     grid = feed_in(*rule, pv_arrays, hours, output_ceilings(batteries)) if rule else FeedIn()
-    # independent systems are simulated each on its own; one system (or all batteries without one) stays one storage
-    several = len({b.unit for b in batteries if b.capacity_wh > 0 and b.soc is not None}) > 1
+    # independent systems are simulated each on its own; one system (or all batteries without one) stays one storage,
+    # unless that would give its battery PV it cannot reach or hide how the system delivers (on_its_own)
+    several = (len({b.unit for b in batteries if b.capacity_wh > 0 and b.soc is not None}) > 1
+               or on_its_own(batteries, pv_arrays))
 
     def run(pv_: Series, arrays: dict[str, Series], load_: Series, until: float, caps_: Limits,
             bats: list[Battery] = batteries) -> tuple[Simulation, dict[str, Simulation] | None, dict[float, float]]:
@@ -1070,7 +1083,10 @@ def learn_capacity(soc: Series, power: Series) -> dict | None:
 
 
 def system_figures(battery: dict, names: dict[str, str]) -> list[dict]:
-    """Per independent system (see day_simulation): name, full at, empty at and highest level; empty for one."""
+    """Per independent system (see day_simulation): name, full at, empty at and highest level; empty for one,
+    whose figures are those of the whole."""
+    if len(battery.get("systems") or {}) < 2:
+        return []
     return [{"name": names.get(key, key), "full": sim.full_at, "empty": sim.empty_at, "max_soc": round(sim.max_soc, 4)}
             for key, sim in sorted((battery.get("systems") or {}).items(), key=lambda kv: names.get(kv[0], kv[0]))]
 

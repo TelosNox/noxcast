@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.17.0b5] - 2027-01-02
+
 ### Changed
 - Battery forecast with a hybrid inverter (or another device that charges its battery from its own PV only) next to a
   second inverter without a battery: the battery no longer charges from the second inverter's PV. It gets full later and

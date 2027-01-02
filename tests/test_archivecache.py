@@ -46,6 +46,14 @@ def test_fetched_hours_replace_the_preliminary_ones_and_old_hours_drop_out():
     assert ac.series(entry, "snowfall") == {T0 + 5 * DAY: 1.0}             # before since: kept
 
 
+def test_an_incomplete_answer_keeps_the_hours_it_lacks():
+    entry = ac.merged(None, KEY, {"ghi": _hours(T0, T0 + 30 * DAY)}, T0, T0)
+    since = ac.fetch_from(entry, KEY, T0)
+    entry = ac.merged(entry, KEY, {"ghi": {T0 + 29 * DAY: 500.0}}, since, T0)
+    values = ac.series(entry, "ghi")
+    assert len(values) == 30 * 24 and values[T0 + 29 * DAY] == 500.0 and values[T0 + 28 * DAY] == 10.0
+
+
 def test_gaps_survive_the_packing():
     values = {T0: 1.0, T0 + 5 * 3600: 2.5}
     entry = ac.merged(None, KEY, {"ghi": values}, T0, T0)

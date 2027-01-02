@@ -82,17 +82,16 @@ def with_failure(entry: dict | None, before: dict | None, key: list, now: float,
 
 
 def merged(entry: dict | None, key: list, fetched: dict[str, Series], fetch_start: float, start: float) -> dict:
-    """The copy with the fetched hours from fetch_start on replacing what it held there, and nothing before start.
+    """The copy with the fetched hours replacing what it held for them, and nothing before start. An hour the answer
+    lacks keeps its old value: an incomplete answer says nothing about it. fetch_start: from when was fetched.
 
     fetched: series name -> values by hour start. A copy of another source is dropped, and so is the count of
     failed nights (with_failure sets it)."""
     keep = entry if entry and entry.get("key") == key and fetch_start > start else None
     out: dict = {"key": key, "since": start, "series": {}}
     for name in set(fetched) | set((keep or {}).get("series") or {}):
-        new = fetched.get(name) or {}
-        # an answer without this series (an archive asked again for the temperature alone) keeps what was there
-        values = {t: v for t, v in series(keep, name).items() if start <= t and (t < fetch_start or not new)}
-        values.update({t: v for t, v in new.items() if t >= start})
+        # also for an answer without this series (an archive asked again for the temperature alone)
+        values = {t: v for t, v in {**series(keep, name), **(fetched.get(name) or {})}.items() if t >= start}
         out["series"][name] = _packed(values)
     return out
 

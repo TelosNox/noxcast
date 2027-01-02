@@ -35,6 +35,11 @@ async def test_a_device_is_swapped_and_undone(hass: HomeAssistant, setup) -> Non
     assert form["data"]["e0"] == "sensor.x_pv1" and form["data"]["e1"] == "sensor.x_pv2"      # suggested
     assert form["data"]["d_roof"] is True and form["labels"]["when"] == "Getauscht am"
 
+    # one new sensor for both old ones would count its power twice and could not be undone
+    msg = await ask("swap_save", system=system, input={**form["data"], "e1": "sensor.x_pv1"}, revision=form["revision"])
+    assert msg["result"]["errors"] == {"e1": "entity_twice"}
+    assert parts_of(hass, entry, "array")["roof"]["power_sensors"] == ["sensor.pv1", "sensor.pv2"]
+
     # the old statistics are gone: nothing to carry over, nothing changes
     coordinator = entry.runtime_data
     with patch.object(coordinator, "async_pv_history_now",

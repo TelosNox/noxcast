@@ -47,6 +47,7 @@ TEXTS = {
             "changed": "Die Anlage wurde inzwischen anderswo geändert. Bitte den Tausch neu öffnen.",
             "nothing_changed": "Kein Sensor ist anders als bisher: es gibt nichts zu tauschen.",
             "entity_not_found": "Diese Entität gibt es in Home Assistant nicht.",
+            "entity_twice": "Diese Entität steht schon in einer anderen Zeile. Hat das neue Gerät weniger Sensoren, entferne den überzähligen nach dem Tausch aus der PV-Gruppe.",
             "no_new_statistics": "Die neuen PV-Sensoren haben noch keine Werte. Trage das Datum ein oder warte, bis "
                                  "das neue Gerät eine Stunde gelaufen ist.",
             "in_future": "Das Datum liegt in der Zukunft.",
@@ -73,6 +74,7 @@ TEXTS = {
             "changed": "The installation was changed elsewhere meanwhile. Please open the swap again.",
             "nothing_changed": "No sensor differs from before: there is nothing to swap.",
             "entity_not_found": "Home Assistant has no such entity.",
+            "entity_twice": "Another row has this entity already. If the new device has fewer sensors, remove the spare one from the PV array after the swap.",
             "no_new_statistics": "The new PV sensors have no values yet. Enter the date, or wait until the new "
                                  "device has run for an hour.",
             "in_future": "The date is in the future.",
@@ -223,6 +225,11 @@ async def async_save(hass: HomeAssistant, entry: ConfigEntry, system: str, user_
         if hass.states.get(new) is None and registry.async_get(new) is None:
             errors[f"e{i}"] = "entity_not_found"
         mapping[old] = new
+    # each new entity once: two old sensors on one would count its power twice, and the swap could not be undone
+    chosen = [user_input.get(f"e{i}") or old for i, (_, _, old) in enumerate(rows)]
+    for i, entity in enumerate(chosen):
+        if entity in chosen[:i] and mapping:
+            errors.setdefault(f"e{i}", "entity_twice")
     if errors:
         return errors
     if not mapping:

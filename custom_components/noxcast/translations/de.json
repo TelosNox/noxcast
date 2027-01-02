@@ -429,7 +429,7 @@
             "elapsed_time": "Verstrichene Zeit"
           },
           "data_description": {
-            "kind": "Profil: Median je Stunde (grundlastartig). Programm: Läufe mit Ende, gelernte Startzeiten und Läufe pro Tag (Spülmaschine). Sitzung: an, dann offen (PC, TV). Geregelt: folgt der Außentemperatur (Wärmepumpe, Klima).",
+            "kind": "Profil: Median je Stunde der letzten Wochen (läuft täglich ähnlich). Programm: Läufe mit Ende, gelernte Startzeiten und Läufe pro Tag (Spülmaschine). Sitzung: an, dann offen (PC, TV). Geregelt: folgt der Außentemperatur (Wärmepumpe, Klima).",
             "remaining_time": "Optional: Restlaufzeit des Geräts. Ein laufendes Programm zählt dann bis zu seinem Ende.",
             "elapsed_time": "Optional: bisherige Laufzeit des Programms (s, min, h). Mit dem Energiesensor ergibt sie die Leistung des laufenden Programms, bei beiden Zählerarten."
           }

@@ -1016,7 +1016,8 @@ load(h) = Grundprofil × Korrektur + feste Verbraucher + geregelte Verbraucher +
 Ohne Hausverbrauch-Sensor tritt eine *Feste Grundlast* an die Stelle des Grundprofils: derselbe Wert in jeder Stunde,
 ohne Korrektur, dazu die Verbraucher, die gerade laufen.
 
-- **Grundprofil:** Hausverbrauch minus alle Verbraucher, Median je Stunde und Tagestyp (letzte Wochen).
+- **Grundprofil:** Hausverbrauch minus alle Verbraucher, Mittel je Stunde der letzten 5 Werktage und der letzten 2
+  Wochenendtage.
 - **Korrektur:** Verhältnis der letzten 4 Stunden zum Profil, das über die nächsten Stunden gegen 1 ausläuft; ein
   anhaltend höheres Niveau (z. B. Klimaanlage) wird für den Rest des Tages pauschal addiert.
 - **Programm:** erwartete Starts je Stunde × Laufkurve, gedeckelt bei den meisten gesehenen Läufen pro Tag minus der

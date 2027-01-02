@@ -1299,8 +1299,18 @@ the session is observed ("on at 14:00, median 9 h left").
 
 ### Learning
 
-- **Base load** = total house load minus all configured consumers, median per hour and day type
-  from 4 to 8 weeks of recorder statistics (median, so rare runs and spikes do not bend it).
+- **Base load** = total house load minus all configured consumers, per hour the mean of the last 5 workdays
+  and the last 2 weekend days (`load.learn_base_profile`, `BASE_DAYS`); the floor of the sustained load alike,
+  else a load that is in the new profile already would be added a second time. Until 0.16 the median of six
+  weeks: it ignored spikes, but the base load is skewed (cooking, lights, everything without a sensor), so its
+  energy was missing, and it took three weeks to follow a season or a habit. Tested 2027-01-02 on the
+  maintainer's house load (206 days, June to December, with correction and sustained load): the error of the rest
+  of the day at 6, 12 and 18 h falls from 1.65 to 1.42 kWh, from September to 20 December from 1.16 to 0.90 kWh; with
+  the air conditioner subtracted from 1.19 to 0.97 kWh. A mean of the last 7 or 5 days regardless of the type was up
+  to about 0.25 kWh better still (without the sustained load), but drops the day types, which other households and the day-type entity need. Single
+  weekdays and a median that weighs recent days more gained little or nothing certain. The price: one odd day
+  shows in the profile for a week, an odd weekend day for two weekends, and the first week after holidays still
+  expects their load. Consumers of the kind profile keep the median of six weeks; they were not tested.
   Past runs of flexible consumers are removed as well, otherwise they would reappear as "midday
   load" and the forecast would anticipate the very surplus they used.
 - **Short-term correction k:** ratio of the cleaned base load of the last 4 h to the profile of
@@ -1342,8 +1352,8 @@ the session is observed ("on at 14:00, median 9 h left").
   day-type entity. They are stored with the learned load; where they differ at a start, the load alone is learned again
   in the background (`_async_relearn_load`, seconds, temperature from the local archive copy) and the learned state serves
   until then, except the backtest, which judged another forecast.
-- Outlier days (guests, outage, holiday without a sensor) are not left out; the median per hour over six weeks keeps
-  single such days from bending the profiles. Tested and not pursued (December 2026, one household, 203 days):
+- Outlier days (guests, outage, holiday without a sensor) are not left out; in the base load's mean of the last days
+  they show until newer days replace them. Tested with the median of six weeks and not pursued (December 2026, one household, 203 days):
   leaving out days whose mean base load is below half or above twice a usual day of the same day type gave no gain
   (remaining-day error 2.32 kWh without, 2.40 with, 2.31 for low days only) and hurt where a new level begins: the
   first days of the air-conditioning season look like outliers until they are the majority (June 5.8 → 6.2 kWh).
@@ -1454,7 +1464,7 @@ and dryer are not both offered the same midday hour.
 
 The model degrades in steps; each step works on its own and every sensor adds precision.
 
-0. **House load only** (or grid + PV + battery): one profile from the total load (median per hour
+0. **House load only** (or grid + PV + battery): one profile from the total load (mean per hour
    and day type) with k. Flexible planning still works with run profiles entered by hand.
    A running device only shows as higher actual load, which k carries for the next hours.
 1. **Events from the total load** (later, optional): steps above a threshold that hold for a while

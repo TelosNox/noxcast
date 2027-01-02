@@ -31,6 +31,35 @@ def test_profile_is_median_per_day_type():
     assert p.days == 28
 
 
+def test_base_profile_is_the_mean_of_the_last_days_of_each_type():
+    until = MONDAY + 42 * 86400
+    at = lambda p, d: p.at(until + d * 86400 + 12 * H, UTC)                     # noqa: E731 – d 0: Monday, 5: Saturday
+    # a change eleven days ago is all there is: the last 5 workdays and 2 weekend days lie behind it
+    changed = days(42, lambda d, h: (900.0 if d % 7 >= 5 else 500.0) if d >= 31 else 200.0)
+    p = lf.learn_base_profile(changed, UTC, until)
+    assert at(p, 0) == 500.0 and at(p, 5) == 900.0 and p.days == 7
+    # a run on one workday counts with its share instead of not at all
+    once = days(42, lambda d, h: 1200.0 if d == 37 and h == 12 else 200.0)
+    assert at(lf.learn_base_profile(once, UTC, until), 0) == 400.0
+    assert at(lf.learn_profile(once, UTC, until), 0) == 200.0
+    # missing days: the ones before them step in
+    gap = {t: w for t, w in changed.items() if not 35 <= (t - MONDAY) // 86400 < 40}
+    assert at(lf.learn_base_profile(gap, UTC, until), 0) == 320.0               # 2 new, 3 old workdays
+    # a new installation without a weekend yet: the mean over all days
+    start = lf.learn_base_profile(days(4, lambda d, h: 300.0), UTC, MONDAY + 4 * 86400)
+    assert start.cells[lf.WEEKEND][12] is None and start.at(MONDAY + 5 * 86400, UTC) == 300.0
+
+
+def test_a_sustained_load_in_the_profile_is_not_added_again():
+    # an air conditioner that has been running for eleven days is in the profile and in its floor
+    until = MONDAY + 42 * 86400
+    series = days(42, lambda d, h: 1000.0 if d >= 31 else 200.0)
+    now = until + 12 * H
+    floor = {now - i * H: 1000.0 for i in range(1, 6)}
+    assert lf.sustained(floor, lf.learn_base_profile(series, UTC, until), UTC, now) == (0.0, None)
+    assert lf.sustained(floor, lf.learn_profile(series, UTC, until), UTC, now)[0] == 800.0
+
+
 def test_profile_falls_back_to_all_days():
     series = days(2, lambda d, h: 300.0)                 # two weekdays only: cells have too few values
     p = lf.learn_profile(series, UTC, MONDAY + 7 * 86400)

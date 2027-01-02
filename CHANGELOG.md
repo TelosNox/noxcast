@@ -12,6 +12,11 @@ breaking changes.
   second inverter without a battery: the battery no longer charges from the second inverter's PV. It gets full later and
   more surplus is fed in, as in reality. A system with fixed power delivers that power in the forecast also when it is
   the only one with a battery. Separate systems with a battery each were computed this way already.
+- Load forecast: the base load is now learned as the mean of the last 5 workdays and the last 2 weekend days per hour,
+  no longer as the median of six weeks. The median left out most of what does not happen at the same hour every day,
+  such as cooking, and followed a new habit or season only after about three weeks. On the maintainer's house load
+  (206 days) the error for the rest of the day falls by 14 %. An unusual day now shows in the forecast for about a week.
+  Consumers of their own are learned as before. The change takes effect with the first nightly learning run.
 - Load forecast: the backtest (*Load* tab, attribute `backtest`) leaves flexible consumers out of the measured load too.
   The forecast never holds them, because they are planned into the surplus, so every kWh of a wallbox counted as an error
   of the forecast. With flexible consumers the error and the bias are usually smaller now. The comparison with the 7-day

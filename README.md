@@ -996,7 +996,7 @@ load(h) = base profile × correction + fixed consumers + regulated consumers + r
 Without a house load sensor, a *Fixed base load* stands in for the base profile: the same value in every hour, without
 correction, plus the consumers that run now.
 
-- **Base profile:** house load minus all consumers, median per hour and day type (last weeks).
+- **Base profile:** house load minus all consumers, mean per hour of the last 5 workdays and the last 2 weekend days.
 - **Correction:** ratio of the last 4 hours to the profile, fading towards 1 over the next hours;
   a sustained higher level (e.g. air conditioning) is added flat to the rest of the day.
 - **Program:** expected starts per hour × run curve, capped at the most runs seen per day minus

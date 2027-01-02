@@ -104,13 +104,15 @@ function gridCharge(charges, e, eMax, cap, eta, maxCharge, per, took, span) {
   return grid;
 }
 
+const level = (wh, cap) => (cap ? wh / cap : 0);      // the what-if goes down to no battery at all
+
 // state of charge simulation, same rules as battery.simulate; rows per step (Wh per step start), powers in W
 function simulate(st, hours, now, end, feed, step = H) {
   const cap = st.capacity_wh, eta = Math.sqrt(Math.max(0.01, Math.min(1, st.efficiency)));
   let e = (st.soc ?? st.min) * cap;
   // held_wh: room of batteries that stopped just below their limit (battery.held_back); an added battery keeps its own
   const eMax = Math.max(st.max * cap - (st.held_wh || 0), 0), eMin = st.min * cap;
-  const r = { points: [[now, e / cap]], full: null, empty: null, lost: 0, fed: 0, grid: 0, gridCharge: 0 };
+  const r = { points: [[now, level(e, cap)]], full: null, empty: null, lost: 0, fed: 0, grid: 0, gridCharge: 0 };
   // capped: PV above an inverter's output limit, only the battery can take it; discharge: limit of the hour (null = none)
   for (const [t, pv, load, capped, discharge] of hours) {
     if (t + step <= now || t >= end) continue;
@@ -122,7 +124,7 @@ function simulate(st, hours, now, end, feed, step = H) {
       const room = Math.max(eMax - e, 0) / eta, limit = st.max_charge_w ? st.max_charge_w * per : Infinity;
       take = Math.min(surplus, room, limit);
       e += take * eta;
-      if (take < surplus && room <= limit && r.full === null) r.full = start + (take / surplus) * (stop - start);
+      if (take < surplus && room <= limit && r.full === null) r.full = start + take / Math.min(surplus, limit) * (stop - start);
       r.lost += surplus - take;
       // the battery takes capped PV first; what it leaves of it is curtailed
       r.fed += fedIn(feed, t, Math.max(surplus - take - Math.max(over - take, 0), 0), per);
@@ -133,7 +135,7 @@ function simulate(st, hours, now, end, feed, step = H) {
       const limit = unblocked(power !== null && power !== undefined ? power * per : Infinity, blocked);
       const give = Math.min(need * (1 - blocked), avail, limit);
       e -= give / eta;
-      if (give < need * (1 - blocked) && avail <= limit && r.empty === null) r.empty = start + (give / need) * (stop - start);
+      if (give < need * (1 - blocked) && avail <= limit && r.empty === null) r.empty = start + (give ? give / Math.min(need, limit) : 0) * (stop - start);
       r.grid += need - give;
     }
     if (charges.length) {
@@ -142,8 +144,9 @@ function simulate(st, hours, now, end, feed, step = H) {
       r.gridCharge += g;
       if (g > 0 && e >= eMax - 1e-6 && r.full === null) r.full = stop;
     }
-    r.points.push([stop, e / cap]);
+    r.points.push([stop, level(e, cap)]);
   }
+  if (!cap) r.full = r.empty = null;        // without a battery nothing gets full or empty
   r.endWh = e;
   return r;
 }
@@ -170,8 +173,8 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
   const eMax = st.map((s, i) => Math.max(s.max * caps[i] - (units[i].held_wh || 0), 0)), eMin = st.map((s, i) => s.min * caps[i]);
   const follow = units.map((u, i) => i).filter((i) => !units[i].fixed_w), takers = units.map((u, i) => i).filter((i) => units[i].from_house);
   const own = units.map((u) => u.own || new Map(tsRows(u.hours, "pv", "capped", "discharge").map(([t, ...v]) => [t, v])));
-  const total = caps.reduce((a, b) => a + b, 0), level = () => e.reduce((a, b) => a + b, 0) / total;
-  const r = { points: [[now, level()]], full: null, empty: null, lost: 0, fed: 0, grid: 0, gridCharge: 0, units: units.map(() => ({ full: null, empty: null })) };
+  const total = caps.reduce((a, b) => a + b, 0), wholeLevel = () => level(e.reduce((a, b) => a + b, 0), total);
+  const r = { points: [[now, wholeLevel()]], full: null, empty: null, lost: 0, fed: 0, grid: 0, gridCharge: 0, units: units.map(() => ({ full: null, empty: null })) };
   for (const [t, pvAll, load] of rows) {
     if (t + step <= now || t >= end) continue;
     const start = Math.max(t, now), stop = Math.min(t + step, end), share = (stop - start) / step, per = (stop - start) / H;
@@ -214,7 +217,7 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
         const room = Math.max(eMax[i] - e[i], 0) / eta[i], limit = st[i].max_charge_w ? st[i].max_charge_w * per : Infinity;
         took = Math.min(surplus, room, limit);
         e[i] += took * eta[i];
-        if (took < surplus && room <= limit && r.units[i].full === null) r.units[i].full = start + (took / surplus) * (stop - start);
+        if (took < surplus && room <= limit && r.units[i].full === null) r.units[i].full = start + took / Math.min(surplus, limit) * (stop - start);
         lost[i] = surplus - took;
       }
       taken[i] = took;
@@ -246,9 +249,9 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
     });
     const leaves = out + lost.reduce((a, b) => a + b, 0) - gone.reduce((a, b) => a + b, 0);
     r.lost += leaves; r.fed += fed; r.grid += grid;
-    r.points.push([stop, level()]);
+    r.points.push([stop, wholeLevel()]);
   }
-  const first = (k) => r.units.map((u) => u[k]).filter((v) => v !== null);
+  const first = (k) => r.units.filter((u, i) => caps[i]).map((u) => u[k]).filter((v) => v !== null);
   r.full = first("full").length ? Math.min(...first("full")) : null;
   r.empty = first("empty").length ? Math.min(...first("empty")) : null;
   r.endWh = e.reduce((a, b) => a + b, 0);
@@ -334,7 +337,7 @@ class NoxcastBattery extends HTMLElement {
     return { sim: simulate({ ...e.storage, capacity_wh: v.capacity_wh }, rows, this._data.now, this._end(e), this._feed(e), QUARTER), hours };
   }
 
-  _several(e) { return (e.units || []).length > 1; }
+  _several(e) { return (e.units || []).length > 0; }   // also one system simulated on its own (battery.on_its_own)
 
   _base(e) {
     const shape = this._shape(e), rows = quarterRows(tsRows(e.hours, "pv", "load", "capped", "discharge"), shape);

@@ -8,12 +8,19 @@ breaking changes.
 ## Unreleased
 
 ### Changed
+- Battery forecast with a hybrid inverter (or another device that charges its battery from its own PV only) next to a
+  second inverter without a battery: the battery no longer charges from the second inverter's PV. It gets full later and
+  more surplus is fed in, as in reality. A system with fixed power delivers that power in the forecast also when it is
+  the only one with a battery. Separate systems with a battery each were computed this way already.
 - Load forecast: the backtest (*Load* tab, attribute `backtest`) leaves flexible consumers out of the measured load too.
   The forecast never holds them, because they are planned into the surplus, so every kWh of a wallbox counted as an error
   of the forecast. With flexible consumers the error and the bias are usually smaller now. The comparison with the 7-day
   mean uses the same load and the same cases for both.
 
 ### Fixed
+- *Battery full at* and *Battery empty at* were up to a quarter of an hour too early when the charge or discharge power
+  was the limit.
+- *Battery & surplus*, what-if: a capacity of 0 kWh shows the day without a battery instead of a broken chart.
 - Long weather outage: the load, battery, surplus and planning sensors and *start now* become unavailable when the forecast
   behind them is too old, as the PV sensors were meant to. Open-Meteo's last answer still stands in for 24 hours, and the
   last forecast made with it for 6 hours more. The PV sensors did not become unavailable either when every update kept

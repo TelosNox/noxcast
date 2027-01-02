@@ -567,8 +567,9 @@ def battery_entry(batteries: dict[str, dict], names: dict[str, str], data, now: 
         if systems := bt.system_figures({"systems": b["plan"]["systems"]} if b.get("plan") else b,
                                         b.get("system_names") or {}):
             out["systems"] = systems
+        if b.get("units"):                       # also for a single system simulated on its own (battery.on_its_own)
             out["units"] = [unit_entry(u, (b.get("system_names") or {}).get(u.key, u.key), hours, plans.get(u.key, ()))
-                            for u in b.get("units") or ()]
+                            for u in b["units"]]
     return out
 
 

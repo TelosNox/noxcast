@@ -1376,7 +1376,9 @@ shape of the 15-minute forecast, the load evenly (its profiles are hourly); the 
 - Output limit of the inverter (balcony systems, e.g. 800 W or 1600 W with several phases), optionally
   with the PV array behind the same inverter: PV and battery together deliver at most the limit. Per
   hour the battery may deliver the limit minus the array's PV, and PV above the limit can only charge
-  the battery (or is curtailed), even while the house draws from the grid. The batteries of one system are one
+  the battery (or is curtailed), even while the house draws from the grid. Per hour although the simulation runs in
+  quarters: with the clear-sky course within the hour, limits per quarter would move at most 0.3 % of a day's PV
+  (1 to 10 kWp, limits from 800 W to 6 kW, three seasons). The batteries of one system are one
   storage; the caps of its subsystems add up per hour. One battery per array, so no PV counts twice.
 - Feed-in: surplus without room goes into the grid up to the household's feed-in limit (none under zero
   export, compared with the hour's mean power); the rest is curtailed, as is PV above an output limit. Systems with
@@ -1408,7 +1410,8 @@ A system's simulation counts as "lost" the surplus its own battery cannot take; 
 house, as the single storage did, so planning consumers sees the same surplus. The whole's full, empty and first
 loss are the earliest system's: one full system already loses its surplus, however much room the others have. Its
 level is all batteries weighted by capacity. With one system (or batteries without a system) the single storage runs
-as before, so its results do not change.
+as before, except where it would be wrong (`battery.on_its_own`): a system that charges only from its own PV while
+other arrays deliver too, and one with fixed power, are simulated the same way as several.
 
 **Battery plan.** Noxcast does not control a battery, but an automation that does (night charging on a dynamic
 tariff, a discharge pause in cheap hours) can tell it what it will do: an entity per battery whose attribute `plan`

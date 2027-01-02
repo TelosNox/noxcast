@@ -25,6 +25,12 @@ breaking changes.
   behind them is too old, as the PV sensors were meant to. Open-Meteo's last answer still stands in for 24 hours, and the
   last forecast made with it for 6 hours more. The PV sensors did not become unavailable either when every update kept
   failing; they do now.
+- Weather model comparison: it counts with your power limits now. Until now models that forecast too little sun looked
+  better than they are where the inverter cuts the PV. If you set a limit and chose your models by the comparison, run
+  it again.
+- Learning leaves out an hour with a full battery behind an inverter's output limit when the battery's power sensor has no
+  value for it. Such hours, for example from before the sensor existed, counted as uncut and could lower the learned
+  efficiency or look like shade.
 - After a restart of Home Assistant the battery and surplus sensors are there seconds after the battery's level can be
   read, no longer only with the next update (up to 30 minutes).
 - The planning entities of a flexible consumer that was deleted or is no longer flexible are removed, also those left

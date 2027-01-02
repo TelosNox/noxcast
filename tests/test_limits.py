@@ -878,7 +878,11 @@ def test_a_full_battery_counts_only_where_the_output_met_the_next_ceiling():
     assert unknown.battery_hours("roof", soc, {}, {}, low)[0] == {0.0, h, 2 * h}
     metered = {"bh": {**batteries["bh"], "battery_power": "p.h"}}
     known = inst.build({"roof": ["pv.r"]}, {}, sy.systems_of(capped), metered, "free", grid=True)
-    assert known.after == {"roof": None} and known.battery_hours("roof", soc, {}, {}, low)[0] == set()
+    charge = {t: 0.0 for t in soc["soc"]}
+    assert known.after == {"roof": None} and known.battery_hours("roof", soc, {"p.h": charge}, {}, low)[0] == set()
+    assert known.battery_hours("roof", soc, {}, {"p.h": {t + 300: 0.0 for t in charge}}, low)[0] == set()
+    # an hour without its value: nobody knows whether the limit was met, so it stays out
+    assert known.battery_hours("roof", soc, {"p.h": {h: 0.0}}, {}, low)[0] == {0.0, 2 * h}
     # a deviation decides over the household's rule: "never feeds in" holds the output at the load
     never = {**subs, "h": ("system", "Hybrid", {**subs["h"][2], "own_feed_in": "never"})}
     held = inst.build({"roof": ["pv.r"]}, {}, sy.systems_of(never), batteries, "free", grid=True)

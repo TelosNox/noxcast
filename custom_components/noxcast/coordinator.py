@@ -1705,7 +1705,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                 now, dt_util.start_of_local_day(start), archives=False)
             result = await self.hass.async_add_executor_job(
                 hc.run, self.site, self.arrays, copy.deepcopy(dict(self.learned)), history, weather,
-                self.weather_models, exclusions, dt_util.get_default_time_zone(), now.timestamp())
+                self.weather_models, exclusions, dt_util.get_default_time_zone(), now.timestamp(),
+                self.installation.limited_arrays(), self.installation.forecast_caps())
         except SourceError as err:
             state.update(running=False, error=str(err), limited=err.limited)
             _LOGGER.warning("Weather model comparison stopped: %s", err)

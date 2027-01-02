@@ -640,7 +640,7 @@ segment might better count only for sky view, reflection and facade.
   and a feed-in limit, the household's lowest grid import tells it (as the held hours below; an hour without a grid
   value counts); an output limit with a battery below it is measured by `output_hours` and makes the hour a lower
   bound. Where that cannot be measured (no grid sensor, a battery below the limit without power sensor) every full
-  hour stays out. Until 0.10 every full hour was left out, also those that fed in freely. "Full" is a margin per battery below its upper limit, 3 points by default since 0.7.0 (5 before): on the maintainer's data
+  hour stays out, and so does a single full hour in which that power sensor has no value. Until 0.10 every full hour was left out, also those that fed in freely. "Full" is a margin per battery below its upper limit, 3 points by default since 0.7.0 (5 before): on the maintainer's data
   (hold-out, 2026-11-13 export) a level of 95–96 % was best, from 97 % hours with curtailed PV slipped into
   learning (Roof hour error 12.2 % at 95 %, 12.9 % at 97 %, 14.0 % at 98 %), since a battery charges slower near
   the top. Until 0.6.0 the household set one level for all batteries. An upper limit from an entity changes
@@ -1227,8 +1227,10 @@ forecast made 24 hours before (most models from January 2024). `hindcast.py` run
 on a year of those forecasts for every offered model, and on the hourly mean of every pair
 (`model.mean_weather`, the same averaging as the live forecast, not a mean of the PV results), and scores
 them against the measured output on the same hours: those learning uses with light, in which every
-compared model has a forecast. A model missing more than 10 % of them (regional models outside their
-area, a short archive) is listed as skipped instead of shrinking the comparison.
+compared model has a forecast. Fixed power limits cap every model's output as they cap the
+published forecast: against clipped measurements an uncapped model looks too bright, which favoured models that
+are too dull. A model missing more than 10 % of them (regional models outside their area, a short archive) is
+listed as skipped instead of shrinking the comparison.
 
 - **Lead time:** the issued forecast for a day is made the evening before, so its hours lie up to a day ahead;
   `previous_day1` has 24. The errors are therefore somewhat higher than in the archive; as all models have the

@@ -15,13 +15,24 @@ def _hour(share, low, start=NOON):
 
 
 def test_a_closed_low_deck_is_held_at_its_clearness():
-    (w,) = lowcloud.capped(SITE, [_hour(0.6, 80.0)])
-    assert abs(w.ghi - 0.3 * CLEAR) < 1e-6 and w.dni is None and w.dhi is None
-    assert w.reported == (0.6 * CLEAR, 200.0, 100.0) and w.temp == 8.0 and w.low == 80.0
+    (w,) = lowcloud.capped(SITE, [_hour(0.6, 100.0)])
+    assert abs(w.ghi - 0.3 * CLEAR) < 1e-6 and w.dni == 0.0 and abs(w.dhi - w.ghi) < 1e-6          # all light diffuse
+    assert w.reported == (0.6 * CLEAR, 200.0, 100.0) and w.temp == 8.0 and w.low == 100.0
+
+
+def test_the_rule_sets_in_gradually():
+    half, barely = lowcloud.capped(SITE, [_hour(0.6, 80.0), _hour(0.6, 60.1)])
+    assert abs(half.ghi - 0.45 * CLEAR) < 1e-6 and half.dni == 100.0 and abs(half.dhi - (100.0 + 0.3 * CLEAR) / 2) < 1e-6
+    assert abs(barely.ghi - 0.6 * CLEAR) < 1.0 and abs(barely.dni - 200.0) < 1.0 and abs(barely.dhi - 100.0) < 1.0
+
+
+def test_a_source_without_a_split_stays_without_one():
+    (w,) = lowcloud.capped(SITE, [replace(_hour(0.6, 90.0), dni=None, dhi=None)])
+    assert w.ghi < 0.6 * CLEAR and w.dni is None and w.dhi is None
 
 
 def test_other_hours_stay_as_the_source_reported_them():
-    hours = [_hour(0.6, 79.9), _hour(0.6, None), _hour(0.2, 100.0), model.WeatherHour(NOON + 12 * 3600, 0.0, low=100.0)]
+    hours = [_hour(0.6, 60.0), _hour(0.6, None), _hour(0.2, 100.0), model.WeatherHour(NOON + 12 * 3600, 0.0, low=100.0)]
     assert lowcloud.capped(SITE, hours) == hours
 
 

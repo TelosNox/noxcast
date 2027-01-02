@@ -1689,7 +1689,7 @@ async def test_a_verdict_against_the_rule_for_low_cloud_takes_it_out_of_the_fore
                     if float(h[0]) == (day + timedelta(hours=36)).timestamp()]
             return w.reported is not None, "reported" in h[1], "reported" in h[1]["alt"]["a"]
         assert c.low_cloud is None and noon() == (True, True, True)
-        c.low_cloud = {"version": 1, "active": False, "days": 60, "needed": 45, "without": 0.24, "with": 0.28, "worse": 0.99}
+        c.low_cloud = {"version": 2, "active": False, "days": 60, "needed": 45, "without": 0.24, "with": 0.28, "worse": 0.99}
         await c.async_refresh()
         assert noon() == (False, False, False)
         assert c._store_data()["low_cloud"] == c.low_cloud

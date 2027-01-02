@@ -7,6 +7,19 @@ breaking changes.
 
 ## Unreleased
 
+### Changed
+- Load forecast: the backtest (*Load* tab, attribute `backtest`) leaves flexible consumers out of the measured load too.
+  The forecast never holds them, because they are planned into the surplus, so every kWh of a wallbox counted as an error
+  of the forecast. With flexible consumers the error and the bias are usually smaller now. The comparison with the 7-day
+  mean uses the same load and the same cases for both.
+
+### Fixed
+- *Load rest of today*: the attributes `base` and `consumers` count only what is left of the running hour, as the value
+  does, so they add up to it. `hourly` still holds the running hour as a whole.
+- A consumer changed between fixed and flexible or to another kind, and a changed day-type entity, are learned again at
+  once. Until now the learned run of a consumer that became flexible, the model of a temperature-controlled one and the
+  backtest waited for the nightly learning run.
+
 ## [0.17.0b4] - 2027-01-02
 
 ### Changed

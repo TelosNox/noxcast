@@ -618,7 +618,8 @@ its own, so they do not add up to the day's `p10` / `p90`). The total is offered
 There, past days show the forecast from the evening before (up to 400 days, as far as archived), today and the coming days the current one.
 
 With house load or a fixed base load: **Load rest of today**, **Load tomorrow** (attributes `hourly`, `base`,
-`consumers`, `correction`, `backtest`, `fixed_w`), and without batteries **Surplus rest of today** (PV above the load; attributes
+`consumers`, `correction`, `backtest`, `fixed_w`; for the rest of today `base` and `consumers` add up to the value, while
+`hourly` holds the running hour as a whole), and without batteries **Surplus rest of today** (PV above the load; attributes
 `fed_in` and `curtailed` as below, `to_battery` 0). With batteries: **Surplus rest of today**, **Surplus lost
 today** (both with the attributes `fed_in` and `curtailed`: what of the surplus without room goes into the grid and
 what is curtailed), **Battery full at**, **Battery highest level**, **Battery empty at**, **Battery at next

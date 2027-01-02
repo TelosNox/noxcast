@@ -980,7 +980,7 @@ segment might better count only for sky view, reflection and facade.
     (`noxcast/backtest`, see PV backtest under Architecture) sits below it: forecast then against today's
     model on the same days, unlearned against learned days, each with the model without the shading map.
   - **Load** (`noxcast/load`): rest of today and tomorrow, the correction now, the backtest against a
-    7-day mean; the forecast by part (base load and each consumer, stacked per hour), the learned
+    7-day mean (both without flexible consumers, which the forecast leaves to planning); the forecast by part (base load and each consumer, stacked per hour), the learned
     profile (workday, weekend, fixed consumers) and the consumers with their timing, sensor and share.
   - **Battery & surplus** (`noxcast/battery`): the simulation until tomorrow's charge start (state of
     charge, full and empty times, surplus without room, grid); a what-if on the same forecast until
@@ -1332,6 +1332,10 @@ the session is observed ("on at 14:00, median 9 h left").
   weekends; other states (an input_select "home office") become day types of their own, for the
   base profile, profiles, programs and sessions alike. Later: day types from the data itself, with the
   morning load deciding which type today is.
+- **Changed settings:** what is learned from the same sensors also depends on each consumer's timing and kind and on the
+  day-type entity. They are stored with the learned load; where they differ at a start, the load alone is learned again
+  in the background (`_async_relearn_load`, seconds, temperature from the local archive copy) and the learned state serves
+  until then, except the backtest, which judged another forecast.
 - Outlier days (guests, outage, holiday without a sensor) are not left out; the median per hour over six weeks keeps
   single such days from bending the profiles. Tested and not pursued (December 2026, one household, 203 days):
   leaving out days whose mean base load is below half or above twice a usual day of the same day type gave no gain

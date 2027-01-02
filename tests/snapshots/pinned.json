@@ -10645,7 +10645,7 @@
      {"power_w": 534, "minutes": 20, "energy_wh": 174, "count": 17, "hours": [20, 21], "last": 1781065800.0}
     ]
    },
-   "load_backtest": {"days": 14, "cases": 42, "mae_kwh": 0.753, "naive_mae_kwh": 0.83, "bias_kwh": 0.422, "issue_hours": [6, 12, 18]},
+   "load_backtest": {"days": 14, "cases": 42, "mae_kwh": 0.717, "naive_mae_kwh": 0.69, "bias_kwh": 0.59, "issue_hours": [6, 12, 18]},
    "store": {
     "band": {
      "version": 2,
@@ -11813,6 +11813,16 @@
        ["washer", "sensor.washer"]
       ]
      ],
+     "settings": [
+      null,
+      [
+       ["dishwasher", "fixed", "program"],
+       ["dryer", "flexible", "profile"],
+       ["heat_pump", "fixed", "regulated"],
+       ["tv", "fixed", "session"],
+       ["washer", "flexible", "profile"]
+      ]
+     ],
      "base": {
       "cells": {
        "workday": [253.2, 225.3, 242.3, 232.7, 223.9, 245.1, 238.7, 611.0, 229.9, 250.1, 241.4, 241.5, 246.9, 242.8, 229.0, 248.1, 230.7, 229.3, 777.6, 764.7, 750.9, 767.8, 221.3, 231.2],
@@ -11871,7 +11881,7 @@
        "days": 42
       }
      },
-     "backtest": {"days": 14, "cases": 42, "mae_kwh": 0.753, "naive_mae_kwh": 0.83, "bias_kwh": 0.422, "issue_hours": [6, 12, 18]},
+     "backtest": {"days": 14, "cases": 42, "mae_kwh": 0.717, "naive_mae_kwh": 0.69, "bias_kwh": 0.59, "issue_hours": [6, 12, 18]},
      "runs": {"washer": {"power_w": 1900.0, "minutes": 74}},
      "models": {
       "washer": {
@@ -28299,9 +28309,9 @@
    "load_backtest": {
     "days": "= previous",
     "cases": "= previous",
-    "mae_kwh": 0.811,
-    "naive_mae_kwh": 0.888,
-    "bias_kwh": 0.327,
+    "mae_kwh": 0.715,
+    "naive_mae_kwh": 0.71,
+    "bias_kwh": 0.551,
     "issue_hours": "= previous"
    },
    "store": {
@@ -29200,6 +29210,7 @@
     },
     "load": {
      "key": "= previous",
+     "settings": "= previous",
      "base": {
       "cells": {
        "workday": [253.2, 228.2, 242.3, 232.7, 227.9, 245.1, 243.6, 611.0, 229.9, 244.4, 240.6, 241.5, 246.9, 242.8, 229.0, 248.1, 230.7, 223.1, 777.6, 764.7, 746.7, 771.2, 221.3, 235.7],
@@ -29233,9 +29244,9 @@
      "backtest": {
       "days": "= previous",
       "cases": "= previous",
-      "mae_kwh": 0.811,
-      "naive_mae_kwh": 0.888,
-      "bias_kwh": 0.327,
+      "mae_kwh": 0.715,
+      "naive_mae_kwh": 0.71,
+      "bias_kwh": 0.551,
       "issue_hours": "= previous"
      },
      "runs": "= previous",
@@ -52202,7 +52213,7 @@
         }
        }
       },
-      "backtest": {"days": 14, "cases": 42, "mae_kwh": 0.753, "naive_mae_kwh": 0.83, "bias_kwh": 0.422, "issue_hours": [6, 12, 18]},
+      "backtest": {"days": 14, "cases": 42, "mae_kwh": 0.717, "naive_mae_kwh": 0.69, "bias_kwh": 0.59, "issue_hours": [6, 12, 18]},
       "events": {
        "days": 10.0,
        "runs": 29,
@@ -59591,9 +59602,9 @@
       "backtest": {
        "days": "= previous",
        "cases": "= previous",
-       "mae_kwh": 0.811,
-       "naive_mae_kwh": 0.888,
-       "bias_kwh": 0.327,
+       "mae_kwh": 0.715,
+       "naive_mae_kwh": 0.71,
+       "bias_kwh": 0.551,
        "issue_hours": "= previous"
       },
       "events": {

@@ -366,8 +366,11 @@ class LoadSensor(NoxcastEntity, SensorEntity):
         if fc is None:
             return None
         a, b = _day_bounds(self._offset)
+        now = dt_util.utcnow().timestamp()
 
         def day_sum(series: Series) -> float:
+            if self._offset == 0:                  # as the value: the running hour with what is left of it
+                return round(lf.remaining(series, now, b) / 1000, 3)
             return round(sum(wh for t, wh in series.items() if a <= t < b) / 1000, 3)
 
         names = {sid: c.name for sid, c in self.coordinator.consumers.items()}

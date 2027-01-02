@@ -230,6 +230,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self.band: dict | None = None                # learned forecast uncertainty (band.learn_band)
         self.forecast_error: dict | None = None      # archive.error_report, renewed when actuals are added
         self.load_backtest: dict | None = None
+        self._load_learned_as: list | None = None    # the _load_settings() the learned load state belongs to
         self.pv_backtest: dict | None = None         # last result of backtest.run; never read by the forecast
         self._backtest_task: asyncio.Task | None = None
         self._hours_lock = asyncio.Lock()             # async_hour_tables: one export or download at a time
@@ -330,13 +331,16 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             runs = stored.get("runs") or {}
             if self.base_load and runs.get("key") == self._load_key():
                 self.run_profiles = {sid: r for sid, r in runs["runs"].items() if sid in self.consumers}
+                self._load_learned_as = runs.get("settings")
             load = stored.get("load") or {}
             if self.house_load and load.get("key") == self._load_key():
                 self.load_profile = lf.Profile.from_dict(load["base"])
                 self.floor_profile = lf.Profile.from_dict(load["floor"]) if load.get("floor") else None
                 self.consumer_profiles = {sid: lf.Profile.from_dict(p) for sid, p in load.get("consumers", {}).items()
                                           if sid in self.consumers}
-                self.load_backtest = load.get("backtest")
+                self._load_learned_as = load.get("settings")
+                # a backtest of other settings judges another forecast; the learned profiles serve until relearned
+                self.load_backtest = load.get("backtest") if self._load_learned_as == self._load_settings() else None
                 self.run_profiles = {sid: r for sid, r in (load.get("runs") or {}).items() if sid in self.consumers}
                 self.load_events = load.get("events")
                 self.consumer_models = {sid: _models_from_dict(m) for sid, m in (load.get("models") or {}).items()
@@ -487,6 +491,9 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
     def _async_started(self, _hass: HomeAssistant) -> None:
         if set(self.learned) != set(self.arrays) or (self.house_load and self.load_profile is None):
             self.config_entry.async_create_background_task(self.hass, self.async_learn(), "noxcast initial learning")
+        elif self._load_learned_as != self._load_settings() and (
+                self.house_load or self.base_load and any(c.timing == lf.TIMING_FLEXIBLE for c in self.consumers.values())):
+            self.config_entry.async_create_background_task(self.hass, self._async_relearn_load(), "noxcast load learning")
         self.config_entry.async_create_background_task(self.hass, self._async_record_fine(), "noxcast 5-minute archive")
         self.config_entry.async_create_background_task(self.hass, self._async_check_grid(), "noxcast grid statistics")
 
@@ -604,7 +611,13 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         return [round(self.site.latitude, 2), round(self.site.longitude, 2)] if sites.has_own(self.config_entry) else None
 
     def _load_key(self) -> list:
+        """What the learned load state was measured with; with other sensors it is of no use."""
         return [self.house_load, sorted([c.subentry_id, c.series_id] for c in self.consumers.values())]
+
+    def _load_settings(self) -> list:
+        """What else decides what is learned from the same sensors: after a change the learned state still serves, but
+        models, runs, day types or the backtest are missing or belong to the old settings (_async_relearn_load)."""
+        return [self.day_type_entity, sorted([c.subentry_id, c.timing, c.kind] for c in self.consumers.values())]
 
     def _option(self, key: str, default=None):
         return self.config_entry.options.get(key, default)
@@ -721,7 +734,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                        for sid, la in self.learned.items() if sid in self.arrays},
             # today's hours survive a restart even if the weather source no longer reports past hours
             "hours": {sid: {str(t): v for t, v in hours.items()} for sid, hours in today.hours.items()},
-            "load": {"key": self._load_key(), "base": self.load_profile.as_dict(),
+            "load": {"key": self._load_key(), "settings": self._load_learned_as, "base": self.load_profile.as_dict(),
                      "floor": self.floor_profile.as_dict() if self.floor_profile else None,
                      "consumers": {sid: p.as_dict() for sid, p in self.consumer_profiles.items()},
                      "backtest": self.load_backtest, "runs": self.run_profiles,
@@ -736,7 +749,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             if self._weather else None,
         }
         if self.base_load and self.run_profiles:     # without a house load only the learned runs exist (_async_learn_runs)
-            data["runs"] = {"key": self._load_key(), "runs": self.run_profiles}
+            data["runs"] = {"key": self._load_key(), "settings": self._load_learned_as, "runs": self.run_profiles}
         if (at := self._site_key()) is not None:
             data["at"] = at
         return data
@@ -1273,15 +1286,40 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
             battery = {t: sum(v) for t, v in parts.items() if len(v) == len(socs)}   # every battery known
         return fl.day_flows(pv, load, battery, start, end, grid)
 
+    async def _async_relearn_load(self) -> None:
+        """Only the load part of a learning run, after a change of _load_settings: it takes seconds, so a consumer
+        that is flexible now gets its run, and a regulated one its model, without waiting for the night. The
+        temperature comes from the local archive copy. A failure leaves the learned state; the next run tries again."""
+        async with self._learn_lock:
+            if self._unloaded or self._load_learned_as == self._load_settings():     # a full run came first
+                return
+            now = dt_util.utcnow()
+            try:
+                if self.house_load:
+                    url = self._option(CONF_ARCHIVE_URL) or DEFAULT_ARCHIVE_URL
+                    copy = self.weather_archive.get("weather")
+                    known = (self._option(CONF_ARCHIVE_TEMPERATURE, True) and copy
+                             and copy.get("key") == [url, self.site.latitude, self.site.longitude])
+                    await self._async_learn_load(now, ac.series(copy, "temperature") or None if known else None)
+                else:
+                    await self._async_learn_runs(now)
+            except Exception:  # noqa: BLE001 – the nightly run learns it again
+                _LOGGER.exception("Noxcast could not relearn the load after a change of its settings")
+                return
+        self._store.async_delay_save(self._store_data, 5)
+        await self.async_request_refresh()
+
     async def _async_learn_runs(self, now: datetime) -> None:
         """Without a house load only the runs of flexible consumers are learned, from their own sensors: the
         planner needs a run's power and length, and the fixed base load leaves nothing else to learn."""
         flexible = {sid: c for sid, c in self.consumers.items() if c.timing == lf.TIMING_FLEXIBLE}
         if not flexible:
             self.run_profiles = {}
+            self._load_learned_as = self._load_settings()
             return
         series = await self._async_load_series(now - timedelta(days=lf.PROFILE_DAYS + lf.BACKTEST_DAYS + 1))
         self.run_profiles = ln.learn_runs(flexible, {sid: series.get(c.series_id, {}) for sid, c in flexible.items()})
+        self._load_learned_as = self._load_settings()
 
     async def _async_learn_load(self, now: datetime, air_temp: Series | None = None) -> None:
         """Base-load and consumer profiles from the recent weeks, plus a replay of the last days."""
@@ -1311,6 +1349,7 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         self.load_profile, self.floor_profile = learned.profile, learned.floor
         self.consumer_profiles, self.consumer_models = learned.consumers, learned.models
         self.load_backtest, self.run_profiles = learned.backtest, learned.runs
+        self._load_learned_as = self._load_settings()
         if fine is not None:                  # unavailable: the last suggestions stay
             self.load_events = learned.events
 

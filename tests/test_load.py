@@ -106,15 +106,39 @@ def test_flexible_consumer_only_counts_while_running():
     assert abs(lf.remaining(flexible.hours, now, end) - (0.5 * 200 + 13 * 200)) < 1e-6
 
 
-def test_backtest_beats_naive_mean_when_a_consumer_is_flexible():
-    # base 200 W; a flexible 2 kW washer ran at noon every third day: the naive mean spreads it over all days
+def test_backtest_leaves_flexible_consumers_out_on_both_sides():
+    # base 500 W, a wallbox of 3 kW from 10 to 15 h every day: the forecast never holds it, so it is no error of it
+    wallbox = days(60, lambda d, h: 3000.0 if 10 <= h < 15 else 0.0)
+    house = {t: 500.0 + w for t, w in wallbox.items()}
+    now = MONDAY + 60 * 86400 + 8 * H
+    flexible = lf.backtest(house, {"w": wallbox}, {"w": lf.TIMING_FLEXIBLE}, UTC, now)
+    assert flexible["cases"] == 42
+    assert flexible["mae_kwh"] == flexible["bias_kwh"] == flexible["naive_mae_kwh"] == 0.0
+    # a fixed consumer stays in: one that stopped two weeks ago is still expected
+    gone = {t: w if t < now - 14 * 86400 else 0.0 for t, w in wallbox.items()}
+    fixed = lf.backtest({t: 500.0 + w for t, w in gone.items()}, {"w": gone}, {"w": lf.TIMING_FIXED}, UTC, now)
+    assert fixed["bias_kwh"] > 5
+
+
+def test_backtest_beats_naive_mean_with_a_rare_fixed_consumer():
+    # base 200 W; a 2 kW washer ran at noon every third day: the naive mean spreads it over all days
     total = days(60, lambda d, h: 200.0 + (2000.0 if h == 12 and d % 3 == 0 else 0.0))
     washer = days(60, lambda d, h: 2000.0 if h == 12 and d % 3 == 0 else 0.0)
     now = MONDAY + 60 * 86400 + 8 * H
-    result = lf.backtest(total, {"w": washer}, {"w": lf.TIMING_FLEXIBLE}, UTC, now)
-    assert result["cases"] > 0 and result["mae_kwh"] is not None
-    # the model forecasts base load only; its error is the washer on the days it ran
-    assert result["mae_kwh"] < result["naive_mae_kwh"]
+    result = lf.backtest(total, {"w": washer}, {"w": lf.TIMING_FIXED}, UTC, now)
+    assert result["cases"] > 0 and result["mae_kwh"] < result["naive_mae_kwh"]
+
+
+def test_backtest_judges_model_and_naive_mean_on_the_same_cases():
+    # no values from 10 to 12 h in the ten days before the last two: the 7-day mean lacks those hours, the 42-day
+    # profile does not, so at 6 h neither may count
+    now = MONDAY + 60 * 86400
+    gap = {t for t in days(60, lambda d, h: 0.0) if 48 * 86400 <= t - MONDAY < 58 * 86400 and 10 <= t % 86400 // H < 12}
+    house = {t: w for t, w in days(60, lambda d, h: 100.0 * (1 + d % 2)).items() if t not in gap}
+    result = lf.backtest(house, {}, {}, UTC, now)
+    # days 46 and 47 in full, ten days with the gap at 12 and 18 h only, day 58 without its case at 6 h (the week
+    # before it has no value there), day 59 in full
+    assert result["cases"] == 2 * 3 + 10 * 2 + 2 + 3
 
 
 def test_profile_round_trip():

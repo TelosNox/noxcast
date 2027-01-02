@@ -289,6 +289,75 @@ async def test_fixed_base_load_without_house_load_sensor(hass: HomeAssistant, ha
     assert msg["result"]["sections"] == {"load": False, "battery": True}    # nothing learned to show in the Load tab
 
 
+async def test_changed_consumer_is_relearned_at_once_and_rest_of_today_adds_up(hass: HomeAssistant, freezer) -> None:
+    """A consumer changed from fixed to flexible gets its run with the reload, not with the next nightly run; the parts
+    of Load rest of today add up to its value within the running hour."""
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.noxcast import store
+    from custom_components.noxcast.coordinator import NoxcastCoordinator
+
+    now = dt_util.start_of_local_day().replace(hour=9, minute=45)
+    freezer.move_to(now)
+    site = solar.Site(hass.config.latitude, hass.config.longitude, float(hass.config.elevation or 0))
+    weather = _clear_hours(site, dt_util.start_of_local_day().timestamp(), 72)
+    start = dt_util.start_of_local_day().timestamp() - 60 * 86400
+    hours = [start + i * 3600 for i in range(60 * 24 + 9)]
+    washer = {t: 2000.0 if i % 24 in (9, 10) else 0.0 for i, t in enumerate(hours)}
+    house = {t: 300.0 + w for t, w in washer.items()}
+
+    async def fake_stats(_hass, ids, since, kind, period="hour", *args, **kwargs):
+        if period != "hour":
+            return {}
+        series = {"sensor.washer": washer, "sensor.house": house if kind != "min" else dict.fromkeys(house, 300.0)}
+        return {**_statistics(site, 30), **{i: {t: v for t, v in s.items() if t >= since.timestamp()}
+                                            for i, s in series.items() if i in ids}}
+
+    async def fake_factors(_hass, ids, table=None):
+        return {i: 1.0 for i in ids}
+
+    for sensor in ARRAY["power_sensors"] + ["sensor.washer", "sensor.house"]:
+        hass.states.async_set(sensor, "0", {"unit_of_measurement": "W", "state_class": "measurement"})
+    subentries = [config_entries.ConfigSubentryData(data=data, subentry_type=kind, title=data["name"], unique_id=None,
+                                                    subentry_id=sid) for sid, kind, data in (
+        ("roof", "array", ARRAY),
+        ("washer", "consumer", {"name": "Washer", "power_sensor": "sensor.washer", "timing": "fixed"}))]
+    entry = MockConfigEntry(domain=DOMAIN, version=1, minor_version=3, unique_id=DOMAIN, title="Noxcast",
+                            data={"house_load": "sensor.house"}, subentries_data=subentries)
+    entry.add_to_hass(hass)
+    with patch("custom_components.noxcast.coordinator.async_open_meteo", return_value=(weather, {})), \
+         patch("custom_components.noxcast.coordinator.async_power_factors", side_effect=fake_factors), \
+         patch("custom_components.noxcast.coordinator.async_hourly_statistics", side_effect=fake_stats), \
+         patch("custom_components.noxcast.coordinator.async_archive_irradiance", return_value={}), \
+         patch("custom_components.noxcast.coordinator.async_archive_weather", return_value=({}, {})):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        c = entry.runtime_data
+        assert c.load_profile is not None and c.load_backtest["cases"] and not c.run_profiles
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        rest = next(s for s in hass.states.async_all("sensor") if s.entity_id.endswith("load_rest_of_today"))
+        a = rest.attributes
+        assert abs(float(rest.state) - a["base"] - sum(a["consumers"].values())) < 0.003
+        # a quarter of the running hour (the washer's 9 h) and its whole 10 h
+        assert abs(a["consumers"]["Washer"] - 2.5) < 0.01
+
+        learned_at = c.last_learning
+        await c._store.async_save(c._store_data())
+        part = parts_of(hass, entry, "consumer")
+        sid = next(iter(part))
+        with patch.object(NoxcastCoordinator, "async_learn") as full:
+            store.async_store(hass, entry, {k: (t, title, {**d, "timing": "flexible"} if k == sid else dict(d))
+                                            for k, (t, title, d) in store.flat(entry).items()})
+            await hass.async_block_till_done(wait_background_tasks=True)
+            full.assert_not_called()
+        again = entry.runtime_data
+        assert again is not c and again.last_learning == learned_at         # the arrays were not learned again
+        assert again.run_profiles == {sid: {"power_w": 2000.0, "minutes": 120.0}}
+        assert again.load_backtest["cases"] and again.load_backtest["bias_kwh"] == 0.0
+        assert again._store_data()["load"]["settings"] == again._load_settings()
+
+
 async def test_array_validation_rejects_energy_sensor(hass: HomeAssistant) -> None:
     weather = [model.WeatherHour(dt_util.utcnow().timestamp(), 100.0)]
     hass.states.async_set("sensor.pv_kwh", "1", {"unit_of_measurement": "kWh", "state_class": "total_increasing"})

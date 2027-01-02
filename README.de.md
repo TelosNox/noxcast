@@ -628,7 +628,8 @@ Prognosesensoren tragen `hourly` (ISO-Zeitstempel → kWh, `schema_version` 1) u
 Vergangene Tage zeigen dort die Prognose vom Vorabend (bis zu 400 Tage, soweit archiviert), heute und die kommenden Tage die aktuelle.
 
 Mit Hausverbrauch oder fester Grundlast: **Last Rest heute**, **Last morgen** (Attribute `hourly`, `base`, `consumers`,
-`correction`, `backtest`, `fixed_w`), und ohne Akkus **Überschuss Rest heute** (PV über der Last; Attribute `fed_in` und `curtailed` wie unten,
+`correction`, `backtest`, `fixed_w`; beim Rest von heute ergeben `base` und `consumers` zusammen den Wert, `hourly` enthält
+die laufende Stunde ganz), und ohne Akkus **Überschuss Rest heute** (PV über der Last; Attribute `fed_in` und `curtailed` wie unten,
 `to_battery` 0). Mit Akkus: **Überschuss Rest heute**, **Überschuss verloren heute** (beide mit den Attributen
 `fed_in` und `curtailed`: was vom Überschuss ohne Platz ins Netz geht und was abgeregelt wird), **Akku voll um**, **Akku höchster
 Stand**, **Akku leer um**, **Akku bei nächstem Ladebeginn** (Attribut `grid`: Netzenergie bis dahin), **Netzbezug bis Ladebeginn** (was der Akku

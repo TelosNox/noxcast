@@ -639,13 +639,16 @@ def backtest(load: Series, consumer_series: dict[str, Series], timing: dict[str,
              air_temp: Series | None = None) -> dict:
     """Replay past days: forecast the rest of the day at fixed hours with the knowledge of that moment.
 
+    Judged is the load without the flexible consumers: the forecast leaves them out on purpose (planning places
+    them), so a wallbox that charged would count as an error of a forecast that never meant to hold it.
     Regulated consumers get the measured temperature of the day, i.e. a perfect temperature forecast.
-    Compares the model with a naive mean of the last 7 days per hour (what the day card did) and
-    returns mean absolute errors of the remaining energy in kWh, plus the model's mean signed error.
+    Compares the model with a naive mean of the last 7 days per hour (what the day card did), both on the same
+    cases and the same load, and returns mean absolute errors of the remaining energy in kWh, plus the model's
+    mean signed error.
     """
     names = list(consumer_series)
     base = base_series(load, [consumer_series[n] for n in names])
-    total = load
+    total = base_series(load, [consumer_series[n] for n in names if timing.get(n, TIMING_FIXED) != TIMING_FIXED])
     today = datetime.fromtimestamp(now, tz).replace(hour=0, minute=0, second=0, microsecond=0)
     errors, naive_errors, signed = [], [], []
     for d in range(days, 0, -1):
@@ -669,13 +672,12 @@ def backtest(load: Series, consumer_series: dict[str, Series], timing: dict[str,
             for c in cons:
                 c.runs_today = runs_since({t: w for t, w in consumer_series[c.name].items() if day_start <= t < issue}, day_start)
             fc = forecast(bp, cons, tz, issue, day_end, k)
-            if len(fc.hours) < len(actual_hours):
+            nv = [naive.get(local_hour(t, tz)) for t in _hours(issue, day_end)]
+            if len(fc.hours) < len(actual_hours) or any(v is None for v in nv):
                 continue
             errors.append(abs(remaining(fc.hours, issue, day_end) - actual))
             signed.append(remaining(fc.hours, issue, day_end) - actual)
-            nv = [naive.get(local_hour(t, tz)) for t in _hours(issue, day_end)]
-            if all(v is not None for v in nv):
-                naive_errors.append(abs(sum(nv) - actual))
+            naive_errors.append(abs(sum(nv) - actual))
     def mae(e: list[float]) -> float | None:
         return round(sum(e) / len(e) / 1000, 3) if e else None
     # the median profile minimises the absolute error, but misses rare runs completely; the bias shows

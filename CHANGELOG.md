@@ -7,6 +7,14 @@ breaking changes.
 
 ## Unreleased
 
+### Changed
+- The rule for low cloud in the dark season (0.17.0b2) now sets in gradually: nothing changes up to 60 % low cloud, and
+  from there to 100 % the irradiance is lowered more and more, down to 30 % of the clear sky. Until now it applied in full
+  from 80 %, so *Expected today* and *Forecast tomorrow* could jump when new weather data moved a few hours across that
+  limit. Jumps of more than 40 % from one weather run to the next become half as frequent, and the forecast is about as
+  accurate as before, slightly better in the north of Germany. The verdict in *Diagnostics* is computed anew in the next
+  nightly learning run; until then the rule is on.
+
 ### Fixed
 - Rule for closed low cloud: *Diagnostics* also says when a rule that was switched off comes on again (below 50 %). If you
   switch the satellite off, the last verdict holds, so a rule that was already off stays off; the notes for 0.17.0b3 said

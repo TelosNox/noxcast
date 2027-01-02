@@ -814,7 +814,7 @@ on all of them, unless you choose one under *Several sites*.
 Computed in six 10-minute steps per hour (sun position at each step) and averaged:
 
 1. **Weather:** Open-Meteo GHI, DNI, DHI and air temperature, the configured models averaged.
-   Under a closed deck of low cloud in the dark season at most 30 % of the clear-sky GHI (see Weather).
+   Under low cloud in the dark season the GHI is lowered, to at most 30 % of the clear sky under a closed deck (see Weather).
 2. **Geometry:** beam, sky diffuse and ground reflection on the module plane; with several
    orientations per plane, each clipped at zero, summed by peak share.
 3. **Learned array values:** beam × shade transmission × direction factor, sky diffuse × sky view,
@@ -913,7 +913,8 @@ temperature turn this irradiance into the clear-sky power of the array.
 - The forecast refreshes every 30 minutes and at start.
 - **Forecast today** is the last *Forecast tomorrow* before midnight and stays the same all day, so you see how the day
   developed against it; past days are compared with the same forecast. An array without one (just added, or a new
-  installation) keeps its first forecast of the day. `fixed_at` says when it was made. **Expected today** = measured hours + the rest corrected by
+  installation) keeps its first forecast of the day. `fixed_at` says when it was made. *Expected today* uses newer
+  weather data from midnight on, so the two can differ from the first minute of the day. **Expected today** = measured hours + the rest corrected by
   how much clearer or cloudier the last hours were than forecast (half the shift for the current
   hour, halving every further hour, never above clear sky). The running hour counts from 15
   measured minutes. An hour in which a full battery may have held the PV back (see *Batteries*) counts only if it was sunnier than forecast: the
@@ -937,9 +938,9 @@ temperature turn this irradiance into the clear-sky power of the array.
 
 - One Open-Meteo request returns all configured models; GHI, DNI and DHI are averaged alike.
   Each model is also archived on its own, so its accuracy can be compared with the mean.
-- Under a forecast deck of low cloud (80 % and more) the models report too much light in the dark season. While the sun
-  stays below 28° at noon, Noxcast counts with at most 30 % of the clear-sky irradiance in such hours, for the mean and
-  for each archived model. The day view names these hours; the archive keeps the reported values.
+- Under forecast low cloud the models report too much light in the dark season. While the sun stays below 28° at noon,
+  Noxcast lowers the irradiance of hours with more than 60 % low cloud: the denser the deck, the more, down to at most
+  30 % of the clear-sky irradiance at 100 %, for the mean and for each archived model. The day view names these hours; the archive keeps the reported values.
   The nightly learning run compares both variants with the satellite and switches the rule off where it clearly does harm;
   this needs 45 days of the dark season. Until then the rule is on; without the satellite the last verdict holds. *Diagnostics* shows the verdict.
 - The weather entity uses the same averaged values for 7 days. Condition: precipitation

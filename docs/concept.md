@@ -1159,8 +1159,9 @@ irradiance at 26 DWD stations the day-ahead mean of ICON and ECMWF IFS was withi
 but 18 % too high in November and 15 % in December. (Looking only at days that turned out dull always shows too much,
 also in the unbiased summer: that is selection, not a fault.)
 
-The excess sits under low cloud. `lowcloud.py` holds the forecast irradiance of an hour with at least 80 % forecast low
-cloud at 30 % of the clear sky, while the sun stays below 28° at noon
+The excess sits under low cloud. `lowcloud.py` lowers the forecast irradiance of an hour with more than 60 % forecast low
+cloud towards 30 % of the clear sky, in proportion to the cover: not at all at 60 %, half the way at 80 %, all the way at
+100 %, while the sun stays below 28° at noon
 (1 November to 9 February at 47.6° N, mid October to end of February at 53.5° N). It acts on the clouds, only downwards, on the mean
 of the models and on each model in the archive. The archive keeps the source's values (`reported`) next to the satellite's.
 
@@ -1169,14 +1170,21 @@ daily error and bias of the irradiance:
 
 | Weather, period | days | without | with |
 |---|---|---|---|
-| Mean, November and December 2026 | 60 | 32.4 % / +18.5 % | 27.6 % / +7.4 % |
-| Mean, September and October 2026 | 61 | 10.8 % / +0.1 % | 10.9 % / -0.1 % |
-| IFS alone, January to March 2026 | 45 | 19.9 % / +11.3 % | 19.8 % / +8.0 % |
+| Mean, November and December 2026 | 60 | 32.4 % / +18.5 % | 27.6 % / +7.9 % |
+| Mean, September and October 2026 | 61 | 10.8 % / +0.1 % | 10.9 % / -0.2 % |
+| IFS alone, January to March 2026 | 45 | 19.9 % / +11.3 % | 19.7 % / +8.0 % |
 
 - **Why only under a low sun:** from March to October the models were about right for the same cloud cover, and the rule
   made the hours it touched a quarter to a half too dark.
+- **Why gradual:** until 0.17.0b3 the rule applied in full from 80 % low cloud. The measured light has no step there: it falls
+  steadily from 49 % of the clear sky at 60 to 70 % low cloud to 27 % above 95 % (27 stations). The step made the forecast
+  jump when a new run moved hours across it. From the 12 UTC to the 18 UTC run of the same evening (13 stations, November and
+  December 2026) the sum of the next day changes on average by 6.8 % of a mean day without the rule, 9.1 % with the step and
+  8.6 % with the gradual rule; changes of more than 40 % happen on 0.3, 3.1 and 1.5 % of the days. The daily error stays the
+  same at the 13 stations and falls from 23.5 to 23.0 % at 14 northern ones (12 better). Ranges of 70 to 90 % and 75 to 85 %
+  did no better and damped less; 60 to 100 % was picked on these data.
 - **Limits:** one early winter, Germany only, day-ahead only (the table's stations all south of 51.5° N); older ICON runs are not available, so January to March rests
-  on IFS alone. The 30 % was fixed beforehand from one installation at a threshold of 90 %. The 80 % was chosen on
+  on IFS alone. The 30 % was fixed beforehand from one installation at a threshold of 90 %. The range of cloud cover was chosen on
   November and December and was no worse in January and February. The days after tomorrow use the same rule unchecked.
 - **Sharper variants:** a limit falling steadily from 50 or 70 % low cloud gained another 1 to 2 points in November and
   December and lost 2 to 3 in February. Regressions fitted on November raised the error of September and October from 11 to 15 %
@@ -1184,9 +1192,9 @@ daily error and bias of the irradiance:
 - **A limit learned from the last weeks** was worse than the fixed one (29.7 against 29.1 %, at the 90 % threshold) with
   the satellite as reference, since the satellite itself reads too bright under thick cloud. With ground measurements,
   which an installation does not have, it gained half a point.
-- **Other places:** at 14 stations between 51.9 and 54.7° N, which had no part in choosing the rule, the error of November
-  and December fell from 26.1 to 23.4 %; 13 gained, one stayed the same. Of all 27 stations one clearly lost
-  (Nürburg-Barweiler, 23.0 to 29.6 %): 41 % of the clear-sky irradiance came through the deck there, against 24 to 39 % elsewhere.
+- **Other places:** at 14 stations between 51.9 and 54.7° N, which had no part in choosing the 30 % and the season, the error of November
+  and December fell from 26.1 to 23.0 %; all 14 gained. Of all 27 stations one clearly lost
+  (Nürburg-Barweiler, 23.0 to 28.2 %): 41 % of the clear-sky irradiance came through the deck there, against 24 to 39 % elsewhere.
 - **Check for the place** (`lowcloud.judge`): every learning run takes the archived day-ahead forecasts of the dark season,
   whether the rule was on or not, and compares the daily irradiance with and without it against the satellite. From 45
   days on, the rule is switched off when it does worse in 90 % of the resamples (blocks of five days), and on again below

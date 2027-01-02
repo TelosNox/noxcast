@@ -826,7 +826,7 @@ außer du wählst unter *Mehrere Standorte* einen.
 Berechnet in sechs 10-Minuten-Schritten je Stunde (Sonnenstand in jedem Schritt) und gemittelt:
 
 1. **Wetter:** GHI, DNI, DHI und Lufttemperatur von Open-Meteo, die konfigurierten Modelle gemittelt.
-   Bei geschlossener tiefer Wolkendecke in der dunklen Jahreszeit höchstens 30 % der Klarhimmel-GHI (siehe Wetter).
+   Bei tiefen Wolken in der dunklen Jahreszeit wird die GHI gesenkt, bei geschlossener Decke auf höchstens 30 % des Klarhimmels (siehe Wetter).
 2. **Geometrie:** Direktstrahlung, diffuses Himmelslicht und Bodenreflexion auf der Modulebene; bei mehreren
    Ausrichtungen je Ebene jede bei null abgeschnitten und nach Anteil an der Spitzenleistung summiert.
 3. **Gelernte Werte der PV-Gruppe:** Direktstrahlung × Schattendurchlass × Richtungsfaktor, diffuses Himmelslicht ×
@@ -930,7 +930,8 @@ vorhergesagten Lufttemperatur aus dieser Einstrahlung die Leistung der Gruppe be
 - **Prognose heute** ist der letzte Stand von *Prognose morgen* vor Mitternacht und bleibt den ganzen Tag gleich, damit
   du siehst, wie sich der Tag dagegen entwickelt hat; vergangene Tage werden mit derselben Prognose verglichen. Eine
   PV-Gruppe ohne sie (gerade hinzugefügt, oder eine neue Installation) behält ihre erste Prognose des Tages. `fixed_at`
-  sagt, wann sie erstellt wurde. **Erwartung heute** = gemessene Stunden + der Rest, korrigiert danach, wie
+  sagt, wann sie erstellt wurde. *Erwartung heute* nutzt ab Mitternacht neuere Wetterdaten, deshalb können beide schon
+  in der ersten Minute des Tages voneinander abweichen. **Erwartung heute** = gemessene Stunden + der Rest, korrigiert danach, wie
   viel klarer oder wolkiger die letzten Stunden waren als vorhergesagt (die halbe Abweichung für die laufende Stunde,
   halbiert mit jeder weiteren Stunde, nie über klarem Himmel). Die laufende Stunde zählt ab 15 gemessenen Minuten.
   Eine Stunde, in der ein voller Akku die PV abgeregelt haben kann (siehe *Akkus*), zählt nur, wenn sie sonniger war als vorhergesagt: Der Wechselrichter hat dann vielleicht
@@ -955,9 +956,9 @@ vorhergesagten Lufttemperatur aus dieser Einstrahlung die Leistung der Gruppe be
 
 - Eine Open-Meteo-Abfrage liefert alle konfigurierten Modelle; GHI, DNI und DHI werden gleich gemittelt. Jedes Modell
   wird zusätzlich für sich archiviert, damit seine Genauigkeit mit dem Mittel verglichen werden kann.
-- Bei einer vorhergesagten tiefen Wolkendecke (ab 80 %) melden die Modelle in der dunklen Jahreszeit zu viel Licht.
-  Solange die Sonne mittags unter 28° bleibt, rechnet Noxcast in solchen Stunden mit höchstens 30 % der
-  Klarhimmel-Strahlung, beim Mittel und bei jedem archivierten Modell. Die Tagesansicht nennt diese Stunden, das Archiv
+- Bei vorhergesagten tiefen Wolken melden die Modelle in der dunklen Jahreszeit zu viel Licht. Solange die Sonne mittags
+  unter 28° bleibt, senkt Noxcast die Strahlung in Stunden mit mehr als 60 % tiefen Wolken: je dichter die Decke, desto
+  mehr, bis auf höchstens 30 % der Klarhimmel-Strahlung bei 100 %, beim Mittel und bei jedem archivierten Modell. Die Tagesansicht nennt diese Stunden, das Archiv
   behält die gemeldeten Werte. Der nächtliche Lernlauf vergleicht beide Varianten mit dem Satelliten und schaltet die Regel
   aus, wo sie klar schadet; dafür braucht er 45 Tage der dunklen Jahreszeit. Bis dahin ist die
   Regel an; ohne Satellit gilt das letzte Urteil weiter. Die *Diagnose* zeigt das Urteil.

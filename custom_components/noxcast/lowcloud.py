@@ -1,7 +1,9 @@
-"""A closed deck of low cloud lets less light through than the weather models say (pure Python).
+"""A deck of low cloud lets less light through than the weather models say (pure Python).
 
 Under a forecast deck of low cloud the irradiance of ICON and ECMWF IFS is too high in the dark season, measured at 13
-DWD stations (docs/concept.md, Closed low cloud). So the forecast irradiance of these hours is held at CLEARNESS of a clear sky.
+DWD stations (docs/concept.md, Closed low cloud). So the forecast irradiance of these hours moves towards CLEARNESS of a clear
+sky: not at all up to LOW_START % low cloud, all the way at LOW_FULL %, in proportion in between. The measured light falls just as
+steadily with the cover; a fixed threshold made the forecast jump whenever a new weather run moved an hour across it.
 
 Only in the dark season, while the sun stays below LOW_NOON at noon (in Germany from mid or end of October to
 February, longer in the north): a low deck is thick then and lasts all day. Under a higher sun the models were about right for the same
@@ -27,11 +29,12 @@ from .archive import Day
 from .model import HALF_LIFE_DAYS, WeatherHour, clearsky_weather
 from .solar import Site, sun_position
 
-LOW_CLOUD = 80.0         # % low cloud cover from which the deck counts as closed
-CLEARNESS = 0.3          # share of the clear-sky irradiance that remains at most
+LOW_START = 60.0         # % low cloud cover from which the irradiance is lowered
+LOW_FULL = 100.0         # % low cloud cover at which the deck is closed: no more than CLEARNESS remains
+CLEARNESS = 0.3          # share of the clear-sky irradiance that remains at most under a closed deck
 LOW_NOON = 28.0          # ° elevation of the sun at noon below which the rule applies
 
-VERSION = 1
+VERSION = 2              # of the verdict; 2: gradual from LOW_START to LOW_FULL instead of fully from 80 %
 MIN_DAYS = 45            # days of the dark season needed for a verdict: after 30 days 3 of 27 stations got a wrong one
 OFF_SHARE = 0.9          # share of the resamples in which the rule does worse, from which it is switched off
 ON_SHARE = 0.5           # share below which a rule that is off is switched on again
@@ -54,17 +57,20 @@ def has_dark_season(site: Site) -> bool:
 
 
 def capped(site: Site, weather: list[WeatherHour]) -> list[WeatherHour]:
-    """The hours with the irradiance under a closed low cloud deck held at CLEARNESS; the others as they are.
+    """The hours with the irradiance under low cloud lowered towards CLEARNESS; the others as they are.
 
-    A lowered hour carries no split into direct and diffuse light: the reported one belongs to the brighter sky, and
-    the model derives a new one from the irradiance (almost all of it diffuse at this clearness).
+    The hour is a mix of the sky the source reported and a closed deck, by the cloud cover. The light under the deck is
+    all diffuse, so direct and diffuse light mix the same way and nothing jumps at LOW_START.
     """
     out = []
     for w in weather:
-        if w.low is not None and w.low >= LOW_CLOUD and w.ghi > 0 and w.reported is None and dark_season(site, w.start):
+        if w.low is not None and w.low > LOW_START and w.ghi > 0 and w.reported is None and dark_season(site, w.start):
             most = CLEARNESS * clearsky_weather(site, w.start).ghi
             if w.ghi > most:
-                w = replace(w, ghi=most, dni=None, dhi=None, reported=(w.ghi, w.dni, w.dhi))
+                deck = min((w.low - LOW_START) / (LOW_FULL - LOW_START), 1.0)
+                split = w.dni is not None and w.dhi is not None
+                w = replace(w, ghi=w.ghi + deck * (most - w.ghi), dni=(1 - deck) * w.dni if split else None,
+                            dhi=w.dhi + deck * (most - w.dhi) if split else None, reported=(w.ghi, w.dni, w.dhi))
         out.append(w)
     return out
 

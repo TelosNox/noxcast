@@ -10657,7 +10657,7 @@
       "all": [-0.152, 0.179, 294]
      }
     },
-    "low_cloud": {"version": 1, "active": true, "days": 0, "needed": 45, "without": null, "with": null, "worse": null},
+    "low_cloud": {"version": 2, "active": true, "days": 0, "needed": 45, "without": null, "with": null, "worse": null},
     "model_compare": "= previous",
     "battery_capacity": "= previous",
     "learning_changes": {

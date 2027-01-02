@@ -25,6 +25,7 @@ from datetime import date, tzinfo
 from itertools import combinations
 
 from . import backtest as bt
+from . import curtailment as ct
 from . import learning as ln
 from .const import Series
 from .model import LearnedArray, WeatherHour, clearsky_weather, forecast, mean_weather, sun_path_cache, sun_paths
@@ -80,8 +81,12 @@ def _beats(best: Days, current: Days, rng: random.Random) -> float:
 @sun_path_cache
 def run(site: Site, arrays: dict[str, ln.ArrayConfig], learned: dict[str, LearnedArray], history: ln.PvHistory,
         weather: dict[str, list[WeatherHour]], current: list[str],
-        exclusions: list[tuple[float, float]], tz: tzinfo, now: float) -> dict:
+        exclusions: list[tuple[float, float]], tz: tzinfo, now: float, limits: dict[str, float] | None = None,
+        caps: list[tuple] | None = None) -> dict:
     """The comparison; weather: per model its day-ahead forecast by hour. Reads its inputs, changes nothing.
+    limits: array -> its fixed limit (W), caps: limits shared by several arrays (arrays, W): every model's output is
+    capped like the published forecast, on the hourly mean. Against clipped measurements an uncapped model would
+    look too bright, and the comparison would favour one that is too dull.
 
     {"version", "computed_at", "status", "current", "first", "last", "days", "hours", "combos": [...], "skipped":
     [...], "recommendation"}; combos sorted by daily error, each {"models", "day_error", "hour_error", "bias",
@@ -98,13 +103,29 @@ def run(site: Site, arrays: dict[str, ln.ArrayConfig], learned: dict[str, Learne
     # actual output exceeds a trace
     starts = [w.start for hours in weather.values() for w in hours]
     lo, hi = (min(starts), max(starts)) if starts else (0.0, -1.0)
+
+    def modelled(hours: dict[str, list[WeatherHour]], paths=None) -> dict[str, Series]:
+        """Each array's output in its hours, at the efficiency of the device of that time, under the fixed limits."""
+        out = {}
+        for sid, arr in known.items():
+            fc = forecast(site, arr.geometry, learned[sid], hours[sid], paths=paths)
+            out[sid] = {t: v * ln.device_factor(arr, learned[sid].segment_ratios, t) for t, v in fc.items()}
+        if limits or caps:
+            for t in set().union(*out.values()):
+                for sid, v in ct.cap_group({sid: s[t] for sid, s in out.items() if t in s}, lambda sid: None,
+                                           limits or {}, caps or []).items():
+                    out[sid][t] = v
+        return out
+
+    usable = {sid: {t: p for t, p in bt.usable(arr, history, exclusions, site).items() if lo <= t <= hi}
+              for sid, arr in known.items()}
+    # a shared limit caps the sum: with one, every array is computed in the hours of all
+    together = set().union(*usable.values()) if caps else set()
+    skies = modelled({sid: [clearsky_weather(site, t) for t in sorted(together or usable[sid])] for sid in known})
     actual: dict[str, Series] = {}
     clear: dict[str, Series] = {}
-    for sid, arr in known.items():
-        hours = {t: p for t, p in bt.usable(arr, history, exclusions, site).items() if lo <= t <= hi}
-        sky = forecast(site, arr.geometry, learned[sid], [clearsky_weather(site, t) for t in sorted(hours)])
-        # an hour of a device before a swap: the model at that device's efficiency
-        sky = {t: v * ln.device_factor(arr, learned[sid].segment_ratios, t) for t, v in sky.items()}
+    for sid in known:
+        hours, sky = usable[sid], skies[sid]
         actual[sid] = {t: p for t, p in hours.items() if max(p, sky.get(t, 0.0)) > bt.MIN_WH}
         clear[sid] = {t: sky.get(t, 0.0) for t in actual[sid]}
     wanted = set().union(*actual.values())
@@ -148,11 +169,8 @@ def run(site: Site, arrays: dict[str, ln.ArrayConfig], learned: dict[str, Learne
     results, per_day = [], {}
     for combo in combos:
         hours = mean_weather([[by_model[m][t] for t in ordered] for m in combo])
-        parts = []
-        for sid, arr in known.items():
-            fc = forecast(site, arr.geometry, learned[sid], [w for w in hours if w.start in actual[sid]], paths=paths)
-            fc = {t: v * ln.device_factor(arr, learned[sid].segment_ratios, t) for t, v in fc.items()}
-            parts.append({t: (fc.get(t, 0.0), a) for t, a in actual[sid].items() if t in common})
+        fcs = modelled({sid: hours if caps else [w for w in hours if w.start in actual[sid]] for sid in known}, paths)
+        parts = [{t: (fcs[sid].get(t, 0.0), a) for t, a in actual[sid].items() if t in common} for sid in known]
         pairs = bt.summed(parts)
         days = _days(pairs, day_of)
         per_day[combo] = days

@@ -128,3 +128,25 @@ def test_excluded_and_full_battery_hours_do_not_count():
 def test_a_stored_result_of_another_version_is_dropped():
     assert hindcast.valid({"version": hindcast.VERSION, "status": "ok"})
     assert hindcast.valid({"version": hindcast.VERSION + 1}) is None and hindcast.valid(None) is None
+
+
+def test_a_power_limit_does_not_favour_a_dull_model():
+    # an inverter cuts the array at 400 W: the model with the true weather must win, not the one that is too dull
+    full = model.forecast(SITE, GEO, TRUE, _hours())
+    cut = ln.PvHistory({"pv": {t: min(w, 400.0) for t, w in full.items()}}, {}, {}, {}, None, None)
+    weather = {"true": _hours(), "dull": _hours(lambda t: 0.8)}
+
+    def errors(arrays, learned, history, **limits):
+        result = hindcast.run(SITE, arrays, learned, history, weather, ["true"], [], timezone.utc, TS[-1], **limits)
+        return {c["models"][0]: c for c in result["combos"] if len(c["models"]) == 1}, result
+
+    open_, _ = errors(ARRAYS, {"roof": TRUE}, cut)
+    assert open_["true"]["bias"] > 0.05                      # against the cut it looked too bright
+    limited, result = errors(ARRAYS, {"roof": TRUE}, cut, limits={"roof": 400.0})
+    assert abs(limited["true"]["bias"]) < 1e-6 and result["recommendation"]["verdict"] == "current_best"
+    # a limit shared by two arrays caps their sum, also where one of them has no usable hour
+    two = {**ARRAYS, "b": ln.ArrayConfig("b", "B", ("pvb",), GEO, None)}
+    half = {t: min(w, 200.0) for t, w in full.items()}
+    pair = ln.PvHistory({"pv": half, "pvb": {t: w for t, w in half.items() if t > TS[200]}}, {}, {}, {}, None, None)
+    shared, _ = errors(two, {"roof": TRUE, "b": TRUE}, pair, caps=[(("roof", "b"), 400.0)])
+    assert abs(shared["true"]["bias"]) < 1e-6

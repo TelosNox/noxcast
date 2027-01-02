@@ -7,6 +7,8 @@ breaking changes.
 
 ## Unreleased
 
+## [0.17.0b4] - 2027-01-02
+
 ### Changed
 - The rule for low cloud in the dark season (0.17.0b2) now sets in gradually: nothing changes up to 60 % low cloud, and
   from there to 100 % the irradiance is lowered more and more, down to 30 % of the clear sky. Until now it applied in full

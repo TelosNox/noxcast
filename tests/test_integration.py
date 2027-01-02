@@ -357,6 +357,18 @@ async def test_changed_consumer_is_relearned_at_once_and_rest_of_today_adds_up(h
         assert again.load_backtest["cases"] and again.load_backtest["bias_kwh"] == 0.0
         assert again._store_data()["load"]["settings"] == again._load_settings()
 
+        from custom_components.noxcast import load as lf
+
+        # learned again without temperatures, a regulated consumer keeps its relation to them
+        model = lf.RegulatedModel("heat", 15.0, 100.0, 500.0, [1 / 24] * 24, 0.9, 60)
+        again.consumers[sid] = replace(again.consumers[sid], timing="fixed", kind="regulated")
+        again.consumer_models[sid] = {"regulated": model}
+        await again._async_learn_load(dt_util.utcnow())
+        assert again.consumer_models[sid]["regulated"] is model
+        # with a fixed base load the settings are stored also where no run could be learned
+        again.house_load, again.base_load, again.run_profiles = None, 300.0, {}
+        assert again._store_data()["runs"] == {"key": again._load_key(), "settings": again._load_settings(), "runs": {}}
+
 
 async def test_battery_and_planning_entities_come_late_go_stale_and_leave_with_their_consumer(
         hass: HomeAssistant, freezer) -> None:

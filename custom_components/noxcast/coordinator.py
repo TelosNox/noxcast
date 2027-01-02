@@ -778,7 +778,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                         **({"at": at} if (at := self._site_key()) is not None else {})}
             if self._weather else None,
         }
-        if self.base_load and self.run_profiles:     # without a house load only the learned runs exist (_async_learn_runs)
+        # also without a run: the settings say that there was none to learn, else every start would look again
+        if self.base_load and (self.run_profiles or self._load_learned_as):     # without a house load only the learned runs exist (_async_learn_runs)
             data["runs"] = {"key": self._load_key(), "settings": self._load_learned_as, "runs": self.run_profiles}
         if (at := self._site_key()) is not None:
             data["at"] = at
@@ -1376,6 +1377,11 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         learned = await self.hass.async_add_executor_job(
             ln.learn_load, self.house_load, self.consumers, history, zone, tz, dt_util.start_of_local_day().timestamp(),
             now.timestamp(), air_temp)
+        if not air_temp and self._option(CONF_ARCHIVE_TEMPERATURE, True):     # an outage: the relation learned before stays
+            for sid, models in learned.models.items():
+                c, old = self.consumers[sid], self.consumer_models.get(sid, {}).get("regulated")
+                if old and c.kind == lf.KIND_REGULATED and c.timing == lf.TIMING_FIXED:
+                    models.setdefault("regulated", old)
         self.load_profile, self.floor_profile = learned.profile, learned.floor
         self.consumer_profiles, self.consumer_models = learned.consumers, learned.models
         self.load_backtest, self.run_profiles = learned.backtest, learned.runs
@@ -1910,6 +1916,8 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
                                  if s.charger.at_max(w)}
             hours_full, hours_max, _ = installation.blocked(sid, full, at_max)
             out[sid] = installation.full_at_ceiling(sid, hours_full, low) | hours_max | held.get(sid, set())
+            # as in learning; the running hour's first 5-minute value comes only after some minutes
+            out[sid] |= installation.unmeasured(sid, {t for t in hours_full if t < hour_now}, {}, charging)
         return out
 
     async def _async_output_today(self, installation: inst.Installation, day_start: float,

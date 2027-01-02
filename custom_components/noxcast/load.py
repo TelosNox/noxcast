@@ -30,6 +30,7 @@ from .const import Series
 H = 3600.0
 PROFILE_DAYS = 42            # learning window of the profiles
 BASE_DAYS = {"workday": 5, "weekend": 2}    # the base load's profile: mean of the last days of each type
+BASE_OTHER_DAYS = 3          # of any other state of the day-type entity ("home office", "office", "holiday")
 BASE_MIN_SAMPLES = 2         # values a cell of it needs; otherwise the mean of the last BASE_ALL_DAYS days
 BASE_ALL_DAYS = 7
 MIN_SAMPLES = 3              # values a cell needs; otherwise the profile over all days is used
@@ -187,8 +188,8 @@ def learn_profile(series: Series, tz: tzinfo, until: float, days: int = PROFILE_
 
 
 def learn_base_profile(series: Series, tz: tzinfo, until: float, days: int = PROFILE_DAYS) -> Profile:
-    """Profile of the base load (or its floor): per hour the mean of the last BASE_DAYS values of each day type within
-    [until - days, until).
+    """Profile of the base load (or its floor): per hour the mean of the last BASE_DAYS values of each day type (BASE_OTHER_DAYS
+    for the day-type entity's own states) within [until - days, until).
 
     The base load is skewed: cooking, lights and everything without a sensor of its own happen at changing hours, so
     the median per hour misses their energy. And it changes within weeks (seasons, habits, holidays). A mean of few
@@ -198,14 +199,14 @@ def learn_base_profile(series: Series, tz: tzinfo, until: float, days: int = PRO
     for t, w in sorted(series.items()):
         if until - days * 86400 <= t < until and w is not None:
             groups.setdefault(day_type(t, tz), [[] for _ in range(24)])[local_hour(t, tz)].append((t, w))
-    last = {k: [v[-BASE_DAYS[k]:] for v in g] for k, g in groups.items()}
+    last = {k: [v[-BASE_DAYS.get(k, BASE_OTHER_DAYS):] for v in g] for k, g in groups.items()}
     every = [sorted(tw for g in groups.values() for tw in g[h])[-BASE_ALL_DAYS:] for h in range(24)]
 
     def mean(values: list[tuple[float, float]], least: int) -> float | None:
         return round(sum(w for _, w in values) / len(values), 1) if len(values) >= least else None
     return Profile(
         cells={k: [mean(v, BASE_MIN_SAMPLES) for v in g] for k, g in last.items()},
-        fallback=[mean(v, MIN_SAMPLES) for v in every],
+        fallback=[mean(v, BASE_MIN_SAMPLES) for v in every],
         days=len({datetime.fromtimestamp(t, tz).date() for g in last.values() for v in g for t, _ in v}))
 
 
@@ -708,7 +709,7 @@ def backtest(load: Series, consumer_series: dict[str, Series], timing: dict[str,
             naive_errors.append(abs(sum(nv) - actual))
     def mae(e: list[float]) -> float | None:
         return round(sum(e) / len(e) / 1000, 3) if e else None
-    # the median profile minimises the absolute error, but misses rare runs completely; the bias shows
+    # a consumer's median profile minimises the absolute error, but misses rare runs completely; the bias shows
     # whether the energy over many days comes out right, which matters for the battery
     return {"days": days, "cases": len(errors), "mae_kwh": mae(errors), "naive_mae_kwh": mae(naive_errors),
             "bias_kwh": round(sum(signed) / len(signed) / 1000, 3) if signed else None,

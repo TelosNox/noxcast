@@ -240,7 +240,7 @@ counts:
 |---|---|
 | House load | Optional. Whole-house power (W/kW). Enables the load forecast |
 | Fixed base load | Optional, only without *House load*: the load in W the house draws in every hour, for a balcony system without a meter for the whole house (the standby of fridge, router and the like; a smart plug or the meter at night shows it). The battery forecast, the surplus and the planner of flexible consumers then work with this value; a consumer with its own sensor adds its power while it runs. Nothing is learned from it, and the *Load* tab stays hidden |
-| Day type | Optional. Entity whose state at noon is the day type (Workday sensor, an `input_select` such as home office / office / holiday). Profiles are learned per state |
+| Day type | Optional. Entity whose state at noon is the day type (Workday sensor, an `input_select` such as home office / office / holiday). Profiles are learned per state, the base load from the last 3 days of each state of your own |
 | Grid power | Optional. Power at the grid connection, positive = import (*invert* if export is positive). A system without a battery that follows the house load (*Self-consumption*, zero export) needs it, and so does one under a feed-in limit: hours in which the household imported little or nothing at times (below 100 W) count as "at least this much" in learning, since the device may have held PV back. An hour without a grid value counts the same, under a feed-in limit only where the PV could have reached it. With a battery it tells the hours with the battery full in which PV was held back from those in which it went out (to the house or the grid) |
 | Feed-in rule, feed-in limit | What the household may feed in, as the grid operator requires it or you want it: free, at most a power in W, at most a share of the PV peak power in %, or zero export (nothing, ever; surplus with full batteries counts as unused). Every system follows this rule unless it names a deviation. The battery forecast feeds surplus without room in up to the limit and counts the rest as curtailed. With a limit and the *Grid power* sensor, hours in which the household's export reached the limit (within 5 %, at least 100 W) count as "at least this much" in learning, since the PV may have been held back; a share in % counts of the peak power of all PV arrays. A fixed cap set on the inverter itself (such as 60 % of the modules) does not show at the grid connection: enter it as the system's *Output limit* |
 | Forecast days | 2–7, today included (default 3) |
@@ -433,7 +433,8 @@ well; the *Battery & surplus* tab counts with the plan.
 
 With an output limit on its system, PV and battery together deliver at most the limit; PV above it can only charge the
 battery. The batteries of one system are simulated as one storage. Separate systems are simulated each on its own,
-each charging from its own PV and sharing the consumption evenly up to its discharge power; a system with *Fixed
+each charging from its own PV and sharing the consumption evenly up to its discharge power. This also holds for a single
+system whose battery charges from its own PV only while other PV arrays deliver too. A system with *Fixed
 power* delivers it whatever the house draws. *Battery full at*, *Battery empty at* and *Battery highest level* then
 show the earliest system and list each one in the `systems` attribute.
 

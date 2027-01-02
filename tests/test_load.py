@@ -1,5 +1,5 @@
 """Load forecast: base load without consumers, median profile per day type, decaying correction."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from conftest import load
 
@@ -48,6 +48,20 @@ def test_base_profile_is_the_mean_of_the_last_days_of_each_type():
     # a new installation without a weekend yet: the mean over all days
     start = lf.learn_base_profile(days(4, lambda d, h: 300.0), UTC, MONDAY + 4 * 86400)
     assert start.cells[lf.WEEKEND][12] is None and start.at(MONDAY + 5 * 86400, UTC) == 300.0
+    # two days are enough for every day type: half a load forecast would read as a battery that is not needed
+    start = lf.learn_base_profile(days(2, lambda d, h: 300.0), UTC, MONDAY + 2 * 86400)
+    assert all(start.at(MONDAY + d * 86400, UTC) == 300.0 for d in range(7))
+
+
+def test_base_profile_with_the_day_types_of_an_entity():
+    # an input_select: every other workday is home office; the holiday seen once falls back to all days
+    until = MONDAY + 42 * 86400
+    first = datetime.fromtimestamp(MONDAY, UTC).date()
+    types = {first + timedelta(days=d): "Holiday" if d == 41 else "Home office" if d % 2 else "Office" for d in range(42)}
+    zone = lf.DayTypeZone(UTC, types)
+    p = lf.learn_base_profile(days(42, lambda d, h: 800.0 if d % 2 else 200.0), zone, until)
+    assert p.cells["Home office"][12] == 800.0 and p.cells["Office"][12] == 200.0
+    assert p.cells["Holiday"][12] is None and p.fallback[12] is not None
 
 
 def test_a_sustained_load_in_the_profile_is_not_added_again():

@@ -31,7 +31,7 @@ from .const import Series
 from .model import LearnedArray, WeatherHour, clearsky_weather, forecast, mean_weather, sun_path_cache, sun_paths
 from .solar import Site
 
-VERSION = 1
+VERSION = 2                      # 2: every model under the installation's power limits
 OK, NOT_ENOUGH, NOT_LEARNED = "ok", "not_enough_data", "not_learned"
 CHANGE, KEEP, CURRENT_BEST = "change", "keep", "current_best"
 NO_DATA, FEW_HOURS = "no_data", "coverage"

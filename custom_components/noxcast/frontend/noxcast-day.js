@@ -140,11 +140,11 @@ class NoxcastDay extends HTMLElement {
   get _lang() { return this._hass.language || "en"; }
 
   async _load() {
-    const offset = this._offset;             // paged on meanwhile: the other day's request is on the way, this answer is late
+    const turn = this._turn = (this._turn || 0) + 1;      // only the newest request counts: paging on makes the others late
     try {
       // a request lost while the connection is rebuilt never answers: give up after 20 s and try again
-      const data = await ask(this._hass, { type: "noxcast/day", ...siteArg(this.site), offset });
-      if (offset !== this._offset) return;
+      const data = await ask(this._hass, { type: "noxcast/day", ...siteArg(this.site), offset: this._offset });
+      if (turn !== this._turn) return;
       if (data.v !== WS_SCHEMA) { this._data = null; this._error = this._t.outdated; this._render(); return; }
       this._data = data;
       this._loaded = Date.now();
@@ -155,7 +155,7 @@ class NoxcastDay extends HTMLElement {
       const ids = ((data.entries || [])[0] || { arrays: [] }).arrays.map((a) => a.id);
       if (this._focus !== "all" && !ids.includes(this._focus)) this._focus = "all";
     } catch (err) {
-      if (offset !== this._offset) return;
+      if (turn !== this._turn) return;
       this._error = errorText(err, this._hass.language);
       clearTimeout(this._retry);                // Noxcast may still be starting after a restart
       this._retry = setTimeout(() => { if (this.isConnected) this._load(); }, 10000);

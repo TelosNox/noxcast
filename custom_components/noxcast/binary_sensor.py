@@ -49,7 +49,7 @@ class StartNowSensor(NoxcastEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        return self._p() is not None
+        return self.coordinator.forecast_available and self._p() is not None
 
     @property
     def is_on(self) -> bool | None:

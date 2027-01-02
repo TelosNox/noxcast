@@ -347,7 +347,7 @@ class LoadSensor(NoxcastEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        return self._forecast() is not None
+        return self.coordinator.forecast_available and self._forecast() is not None
 
     @property
     def native_value(self) -> float | None:
@@ -549,7 +549,7 @@ class BatterySensor(NoxcastEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        return self._b() is not None
+        return self.coordinator.forecast_available and self._b() is not None
 
     @property
     def native_value(self):
@@ -597,7 +597,7 @@ class PlanSensor(NoxcastEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        return self._p() is not None
+        return self.coordinator.forecast_available and self._p() is not None
 
     @property
     def native_value(self) -> int | None:
@@ -641,7 +641,7 @@ class WindowSensor(NoxcastEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        return self._w()[0] is not None
+        return self.coordinator.forecast_available and self._w()[0] is not None
 
     @property
     def native_value(self) -> datetime | None:

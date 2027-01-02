@@ -29,6 +29,10 @@ breaking changes.
   read, no longer only with the next update (up to 30 minutes).
 - The planning entities of a flexible consumer that was deleted or is no longer flexible are removed, also those left
   behind earlier.
+- Replacing a device: a new sensor can be chosen for one old sensor only. Choosing it twice would have counted its power
+  twice, and the swap could not be undone.
+- *Day* tab: paging quickly through the days no longer shows an earlier day's answer under the newer date.
+- An incomplete answer of the weather archive no longer deletes hours that are already stored.
 - *Load rest of today*: the attributes `base` and `consumers` count only what is left of the running hour, as the value
   does, so they add up to it. `hourly` still holds the running hour as a whole.
 - A consumer changed between fixed and flexible or to another kind, and a changed day-type entity, are learned again at

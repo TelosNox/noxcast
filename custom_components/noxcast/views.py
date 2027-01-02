@@ -670,7 +670,7 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
         entry = {"id": sid, "name": arr.name, "peak_w": arr.geometry.peak_w,
                  "steps": {str(int(t)): s for t, s in sorted(steps.items()) if a <= t < b}, "steps_from": source,
                  "efficiency": (learned.get(sid) or LearnedArray()).efficiency,
-                 # hours whose steps come from irradiance lowered under a closed low cloud deck (lowcloud.py): of the
+                 # hours whose steps come from irradiance lowered under low cloud (lowcloud.py): of the
                  # weather those steps were made from, which for today is the evening before's and not the strip's;
                  # a first forecast of the day does not keep its weather, so nothing is said about it
                  "low_cloud": [] if source == "first" else sorted(
@@ -703,7 +703,7 @@ def day_view(site: Site, arrays: dict, learned: dict[str, LearnedArray], archive
     # forecasts of the day as they were at each snapshot: {"at": snapshot time, "t", "wh"}
     history = [{"at": s, **columns(snap, "wh")} for s, snap in (archive_day.history if archive_day else [])]
     return {"arrays": out, "band": band, "history": history,
-            # reported: the weather source's irradiance in an hour lowered under a closed low cloud deck (lowcloud.py)
+            # reported: the weather source's irradiance in an hour lowered under low cloud (lowcloud.py)
             "weather": columns(((t, round(g, 1), round(c, 1), weather[t].temp,
                                  round(weather[t].reported[0], 1) if weather[t].reported else None)
                                 for t, (g, c) in sorted(sky.items())), "ghi", "clear", "temp", "reported")}

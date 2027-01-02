@@ -27,7 +27,7 @@ about 50 bytes per daylight hour and source. It is not used by the model; it all
 sources and predictors (e.g. sunshine duration instead of irradiance, wind cooling, a closed low
 cloud deck that the model's irradiance underrates) on archived days.
 
-"reported" is the irradiance as the weather source gave it, only for hours lowered under a closed low cloud deck
+"reported" is the irradiance as the weather source gave it, only for hours lowered under low cloud
 (lowcloud.py): "ghi" is what the forecast was made from, "reported" what it would have been without the rule, so
 the rule can be checked against "sat_ghi". An entry of "alt" has its own.
 

@@ -188,11 +188,11 @@ class WeatherHour:
     humidity: float | None = None  # relative humidity %, middle of the hour
     # for snow on the modules (snow_cover):
     snow: float | None = None    # snowfall in the hour, cm
-    # for the closed low cloud deck (lowcloud.py; after snow: stored weather rows are positional):
+    # for the rule for low cloud (lowcloud.py; after snow: stored weather rows are positional):
     low: float | None = None     # low cloud cover %, middle of the hour
     # for snow on the modules (snow_cover): snow depth on the ground, m, middle of the hour
     depth: float | None = None
-    # (GHI, DNI, DHI) of the weather source where the irradiance was lowered under a closed low cloud deck
+    # (GHI, DNI, DHI) of the weather source where the irradiance was lowered under low cloud
     # (lowcloud.capped); None: ghi, dni and dhi are the source's own
     reported: tuple[float, float | None, float | None] | None = None
 

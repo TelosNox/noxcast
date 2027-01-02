@@ -746,7 +746,7 @@ class NoxcastDay extends HTMLElement {
     const eff = arrays.length === 1 ? `${this._num(arrays[0].efficiency * 100, 1)} %` : `${this._num(arrays.reduce((a, arr) => a + arr.efficiency, 0) / arrays.length * 100, 1)} %`;
     const minor = day ? 50 : 5;
     const help = (k) => (day && t.dayHelp[k]) || t.stepHelp[k] || t.devHelp[k];
-    // hours held down under a closed low cloud deck (lowcloud.py)
+    // hours lowered under low cloud (lowcloud.py)
     const lowered = arrays.some((a) => a.low_cloud.some((ts) => day || ts === h));
     const notes = items.filter(([k, v, kind]) => (kind === "start" || (kind === "step" && Math.abs(v) >= minor) || k === "replay") && help(k))
       .map(([k]) => `<li><b>${t.steps[k]}</b> ${k === "clear" ? t.stepHelp.clear(eff) : help(k)}${k === "clouds" && lowered ? ` ${t.stepHelp.lowCloud}` : ""}</li>`).join("")

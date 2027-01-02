@@ -11,6 +11,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
@@ -155,6 +156,22 @@ async def async_migrate_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) ->
     return True
 
 
+# the unique IDs of a flexible consumer's entities: its subentry id and one of these (sensor.py, binary_sensor.py)
+PLANNING_KEYS = ("pv_share_now", "best_today", "best_tomorrow", "start_now")
+
+
+def _remove_orphans(hass: HomeAssistant, entry: NoxcastConfigEntry, coordinator: NoxcastCoordinator) -> None:
+    """Planning entities of consumers that are gone or no longer flexible: they sit on the site's device, so nothing
+    else removes them with their consumer."""
+    flexible = {sid for sid, c in coordinator.consumers.items() if c.timing == "flexible"}
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        owner = next((entity.unique_id.removesuffix(f"_{k}") for k in PLANNING_KEYS
+                      if entity.unique_id.endswith(f"_{k}")), None)
+        if owner is not None and owner not in flexible:
+            registry.async_remove(entity.entity_id)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) -> bool:
     # every array and battery belongs to a system: a new array without one gets its own (before the listener,
     # so this causes no reload)
@@ -164,6 +181,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NoxcastConfigEntry) -> b
     await coordinator.async_load()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    _remove_orphans(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     # repairs: recomputed after every update (also after learning) and once Home Assistant has started

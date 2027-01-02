@@ -14,6 +14,14 @@ breaking changes.
   mean uses the same load and the same cases for both.
 
 ### Fixed
+- Long weather outage: the load, battery, surplus and planning sensors and *start now* become unavailable when the forecast
+  behind them is too old, as the PV sensors were meant to. Open-Meteo's last answer still stands in for 24 hours, and the
+  last forecast made with it for 6 hours more. The PV sensors did not become unavailable either when every update kept
+  failing; they do now.
+- After a restart of Home Assistant the battery and surplus sensors are there seconds after the battery's level can be
+  read, no longer only with the next update (up to 30 minutes).
+- The planning entities of a flexible consumer that was deleted or is no longer flexible are removed, also those left
+  behind earlier.
 - *Load rest of today*: the attributes `base` and `consumers` count only what is left of the running hour, as the value
   does, so they add up to it. `hourly` still holds the running hour as a whole.
 - A consumer changed between fixed and flexible or to another kind, and a changed day-type entity, are learned again at

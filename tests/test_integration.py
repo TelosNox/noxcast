@@ -358,6 +358,81 @@ async def test_changed_consumer_is_relearned_at_once_and_rest_of_today_adds_up(h
         assert again._store_data()["load"]["settings"] == again._load_settings()
 
 
+async def test_battery_and_planning_entities_come_late_go_stale_and_leave_with_their_consumer(
+        hass: HomeAssistant, freezer) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
+    from custom_components.noxcast import store
+
+    noon = dt_util.start_of_local_day() + timedelta(hours=12, minutes=5)
+    freezer.move_to(noon)
+    site = solar.Site(hass.config.latitude, hass.config.longitude, float(hass.config.elevation or 0))
+    fetch = AsyncMock(return_value=(_clear_hours(site, dt_util.start_of_local_day().timestamp(), 72), {}))
+    for sensor in ARRAY["power_sensors"] + ["sensor.washer"]:
+        hass.states.async_set(sensor, "0", {"unit_of_measurement": "W", "state_class": "measurement"})
+    hass.states.async_set("sensor.soc", "unavailable")
+    washer = {"name": "Washer", "power_sensor": "sensor.washer", "timing": "flexible", "run_power": 1000, "run_minutes": 60}
+    subentries = [config_entries.ConfigSubentryData(data=data, subentry_type=kind, title=sid, unique_id=None,
+                                                    subentry_id=sid) for sid, kind, data in (
+        ("roof", "array", ARRAY), ("washer", "consumer", washer),
+        ("battery", "battery", {"soc_sensor": "sensor.soc", "array": "roof", "capacity": 2, "coupling": "dc"}))]
+    entry = MockConfigEntry(domain=DOMAIN, version=1, minor_version=3, unique_id=DOMAIN, title="Noxcast",
+                            data={"base_load_w": 150}, subentries_data=subentries)
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    # left behind by a consumer deleted long ago
+    registry.async_get_or_create("sensor", DOMAIN, "gone_best_today", config_entry=entry)
+
+    def state(unique_id: str, domain: str = "sensor") -> str | None:
+        entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
+        return hass.states.get(entity_id).state if entity_id else None
+
+    def shown() -> list[bool]:
+        """Available: PV, load, battery, planning and start now."""
+        return [value != "unavailable" for value in (
+            state(f"{entry.entry_id}_energy_tomorrow"), state(f"{entry.entry_id}_load_tomorrow"),
+            state(f"{entry.entry_id}_battery_max_soc"), state("washer_pv_share_now"),
+            state("washer_start_now", "binary_sensor"))]
+
+    with patch("custom_components.noxcast.coordinator.async_open_meteo", fetch), \
+         patch("custom_components.noxcast.coordinator.async_power_factors", return_value={}), \
+         patch("custom_components.noxcast.coordinator.async_hourly_statistics", return_value={}), \
+         patch("custom_components.noxcast.coordinator.async_archive_weather", return_value=({}, {})):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert registry.async_get_entity_id("sensor", DOMAIN, "gone_best_today") is None
+        assert shown() == [True, True, False, True, True]
+        # the battery's integration is ready now: no new weather and no wait for the next update
+        fetched = fetch.await_count
+        hass.states.async_set("sensor.soc", "40", {"unit_of_measurement": "%"})
+        await hass.async_block_till_done()
+        freezer.tick(3)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert shown() == [True] * 5 and fetch.await_count == fetched
+
+        # an outage so long that Open-Meteo's last answer no longer stands in: every update fails
+        c = entry.runtime_data
+        fetch.side_effect = SourceError("no answer")
+        updated = c.data.updated
+        for hours, expected in ((0.5, True), (5.9, True), (6.1, False)):
+            freezer.move_to(updated + timedelta(hours=hours))
+            c._weather = None
+            await c._async_scheduled_refresh(dt_util.utcnow())
+            await hass.async_block_till_done()
+            assert not c.last_update_success and shown() == [expected] * 5, hours
+        fetch.side_effect = None
+        await c._async_scheduled_refresh(dt_util.utcnow())
+        await hass.async_block_till_done()
+        assert shown() == [True] * 5
+
+        store.async_store(hass, entry, {k: (t, title, {**d, "timing": "fixed"} if k == "washer" else dict(d))
+                                        for k, (t, title, d) in store.flat(entry).items()})
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert not [e for e in registry.entities.values() if e.unique_id.startswith("washer_")]
+        assert state(f"{entry.entry_id}_load_tomorrow") not in (None, "unavailable")
+
+
 async def test_array_validation_rejects_energy_sensor(hass: HomeAssistant) -> None:
     weather = [model.WeatherHour(dt_util.utcnow().timestamp(), 100.0)]
     hass.states.async_set("sensor.pv_kwh", "1", {"unit_of_measurement": "kWh", "state_class": "total_increasing"})

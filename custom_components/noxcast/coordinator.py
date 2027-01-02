@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import math
 import random
 import time
 from dataclasses import replace
@@ -15,7 +16,7 @@ from datetime import date, datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
@@ -97,6 +98,15 @@ def consumer_configs(entry: ConfigEntry) -> dict[str, ConsumerConfig]:
                                    float(sub.data[CONF_START_SHARE]) if sub.data.get(CONF_START_SHARE) is not None else None)
             for sub_id, sub in store.parts(entry).items()
             if sub.subentry_type == SUBENTRY_CONSUMER and (sub.data.get(CONF_POWER_SENSOR) or sub.data.get(CONF_ENERGY_SENSOR))}
+
+
+def _number(state: State | None) -> float | None:
+    """The state as a number; None without one (missing, unknown, unavailable, text)."""
+    try:
+        value = float(state.state) if state is not None else math.nan
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
 
 
 def _models_from_dict(d: dict) -> dict:
@@ -409,12 +419,20 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         entry.async_on_unload(async_at_started(self.hass, self._async_started))
         if plans := sorted({d[CONF_PLAN_ENTITY] for d in self.batteries.values() if d.get(CONF_PLAN_ENTITY)}):
             entry.async_on_unload(async_track_state_change_event(self.hass, plans, self._on_plan_change))
-            entry.async_on_unload(self._stop_replan)
+        if levels := sorted({d[k] for d in self.batteries.values()
+                             for k in (CONF_SOC_SENSOR, CONF_MIN_SOC_ENTITY, CONF_MAX_SOC_ENTITY) if d.get(k)}):
+            entry.async_on_unload(async_track_state_change_event(self.hass, levels, self._on_level_change))
+        entry.async_on_unload(self._stop_replan)
         entry.async_on_unload(self._cancel_weather_retry)
         entry.async_on_unload(self._drop_day_table)
 
     async def _async_scheduled_refresh(self, _now: datetime) -> None:
+        failed = not self.last_update_success
         await self.async_refresh()
+        if failed and not self.last_update_success:
+            # Home Assistant tells the entities of the first failure only; without this they would never notice that
+            # the forecast has become too old (forecast_available)
+            self.async_update_listeners()
 
     @callback
     def _on_plan_change(self, event: Event[EventStateChangedData]) -> None:
@@ -423,6 +441,18 @@ class NoxcastCoordinator(DataUpdateCoordinator[NoxcastData]):
         if old is not None and new is not None and old.state == new.state and \
                 old.attributes.get("plan") == new.attributes.get("plan"):
             return
+        self._replan_soon()
+
+    @callback
+    def _on_level_change(self, event: Event[EventStateChangedData]) -> None:
+        """A battery's level or limit can be read again: computed at once. At a start of Home Assistant other
+        integrations often deliver it after Noxcast's first update, and the battery sensors would stay unavailable
+        until the next one. Every other change waits for the next update."""
+        if _number(event.data["new_state"]) is not None and _number(event.data["old_state"]) is None:
+            self._replan_soon()
+
+    @callback
+    def _replan_soon(self) -> None:
         self._stop_replan()
         self._cancel_replan = async_call_later(self.hass, 2, self._async_replan)
 

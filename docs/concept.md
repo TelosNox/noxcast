@@ -846,6 +846,10 @@ segment might better count only for sky view, reflection and facade.
   recomputed (`forecasting.Fixed`). An earlier version fixed today's forecast at 06:00. That was no planning value, since
   the day had begun, and no current one either, which the expected total is; and it changed what a day was measured
   against at midnight, when the archive took over. An array without a day-ahead forecast keeps its first of the day.
+- Weather outage: Open-Meteo's last answer stands in for 24 hours (`WEATHER_MAX_AGE`), so the updates go on with the
+  current measurements. After that they fail, and 6 hours later (`STALE_AFTER`) everything computed from the forecast
+  becomes unavailable together: PV, weather, load, battery, surplus and planning. An automation must not charge or start
+  on a forecast that old. What was learned stays visible.
 - Energy dashboard solar forecast: the archived day-ahead forecast for past days, the current one from today on.
 - Diagnostics: shading-map coverage, last learning run, excluded hours with reason,
   forecast error of the last 30 days.

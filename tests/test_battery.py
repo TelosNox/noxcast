@@ -1,5 +1,7 @@
 """Battery simulation: limits, losses, power limits, full and empty times."""
 import pytest
+from dataclasses import replace
+
 from conftest import load
 
 bt = load("battery")
@@ -332,6 +334,34 @@ def test_full_and_empty_times_follow_the_power_limit():
     units = bt.units_of([bt.Battery(5000, 0.8, efficiency=1.0, max_charge_w=2000, arrays=("own",), unit="s")],
                         {"own": flat(8000, [12])}, [12 * H], False)
     assert bt.simulate_units(units, flat(8000, [12]), {}, 12 * H, 13 * H)[1].full_at == 12.5 * H
+    # empty within a quarter hour, one storage and a system of its own alike
+    for w in (None, 2000):
+        low = bt.Battery(5000, 0.2, efficiency=1.0, max_discharge_w=w, arrays=("own",), unit="s")
+        one = bt.simulate(low, {}, flat(1700, [12]), 12 * H, 13 * H).empty_at
+        assert 12.5 * H < one < 12.75 * H
+        own = bt.simulate_units(bt.units_of([low], {}, [12 * H], False), {}, flat(1700, [12]), 12 * H, 13 * H)[1].empty_at
+        assert abs(own - one) < 1
+
+
+def test_an_empty_single_system_in_a_window_or_at_its_output_limit():
+    load_ = flat(2500, range(24))
+    def day(pv, now=2 * H, **kw):
+        b = bt.Battery(5000, 0.1, min_soc=0.1, efficiency=1.0, arrays=("own",), unit="s", **kw)
+        out = bt.day_simulation([b], pv, load_, None, now, 24 * H, {"own": pv, "other": flat(0, range(24))})
+        return (out.get("plan") or out)["sim"]
+
+    for mode in (bt.HOLD, bt.CHARGE):                     # held back by the plan for whole quarters, already empty
+        window = (bt.Window(2 * H, 5 * H, mode, 500.0 if mode == bt.CHARGE else None),)
+        for fixed in (None, 200):
+            sim = day({}, 2.1 * H, plan=window, fixed_w=fixed)
+            assert sim.empty_at is None or sim.empty_at >= 5 * H
+    assert day({}).empty_at == 2 * H                      # empty from the start
+    # its PV fills the output limit: no power left for the battery
+    b = bt.Battery(5000, 0.1, min_soc=0.1, efficiency=1.0, arrays=("own",), unit="s")
+    pv = flat(900, [12])
+    unit = bt.units_of([b], {"own": pv}, [12 * H], False)[0]
+    full = replace(unit, caps=replace(unit.caps, discharge={12 * H: 0.0}))
+    assert bt.simulate_units([full], pv, load_, 12 * H, 13 * H)[1].empty_at == 12 * H
 
 
 def test_a_full_battery_behind_a_fixed_power_curtails_the_rest_of_its_pv():

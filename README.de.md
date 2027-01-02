@@ -242,7 +242,7 @@ Ebene, die engere zählt:
 |---|---|
 | Hausverbrauch | Optional. Leistung des ganzen Hauses (W/kW). Schaltet die Lastprognose ein |
 | Feste Grundlast | Optional, nur ohne *Hausverbrauch*: die Last in W, die das Haus in jeder Stunde zieht, für ein Balkonkraftwerk ohne Zähler für das ganze Haus (Bereitschaft von Kühlschrank, Router und Ähnlichem; eine Messsteckdose oder der Zähler nachts zeigt sie). Akkuprognose, Überschuss und der Planer für flexible Verbraucher rechnen dann mit diesem Wert; ein Verbraucher mit eigenem Sensor kommt mit seiner Leistung dazu, solange er läuft. Gelernt wird daraus nichts, der Reiter *Last* bleibt ausgeblendet |
-| Tagestyp | Optional. Entität, deren Zustand um 12 Uhr der Tagestyp ist (Workday-Sensor, ein `input_select` wie Homeoffice / Büro / Urlaub). Profile werden je Zustand gelernt |
+| Tagestyp | Optional. Entität, deren Zustand um 12 Uhr der Tagestyp ist (Workday-Sensor, ein `input_select` wie Homeoffice / Büro / Urlaub). Profile werden je Zustand gelernt, die Grundlast bei selbst angelegten Zuständen aus deren letzten 3 Tagen |
 | Netzleistung | Optional. Leistung am Netzanschluss, positiv = Bezug (*umkehren*, wenn Einspeisung positiv ist). Ein System ohne Akku, das sich nach dem Hausverbrauch richtet (*Eigenverbrauch*, Nulleinspeisung), braucht sie, ebenso eines unter einer Einspeisegrenze: Stunden, in denen der Haushalt zeitweise kaum etwas bezog (unter 100 W), zählen beim Lernen als „mindestens so viel“, weil das Gerät PV zurückgehalten haben kann. Eine Stunde ohne Netzwert zählt ebenso, unter einer Einspeisegrenze nur, wo die PV sie erreichen konnte. Mit Akku trennt sie die Stunden mit vollem Akku, in denen PV zurückgehalten wurde, von denen, in denen sie abfloss (ins Haus oder ins Netz) |
 | Einspeisevorgabe, Einspeisegrenze | Was der Haushalt einspeisen darf, wie es der Netzbetreiber verlangt oder du es willst: frei, höchstens eine Leistung in W, höchstens ein Anteil der PV-Leistung in % oder Nulleinspeisung (nie etwas; Überschuss bei vollen Akkus zählt als ungenutzt). Jedes System folgt dieser Vorgabe, außer es nennt eine Abweichung. Die Akkuprognose speist Überschuss ohne Platz bis zur Grenze ein und zählt den Rest als abgeregelt. Mit einer Grenze und dem Sensor *Netzleistung* zählen Stunden, in denen die Einspeisung des Haushalts die Grenze erreichte, (bis auf 5 %, mindestens 100 W) beim Lernen als „mindestens so viel“, weil die PV zurückgehalten worden sein kann; ein Anteil in % zählt von der Leistung aller PV-Gruppen. Eine feste Grenze am Wechselrichter selbst (etwa 60 % der Module) zeigt sich nicht am Netzanschluss: Sie gehört als *Ausgangsgrenze* ins System |
 | Prognosetage | 2–7, heute eingeschlossen (Standard 3) |
@@ -438,7 +438,8 @@ der kommenden Nacht; der Reiter *Akku & Überschuss* rechnet mit dem Plan.
 
 Mit Ausgangsgrenze am System liefern PV und Akku zusammen höchstens die Grenze; PV darüber kann nur den Akku laden. Die
 Akkus eines Systems werden als ein Speicher simuliert. Getrennte Systeme werden je für sich simuliert: Jedes lädt aus
-seiner eigenen PV, den Verbrauch teilen sie sich gleichmäßig bis zur jeweiligen Entladeleistung; ein System mit *Feste
+seiner eigenen PV, den Verbrauch teilen sie sich gleichmäßig bis zur jeweiligen Entladeleistung. Das gilt auch für ein
+einzelnes System, dessen Akku nur aus eigener PV lädt, während weitere PV-Gruppen liefern. Ein System mit *Feste
 Leistung* liefert sie, egal wie viel das Haus bezieht. *Akku voll um*, *Akku leer um* und *Akku höchster Stand* zeigen
 dann das früheste System und nennen jedes im Attribut `systems`.
 

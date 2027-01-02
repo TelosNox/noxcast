@@ -10,13 +10,15 @@ breaking changes.
 ### Changed
 - Battery forecast with a hybrid inverter (or another device that charges its battery from its own PV only) next to a
   second inverter without a battery: the battery no longer charges from the second inverter's PV. It gets full later and
-  more surplus is fed in, as in reality. A system with fixed power delivers that power in the forecast also when it is
-  the only one with a battery. Separate systems with a battery each were computed this way already.
+  more surplus is fed in, as in reality. A system with PV arrays and fixed power delivers that power in the forecast
+  also when it is the only one with a battery. Separate systems with a battery each were computed this way already.
 - Load forecast: the base load is now learned as the mean of the last 5 workdays and the last 2 weekend days per hour,
   no longer as the median of six weeks. The median left out most of what does not happen at the same hour every day,
   such as cooking, and followed a new habit or season only after about three weeks. On the maintainer's house load
-  (206 days) the error for the rest of the day falls by 14 %. An unusual day now shows in the forecast for about a week.
-  Consumers of their own are learned as before. The change takes effect with the first nightly learning run.
+  (206 days) the error for the rest of the day falls by 14 %. An unusual workday now shows in the forecast for
+  about a week, an unusual weekend day for up to two weekends, and the first days after a holiday still expect its load.
+  Consumers of their own are learned as before. The load is learned again in the background right after the update. *Load*
+  tab and attribute `profile_days`: they count the days in this profile, usually 7.
 - Load forecast: the backtest (*Load* tab, attribute `backtest`) leaves flexible consumers out of the measured load too.
   The forecast never holds them, because they are planned into the surplus, so every kWh of a wallbox counted as an error
   of the forecast. With flexible consumers the error and the bias are usually smaller now. The comparison with the 7-day
@@ -31,15 +33,15 @@ breaking changes.
   last forecast made with it for 6 hours more. The PV sensors did not become unavailable either when every update kept
   failing; they do now.
 - Weather model comparison: it counts with your power limits now. Until now models that forecast too little sun looked
-  better than they are where the inverter cuts the PV. If you set a limit and chose your models by the comparison, run
-  it again.
+  better than they are where the inverter cuts the PV. The result stored before is
+  dropped; if you set a limit and chose your models by the comparison, run it again.
 - Learning leaves out an hour with a full battery behind an inverter's output limit when the battery's power sensor has no
   value for it. Such hours, for example from before the sensor existed, counted as uncut and could lower the learned
   efficiency or look like shade.
 - After a restart of Home Assistant the battery and surplus sensors are there seconds after the battery's level can be
   read, no longer only with the next update (up to 30 minutes).
 - The planning entities of a flexible consumer that was deleted or is no longer flexible are removed, also those left
-  behind earlier.
+  behind earlier. If it becomes flexible again, they are created anew, without names you gave them.
 - Replacing a device: a new sensor can be chosen for one old sensor only. Choosing it twice would have counted its power
   twice, and the swap could not be undone.
 - *Day* tab: paging quickly through the days no longer shows an earlier day's answer under the newer date.

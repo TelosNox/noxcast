@@ -23,7 +23,7 @@ const BAT_TEXT = {
     review: "Rückblick", reviewHelp: "Tiefster und höchster Ladestand je Tag aus der Langzeitstatistik der Ladestand-Sensoren. Voll = obere Grenze erreicht, leer = untere Grenze plus Reserve erreicht.",
     daysFull: "Tage voll", daysEmpty: "Tage leer", noStats: "Noch keine Statistik für die Ladestand-Sensoren.",
     perSystem: "Je System", system: "System",
-    help: "Die Akkus eines Systems zählen als ein Speicher. Getrennte Systeme rechnet die Prognose je für sich: jedes lädt aus seiner eigenen PV, den Verbrauch teilen sie sich gleichmäßig, jedes höchstens bis zu seiner Entladeleistung. Die Was-wäre-wenn-Rechnung rechnet genauso, mit einer Kapazität je System. Überschuss ohne Platz wird eingespeist, soweit die Einspeisevorgabe es erlaubt (bis zur Einspeisegrenze; Systeme mit eigener Abweichung nach ihrem Anteil an der PV), der Rest und PV über einer Ausgangsgrenze werden abgeregelt. Die Variante rechnet mit derselben Prognose; nur Kapazität und der zusätzliche Verbraucher ändern sich.",
+    help: "Die Akkus eines Systems zählen als ein Speicher. Getrennte Systeme rechnet die Prognose je für sich: jedes lädt aus seiner eigenen PV, den Verbrauch teilen sie sich gleichmäßig, jedes höchstens bis zu seiner Entladeleistung. Das gilt auch für ein einzelnes System, dessen Akku nur aus eigener PV lädt, während weitere PV-Gruppen liefern. Die Was-wäre-wenn-Rechnung rechnet genauso, mit einer Kapazität je System. Überschuss ohne Platz wird eingespeist, soweit die Einspeisevorgabe es erlaubt (bis zur Einspeisegrenze; Systeme mit eigener Abweichung nach ihrem Anteil an der PV), der Rest und PV über einer Ausgangsgrenze werden abgeregelt. Die Variante rechnet mit derselben Prognose; nur Kapazität und der zusätzliche Verbraucher ändern sich.",
     horizon: "(bis morgen 24 Uhr)", kwh: "kWh", h: "h", today: "heute", tomorrow: "morgen",
     withPlan: (n) => `Mit Plan aus ${n}: geplante Netzladungen und Entladepausen sind in allen Zahlen hier eingerechnet, auch im Was-wäre-wenn.`,
     maxSoc: "Höchster Ladestand",
@@ -46,7 +46,7 @@ const BAT_TEXT = {
     review: "Review", reviewHelp: "Lowest and highest state of charge per day from the long-term statistics of the state of charge sensors. Full = upper limit reached, empty = lower limit plus reserve reached.",
     daysFull: "days full", daysEmpty: "days empty", noStats: "No statistics for the state of charge sensors yet.",
     perSystem: "Per system", system: "System",
-    help: "The batteries of one system count as one storage. Separate systems are forecast each on its own: each charges from its own PV, they share the consumption evenly, each up to its discharge power. The what-if works the same way, with a capacity per system. Surplus without room is fed in as far as the feed-in rule allows (up to the feed-in limit; systems with a deviation of their own by their share of the PV); the rest and PV above an output limit are curtailed. The variant uses the same forecast; only the capacity and the additional consumer change.",
+    help: "The batteries of one system count as one storage. Separate systems are forecast each on its own: each charges from its own PV, they share the consumption evenly, each up to its discharge power. This also holds for a single system whose battery charges from its own PV only while other PV arrays deliver too. The what-if works the same way, with a capacity per system. Surplus without room is fed in as far as the feed-in rule allows (up to the feed-in limit; systems with a deviation of their own by their share of the PV); the rest and PV above an output limit are curtailed. The variant uses the same forecast; only the capacity and the additional consumer change.",
     horizon: "(until tomorrow midnight)", kwh: "kWh", h: "h", today: "today", tomorrow: "tomorrow",
     withPlan: (n) => `With the plan from ${n}: planned grid charging and discharge pauses are in every figure here, also in the what-if.`,
     maxSoc: "Highest state of charge",
@@ -223,7 +223,10 @@ function simulateUnits(units, rows, now, end, feed, step = H) {
       taken[i] = took;
       gone[i] = u.fixed_w ? 0 : Math.max(lost[i] - Math.max(capped[i] - took, 0), 0);   // a fixed power holds the output
       if (give[i] > 0) e[i] -= give[i] / eta[i];
-      if (avail[i] <= power[i] && give[i] >= avail[i] - 1e-9 && (short[i] || (follow.includes(i) && grid > 0.5)) && r.units[i].empty === null) r.units[i].empty = stop;
+      if (plans[i][0] < 1 && avail[i] <= power[i] && give[i] >= avail[i] - 1e-9 && (short[i] || (follow.includes(i) && grid > 0.5)) && r.units[i].empty === null) {
+        const want = Math.min(short[i] ? u.fixed_w * per - fromPv[i] : give[i] + grid, power[i]);
+        r.units[i].empty = units.length === 1 ? start + (give[i] ? give[i] / want : 0) * (stop - start) : stop;
+      }
     });
     out += gone.reduce((a, b) => a + b, 0);
     if (takers.length && out > 0) {

@@ -690,10 +690,15 @@ def simulate_units(units: list[Unit], pv: Series, load: Series, now: float, end:
             if give[i] > 0:
                 e[i] -= give[i] / eta[i]
             hour["battery"] = round(took - give[i], 1)
-            # empty: the battery gave all it had left, below its power, with load (or fixed power) left over
-            if avail[i] <= power[i] and give[i] >= avail[i] - 1e-9 and (short[i] or (i in follow and grid_wh > 0.5)):
+            # empty: the battery gave all it had left, below its power, with load (or fixed power) left over; not while
+            # a window of the plan holds it back throughout
+            if plans[i][0] < 1 and avail[i] <= power[i] and give[i] >= avail[i] - 1e-9 and (short[i] or (i in follow and grid_wh > 0.5)):
                 if sim.empty_at is None:
-                    sim.empty_at = stop
+                    # a single system as in simulate; several take over from each other within the period
+                    # (power is 0 where the PV fills the output limit)
+                    want = min(u.fixed_w * per - from_pv[i] if short[i] else give[i] + grid_wh, power[i])
+                    part = give[i] / want if give[i] else 0.0
+                    sim.empty_at = start + part * (stop - start) if n == 1 else stop
             hours.append(hour)
             taken.append(took)
         out += sum(gone)

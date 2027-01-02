@@ -358,9 +358,9 @@ class Installation:
                 at_max[s], unsure[s] = _charge_hours(s.charger, hourly, fine)
         hours_full, hours_max, hours_unsure = self.blocked(array, full, at_max, unsure)
         ceiling = self.full_at_ceiling(array, hours_full, grid_low or {})
-        return ceiling | self._unmeasured(array, hours_full, hourly, fine), hours_max, hours_unsure
+        return ceiling | self.unmeasured(array, hours_full, hourly, fine), hours_max, hours_unsure
 
-    def _unmeasured(self, array: str, hours: Iterable[float], hourly: Mapping[str, Mapping[float, float]],
+    def unmeasured(self, array: str, hours: Iterable[float], hourly: Mapping[str, Mapping[float, float]],
                     fine: Mapping[str, Mapping[float, float]]) -> Hours:
         """Of the full hours those in which an output limit over the array could not be measured (output_hours): a
         battery's power sensor below it has no value (a gap, or the sensor came later). Whether the limit cut them is

@@ -1300,7 +1300,8 @@ the session is observed ("on at 14:00, median 9 h left").
 ### Learning
 
 - **Base load** = total house load minus all configured consumers, per hour the mean of the last 5 workdays
-  and the last 2 weekend days (`load.learn_base_profile`, `BASE_DAYS`); the floor of the sustained load alike,
+  and the last 2 weekend days (`load.learn_base_profile`, `BASE_DAYS`; 3 days of any other state of the
+  day-type entity); the floor of the sustained load alike,
   else a load that is in the new profile already would be added a second time. Until 0.16 the median of six
   weeks: it ignored spikes, but the base load is skewed (cooking, lights, everything without a sensor), so its
   energy was missing, and it took three weeks to follow a season or a habit. Tested 2027-01-02 on the

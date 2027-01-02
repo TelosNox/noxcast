@@ -1183,17 +1183,24 @@ daily error and bias of the irradiance:
   8.6 % with the gradual rule; changes of more than 40 % happen on 0.3, 3.1 and 1.5 % of the days. The daily error stays the
   same at the 13 stations and falls from 23.5 to 23.0 % at 14 northern ones (12 better). Ranges of 70 to 90 % and 75 to 85 %
   did no better and damped less; 60 to 100 % was picked on these data.
+- **Direct and diffuse light:** they mix like the irradiance, the deck letting through diffuse light only. In the lowered hours
+  the direct share came out at 37, 26, 15 and 3 % for 60 to 70, 70 to 80, 80 to 90 and above 90 % low cloud, measured were 30,
+  26, 19 and 13 %. On a plane tilted by 35° (the same 13 stations, the plane's yield computed from measured global and diffuse
+  light) the daily error is 40.2 % to the south and 24.6 % to the north, against 40.4 and 24.3 % with the step. Deriving the
+  split from the lowered irradiance instead (Erbs) gave 39.2 and 26.3 %: too little direct light, which to the south only
+  offsets the excess of the other hours.
 - **Limits:** one early winter, Germany only, day-ahead only (the table's stations all south of 51.5° N); older ICON runs are not available, so January to March rests
   on IFS alone. The 30 % was fixed beforehand from one installation at a threshold of 90 %. The range of cloud cover was chosen on
   November and December and was no worse in January and February. The days after tomorrow use the same rule unchecked.
-- **Sharper variants:** a limit falling steadily from 50 or 70 % low cloud gained another 1 to 2 points in November and
+- **Sharper variants:** a limit falling steadily from 50 or 70 % low cloud to 22 or 25 % of the clear sky, applied in full instead of mixed with
+  the reported value, gained another 1 to 2 points in November and
   December and lost 2 to 3 in February. Regressions fitted on November raised the error of September and October from 11 to 15 %
   and more.
 - **A limit learned from the last weeks** was worse than the fixed one (29.7 against 29.1 %, at the 90 % threshold) with
   the satellite as reference, since the satellite itself reads too bright under thick cloud. With ground measurements,
   which an installation does not have, it gained half a point.
 - **Other places:** at 14 stations between 51.9 and 54.7° N, which had no part in choosing the 30 % and the season, the error of November
-  and December fell from 26.1 to 23.0 %; all 14 gained. Of all 27 stations one clearly lost
+  and December fell from 26.2 to 23.0 %; all 14 gained. Of all 27 stations one clearly lost
   (Nürburg-Barweiler, 23.0 to 28.2 %): 41 % of the clear-sky irradiance came through the deck there, against 24 to 39 % elsewhere.
 - **Check for the place** (`lowcloud.judge`): every learning run takes the archived day-ahead forecasts of the dark season,
   whether the rule was on or not, and compares the daily irradiance with and without it against the satellite. From 45

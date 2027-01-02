@@ -657,9 +657,9 @@ def learn_load(house_load: str, consumers: dict[str, ConsumerConfig], history: L
         return None
     consumer_series = {sid: series.get(c.series_id, {}) for sid, c in consumers.items()}
     base = lf.base_series(load, list(consumer_series.values()))
-    profile = lf.learn_profile(base, zone, until)
+    profile = lf.learn_base_profile(base, zone, until)
     floor = lf.base_series(_only(history.floor, keep), [series.get(c.series_id, {}) for c in consumers.values()])
-    floor_profile = lf.learn_profile(floor, zone, until)
+    floor_profile = lf.learn_base_profile(floor, zone, until)
     profiles = {sid: lf.learn_profile(s, zone, until) for sid, s in consumer_series.items()}
     models = {sid: {"program": lf.learn_program(s, zone, until), "session": lf.learn_session(s, zone, until)}
               for sid, s in consumer_series.items()}

@@ -3,8 +3,8 @@
 Pure functions on hourly series {hour start (UTC ts): mean W}; no Home Assistant imports, so the
 model can be tested and replayed offline.
 
-Base load = house load minus every configured consumer. It is learned as the median per hour of
-day and day type, so rare runs and spikes do not bend the profile. Fixed consumers are forecast by
+Base load = house load minus every configured consumer. It is learned as the mean per hour of the
+last days of each day type, so its energy comes out right and it follows habits and seasons. Fixed consumers are forecast by
 their kind: "profile" uses their own median profile, "program" learned start rates and the power
 curve of a run (a washer that runs one evening in three is not a median of zero), "session" the
 on-probability per hour and, while on, the learned remaining duration for that time of day,
@@ -29,6 +29,9 @@ from .const import Series
 
 H = 3600.0
 PROFILE_DAYS = 42            # learning window of the profiles
+BASE_DAYS = {"workday": 5, "weekend": 2}    # the base load's profile: mean of the last days of each type
+BASE_MIN_SAMPLES = 2         # values a cell of it needs; otherwise the mean of the last BASE_ALL_DAYS days
+BASE_ALL_DAYS = 7
 MIN_SAMPLES = 3              # values a cell needs; otherwise the profile over all days is used
 K_HOURS = 4                  # hours compared for the short-term correction
 K_MIN, K_MAX = 0.35, 1.3     # clamp of the correction factor
@@ -146,7 +149,8 @@ def fill_counter_gaps(series: Series, hours) -> Series:
 
 @dataclass
 class Profile:
-    """Median W per (day type, local hour), with the all-days median as fallback."""
+    """Usual W per (day type, local hour), with a value over all days as fallback: the median of weeks for a
+    consumer (learn_profile), the mean of the last days for the base load (learn_base_profile)."""
 
     cells: dict[str, list[float | None]] = field(default_factory=dict)
     fallback: list[float | None] = field(default_factory=lambda: [None] * 24)
@@ -182,6 +186,29 @@ def learn_profile(series: Series, tz: tzinfo, until: float, days: int = PROFILE_
         days=len(seen))
 
 
+def learn_base_profile(series: Series, tz: tzinfo, until: float, days: int = PROFILE_DAYS) -> Profile:
+    """Profile of the base load (or its floor): per hour the mean of the last BASE_DAYS values of each day type within
+    [until - days, until).
+
+    The base load is skewed: cooking, lights and everything without a sensor of its own happen at changing hours, so
+    the median per hour misses their energy. And it changes within weeks (seasons, habits, holidays). A mean of few
+    days holds the energy and follows; a single odd day shows in it until enough new days have passed.
+    """
+    groups: dict[str, list[list[tuple[float, float]]]] = {k: [[] for _ in range(24)] for k in BASE_DAYS}
+    for t, w in sorted(series.items()):
+        if until - days * 86400 <= t < until and w is not None:
+            groups.setdefault(day_type(t, tz), [[] for _ in range(24)])[local_hour(t, tz)].append((t, w))
+    last = {k: [v[-BASE_DAYS[k]:] for v in g] for k, g in groups.items()}
+    every = [sorted(tw for g in groups.values() for tw in g[h])[-BASE_ALL_DAYS:] for h in range(24)]
+
+    def mean(values: list[tuple[float, float]], least: int) -> float | None:
+        return round(sum(w for _, w in values) / len(values), 1) if len(values) >= least else None
+    return Profile(
+        cells={k: [mean(v, BASE_MIN_SAMPLES) for v in g] for k, g in last.items()},
+        fallback=[mean(v, MIN_SAMPLES) for v in every],
+        days=len({datetime.fromtimestamp(t, tz).date() for g in last.values() for v in g for t, _ in v}))
+
+
 def correction(recent: Series, profile: Profile, tz: tzinfo, now: float) -> float:
     """Ratio of the measured base load of the last full hours to the profile of the same hours."""
     hour = now - now % H
@@ -209,7 +236,8 @@ def sustained(floor: Series, floor_profile: Profile, tz: tzinfo, now: float) -> 
     """Sustained extra load in W and since when it lasts, from the hourly floors of the last full hours.
 
     floor: base load built from the hourly minimum of the house load; floor_profile: its learned
-    median per hour. The median of the last hours against the median of their profile values must
+    profile (learn_base_profile as well: with the base load's own profile already raised, a floor learned over
+    weeks would add a load that has been there for days a second time). The median of the last hours against the median of their profile values must
     exceed the threshold; single hours at 0 W (a dropout of the sensor) do not end it.
     """
     hour = now - now % H
@@ -655,7 +683,7 @@ def backtest(load: Series, consumer_series: dict[str, Series], timing: dict[str,
         day = today - timedelta(days=d)
         day_start = day.timestamp()
         day_end = (day + timedelta(days=1)).timestamp()
-        bp = learn_profile(base, tz, day_start)
+        bp = learn_base_profile(base, tz, day_start)
         cons = [learned_consumer(n, timing.get(n, TIMING_FIXED), (kinds or {}).get(n, KIND_PROFILE),
                                  consumer_series[n], tz, day_start, air_temp) for n in names]
         day_temp = daily_means({t: v for t, v in (air_temp or {}).items() if day_start <= t < day_end}, tz)

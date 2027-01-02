@@ -93,7 +93,7 @@ def test_load_models_and_day_filter():
     assert out.profile.days and out.floor.days and out.runs["w"] == {"power_w": 900.0, "minutes": 60}
     assert out.events is None                                   # no 5-minute values: no suggestions
     kept = ln.learn_load("house", consumers, hist, timezone.utc, timezone.utc, NOW, NOW, keep=even)
-    assert kept.profile.days < out.profile.days
+    assert kept.consumers["w"].days < out.consumers["w"].days
     assert ln.learn_load("house", consumers, ln.LoadHistory({}, {}), timezone.utc, timezone.utc, NOW, NOW) is None
 
 

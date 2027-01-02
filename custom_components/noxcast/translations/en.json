@@ -429,7 +429,7 @@
             "elapsed_time": "Elapsed time"
           },
           "data_description": {
-            "kind": "Profile: median per hour (like base load). Program: runs with an end, learned start times and runs per day (dishwasher). Session: on, then open-ended (PC, TV). Regulated: follows the outside temperature (heat pump, air conditioning).",
+            "kind": "Profile: median per hour of the last weeks (runs much the same every day). Program: runs with an end, learned start times and runs per day (dishwasher). Session: on, then open-ended (PC, TV). Regulated: follows the outside temperature (heat pump, air conditioning).",
             "remaining_time": "Optional: remaining time of the device. A running program then counts until its end.",
             "elapsed_time": "Optional: time the program has run (s, min, h). With the energy sensor it gives the power of the running program, with either kind of counter."
           }
